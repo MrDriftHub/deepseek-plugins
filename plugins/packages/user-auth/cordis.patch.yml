@@ -1,0 +1,51 @@
+- id: connection
+  isolate: { connection: account-carrier, connection.authentication: true, webServer: true }
+- id: webserver
+  isolate: { webServer: account-web-carrier }
+- id: entry-customization
+  disabled: true
+- insert:
+    - id: account-web-carrier
+      name: 'dsh-plugin-user-auth/native-web-carrier'
+      isolate: { webServer: account-web-carrier }
+    - id: account-webserver
+      name: 'dsh-plugin-user-auth/native-webserver'
+    - id: account-carrier
+      name: 'dsh-plugin-user-auth/native-carrier'
+      isolate: { connection: account-carrier, webServer: true }
+    - id: account-connection
+      name: 'dsh-plugin-user-auth/native-connection'
+      config:
+        publicOrigin: !!js process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()
+    - id: user-authentication
+      name: 'dsh-plugin-user-auth'
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const publicOrigin = env.DSH_AUTH_PUBLIC_ORIGIN?.trim();
+          if (!publicOrigin) throw new Error('DSH_AUTH_PUBLIC_ORIGIN is required for account authentication');
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const registration = env.DSH_AUTH_REGISTRATION_ENABLED?.trim().toLowerCase();
+          if (registration && registration !== 'true' && registration !== 'false') {
+            throw new Error('DSH_AUTH_REGISTRATION_ENABLED must be true or false');
+          }
+          return {
+            admission: 'native',
+            backend: env.DSH_AUTH_BACKEND?.trim() || env.DSH_PERSISTENCE_BACKEND?.trim() || (env.DSH_PERSISTENCE_MONGODB_URL?.trim() ? 'mongodb' : 'postgres'),
+            publicOrigin,
+            registrationEnabled: registration === 'false' ? false : undefined,
+            sessionMaxAgeMs: integer(env.DSH_AUTH_SESSION_MAX_AGE_MS),
+            minPasswordLength: integer(env.DSH_AUTH_MIN_PASSWORD_LENGTH),
+            maxSessionsPerUser: integer(env.DSH_AUTH_MAX_SESSIONS_PER_USER),
+            maxUsers: integer(env.DSH_AUTH_MAX_USERS),
+            rateWindowMs: integer(env.DSH_AUTH_RATE_WINDOW_MS),
+            rateLimit: integer(env.DSH_AUTH_RATE_LIMIT),
+            maxRateKeys: integer(env.DSH_AUTH_MAX_RATE_KEYS),
+            maxConcurrentRequests: integer(env.DSH_AUTH_MAX_CONCURRENT_REQUESTS),
+            requestTimeoutMs: integer(env.DSH_AUTH_REQUEST_TIMEOUT_MS),
+            maxRequestBytes: integer(env.DSH_AUTH_MAX_REQUEST_BYTES),
+            expirySweepMs: integer(env.DSH_AUTH_EXPIRY_SWEEP_MS),
+          };
+        })()
+    - id: account-workspace-access
+      name: 'dsh-plugin-user-auth/native-access'

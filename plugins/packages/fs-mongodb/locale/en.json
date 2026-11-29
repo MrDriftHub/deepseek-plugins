@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB file storage service",
+    "description": "Connect to MongoDB for versioned text and binary file storage."
+  }
+}

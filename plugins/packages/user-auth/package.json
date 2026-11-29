@@ -1,0 +1,103 @@
+{
+  "name": "dsh-plugin-user-auth",
+  "version": "0.2.2-rc.3-0.0.67",
+  "description": "User registration, password authentication and reusable user identity for DSH",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./native-connection": {
+      "types": "./lib/native-connection.d.ts",
+      "default": "./lib/native-connection.js"
+    },
+    "./native-access": {
+      "types": "./lib/native-access.d.ts",
+      "default": "./lib/native-access.js"
+    },
+    "./native-carrier": {
+      "types": "./lib/native-carrier.d.ts",
+      "default": "./lib/native-carrier.js"
+    },
+    "./native-web-carrier": {
+      "types": "./lib/native-web-carrier.d.ts",
+      "default": "./lib/native-web-carrier.js"
+    },
+    "./native-webserver": {
+      "types": "./lib/native-webserver.d.ts",
+      "default": "./lib/native-webserver.js"
+    },
+    "./core": {
+      "types": "./lib/core.d.ts",
+      "default": "./lib/core.js"
+    },
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./server-env.example.ps1": "./server-env.example.ps1",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./auth.css": "./lib/auth.css"
+  },
+  "files": [
+    "lib/*.js",
+    "lib/*.d.ts",
+    "lib/auth.css",
+    "lib/auth-whale",
+    "public",
+    "version",
+    "cordis.patch.yml",
+    "server-env.example.ps1",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-shortcuts",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    },
+    "featureNavigation": [
+      {
+        "id": "user-management",
+        "labels": {
+          "en": "User management",
+          "zh": "用户管理"
+        },
+        "administratorOnly": true
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node ../../scripts/build-client-plugin.mjs",
+    "prepack": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node ../../scripts/build-client-plugin.mjs",
+    "check": "tsc -p tsconfig.json --noEmit && node ../../scripts/build-client-plugin.mjs --check",
+    "test": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node --test tests/*.test.mjs && node ../../scripts/build-client-plugin.mjs --test",
+    "test:host": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node --test tests/host.test.mjs",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

@@ -1,0 +1,4 @@
+- insert:
+    - id: skill-marketplace
+      name: 'dsh-plugin-ui-skills'
+      config: {}

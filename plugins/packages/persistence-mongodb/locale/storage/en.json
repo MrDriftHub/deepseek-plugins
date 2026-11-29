@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB application data",
+    "description": "Persist application settings, workspaces and structured records in MongoDB."
+  }
+}

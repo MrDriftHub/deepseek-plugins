@@ -1,0 +1,144 @@
+{
+  "repository": "https://github.com/deepseek-ai/DeepSeek-Harness",
+  "commit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 DeepSeek",
+  "note": "Copied from the current workspace source; per-file fingerprints identify the exact inputs. Local adapters and registration changes are listed in the package UPSTREAM documentation.",
+  "files": [
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/apiKey.ts",
+      "destination": "src/client/apiKey.ts",
+      "sha256": "2081d9ceb971a726f74e0397d8370be401816fd6785121db6422820439b5bd68"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ApiKeyInput.tsx",
+      "destination": "src/client/ApiKeyInput.tsx",
+      "sha256": "01d2b9ac8c657478c615d5f56443c79333325ce38196ec5102ed9fb6df80eaf9"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/CustomProviderCard.tsx",
+      "destination": "src/client/CustomProviderCard.tsx",
+      "sha256": "32f22ebda663139a77372b6cbd698abd9d5b998235e9317f58a6dacd8cfca2a3"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/DeepSeekModelsEditor.tsx",
+      "destination": "src/client/DeepSeekModelsEditor.tsx",
+      "sha256": "7314fc7f042772e2c1c49e5adbda918ddb846d98dc9d19d060e48bc63f509cb7"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/DeepSeekOnboardingDialog.module.css",
+      "destination": "src/client/DeepSeekOnboardingDialog.module.css",
+      "sha256": "9dd7d57f7a2a681b5576e9185b59462568296c298fedc42fb2ed4e9acd4d5cf9"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/DeepSeekOnboardingDialog.tsx",
+      "destination": "src/client/DeepSeekOnboardingDialog.tsx",
+      "sha256": "0a1ae2e32c4ca822f72118acd33d4f8770968098598f1e4402e8af65c1fe8454"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/EditorFooter.tsx",
+      "destination": "src/client/EditorFooter.tsx",
+      "sha256": "20b6c0bfc6b4b387c4d4a98605007362077206867393eec1562a5af56e39e283"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/index.ts",
+      "destination": "src/client/index.ts",
+      "sha256": "c93e22774bc38c16e84affe9c7c5c43e2d155ecb24dc7c9d693538ee6e57cb13"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/locales.ts",
+      "destination": "src/client/locales.ts",
+      "sha256": "aa7a3310ee743c3fc14de941bf87fd34fc3fbf8ff9e59bcb1c95999525b42022"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ModelInputTypes.tsx",
+      "destination": "src/client/ModelInputTypes.tsx",
+      "sha256": "0889f2893c6d5105440ce0d0028476f7cfd4ecc37a416f3d76eff31b2fe27cbd"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ModelListEditor.tsx",
+      "destination": "src/client/ModelListEditor.tsx",
+      "sha256": "d33bf7ca58b167f229e9efb8c1e1365216a19584a358a85d4d0627ac570f4f18"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx",
+      "destination": "src/client/ModelReasoningEfforts.tsx",
+      "sha256": "f46f427ab462a16055d9cf29d1eb8ca99a50c86326407844e488886cf054975d"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ModelRow.tsx",
+      "destination": "src/client/ModelRow.tsx",
+      "sha256": "5f9cbf54cfbc7a3b471104907dafe7f7162aa9c35b83d64a6d2dee9e6a61e084"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ModelsSection.module.css",
+      "destination": "src/client/ModelsSection.module.css",
+      "sha256": "1f121ccc37880a2f15d2b64051d7bfcd8f1837246d51f9b028d6f451de5d7115"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ModelsSection.tsx",
+      "destination": "src/client/ModelsSection.tsx",
+      "sha256": "33b691eac21b6f6a7226508015ae705174ca6404e6496ef8f2f4e2609ef8b708"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css",
+      "destination": "src/client/OnboardingModal.module.css",
+      "sha256": "0df69ceaa5f4a31d4aaf7789371ec9004d64d70216e2161431fbfcce0d2c8b50"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/OnboardingModal.tsx",
+      "destination": "src/client/OnboardingModal.tsx",
+      "sha256": "9193fb68365d6aeec6cd8a8755be6e9b79b8c69eb3c51af0015eb3f3b65c155f"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/operations.ts",
+      "destination": "src/client/operations.ts",
+      "sha256": "84f3eb709ebd05da4609f66590458c4e8dbb59466450cbb003cd04b0fba9d9f4"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/protocol-label.ts",
+      "destination": "src/client/protocol-label.ts",
+      "sha256": "d7b5bf8b367a7248b24de51f4a828a87abde903935d216175074d51a5e06fed7"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
+      "destination": "src/client/ProviderEditor.tsx",
+      "sha256": "e6cbcbc471bc4740e97fb2c96f31c46f2ec122d80fbbd12009377c3e83491b04"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/schema-operations.ts",
+      "destination": "src/client/schema-operations.ts",
+      "sha256": "47e323ac7fa6fafe253a15e740ebf52ad0d24eeb9a18404e0936116416586d9c"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/slot-contract.ts",
+      "destination": "src/client/slot-contract.ts",
+      "sha256": "1098f18d118156c7ac70a7c214d5ef6b271182680c2e3bd73e4f0ed97cef8853"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/store.ts",
+      "destination": "src/client/store.ts",
+      "sha256": "9d642c5d74f6a5334af5c600460bd1e23523de8008679f6a239e2585528428ef"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/useModelRows.ts",
+      "destination": "src/client/useModelRows.ts",
+      "sha256": "dae25b4455243cfd7f0b27a3026f9f8c6c68896b40ee1f82c61c3b9efe04eb42"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/welcome-store.ts",
+      "destination": "src/client/welcome-store.ts",
+      "sha256": "01e4fc8ca890bc73a8375a76b3a0439dceeda9967b5ca7a249a9d531cb36fb3e"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/WelcomeNotice.module.css",
+      "destination": "src/client/WelcomeNotice.module.css",
+      "sha256": "4765269e05cb3edaff0d2983421575b902263663e05596db853e00de373df438"
+    },
+    {
+      "source": "harness/packages/client/ui-settings-models/src/client/WelcomeNotice.tsx",
+      "destination": "src/client/WelcomeNotice.tsx",
+      "sha256": "d4d26399cdfc5a7aa59a98cea1d2697b1d5fcf322d019acb1dacbc2764700a25"
+    }
+  ]
+}

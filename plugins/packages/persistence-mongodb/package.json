@@ -1,0 +1,67 @@
+{
+    "name":  "dsh-plugin-persistence-mongodb",
+    "version":  "0.2.2-rc.3-0.0.23",
+    "description":  "MongoDB transactional persistence for DSH application data and session events",
+    "private":  true,
+    "type":  "module",
+    "license":  "MIT",
+    "engines":  {
+                    "node":  "\u003e=24.9.0",
+                    "dsh":  "0.2.2-rc.3"
+                },
+    "exports":  {
+                    ".":  {
+                              "types":  "./lib/database.d.ts",
+                              "default":  "./lib/database.js"
+                          },
+                    "./storage":  {
+                                      "types":  "./lib/storage.d.ts",
+                                      "default":  "./lib/storage.js"
+                                  },
+                    "./session":  {
+                                      "types":  "./lib/session.d.ts",
+                                      "default":  "./lib/session.js"
+                                  },
+                    "./package.json":  "./package.json",
+                    "./cordis.patch.yml":  "./lib/cordis.patch.yml",
+                    "./desktop-env.example.ps1":  "./desktop-env.example.ps1",
+                    "./locale/*.json":  "./locale/*.json",
+                    "./icon":  "./icon.svg",
+                    "./storage/locale/*.json":  "./locale/storage/*.json",
+                    "./storage/icon":  "./icon.svg",
+                    "./session/locale/*.json":  "./locale/session/*.json",
+                    "./session/icon":  "./icon.svg",
+                    "./version":  "./version"
+                },
+    "files":  [
+                  "lib/*.js",
+                  "lib/*.d.ts",
+                  "lib/cordis.patch.yml",
+                  "lib/mongodb-driver.LICENSE.txt",
+                  "desktop-env.example.ps1",
+                  "locale",
+                  "icon.svg",
+                  "README.md",
+                  "LICENSE",
+                  "version"
+              ],
+    "dsh":  {
+                "bundle":  {
+                               "patch":  "./lib/cordis.patch.yml"
+                           }
+            },
+    "scripts":  {
+                    "build":  "node scripts/build.mjs",
+                    "prepack":  "node scripts/build.mjs",
+                    "check":  "node scripts/build.mjs --check",
+                    "test":  "node scripts/build.mjs \u0026\u0026 node --test tests/*.test.mjs",
+                    "test:host":  "node scripts/build.mjs \u0026\u0026 node --test tests/host.test.mjs",
+                    "pack":  "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+                },
+    "dependencies":  {
+                         "mongodb":  "7.8.0"
+                     },
+    "devDependencies":  {
+                            "@types/node":  "^24.0.0"
+                        }
+}

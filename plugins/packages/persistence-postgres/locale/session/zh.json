@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL 会话持久化",
+    "description": "在 PostgreSQL 中保存会话、分支和对话事件。"
+  }
+}

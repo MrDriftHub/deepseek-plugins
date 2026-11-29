@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB persistence runtime",
+    "description": "Expose the selected durable KV and session services through one provider-neutral runtime capability."
+  }
+}

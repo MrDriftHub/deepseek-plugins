@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "sourceMap": true,
+    "noEmitOnError": true,
+    "rootDir": "src",
+    "outDir": "lib",
+    "lib": ["ES2024", "ESNext.Disposable"],
+    "types": []
+  },
+  "include": ["src/*.ts", "shims/*.d.ts"]
+}

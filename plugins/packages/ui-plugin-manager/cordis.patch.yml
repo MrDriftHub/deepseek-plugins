@@ -1,0 +1,9 @@
+- id: ui-plugin-manager
+  disabled: true
+- insert:
+    - id: platform-plugin-manager
+      name: 'dsh-plugin-ui-plugin-manager'
+    - id: platform-native-plugin-manager
+      name: 'dsh-plugin-ui-plugin-manager/native'
+      config:
+        publicOrigin: !!js process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()

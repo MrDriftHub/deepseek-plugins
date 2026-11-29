@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Trajectory",
+    "description": "Open a complete trajectory page for the most recently opened conversation. Replaces the built-in trajectory plugin."
+  }
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "DSH 功能版本与移植"
+  short_description: "用唯一 Excel 追踪源码修改，并导出自定义功能补丁移植到 DSH 新版本"
+  default_prompt: "使用 $dsh-version-ledger 记录本次 DSH 功能修改，保留可用于新版移植的代码、基准和验证信息。"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,39 @@
+﻿- insert:
+    - id: persistence-postgres-database
+      name: 'dsh-plugin-persistence-postgres'
+      disabled: &persistenceInactive !!js "__DSH_BACKEND__ !== 'postgres'"
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const account = env.DSH_ACCOUNT_ID?.trim();
+          const safeAccount = value => [...value]
+            .map(character => /[a-zA-Z0-9_-]/.test(character) ? character : '-' + character.codePointAt(0).toString(16).padStart(4, '0'))
+            .join('').slice(0, 96) || 'account';
+          const profile = ctx.profileContext?.name ?? 'default';
+          const namespace = env.DSH_PERSISTENCE_POSTGRES_NAMESPACE?.trim() || (account ? safeAccount(profile) + '-' + safeAccount(account) : profile);
+          return {
+            connectionRef: 'DSH_PERSISTENCE_POSTGRES_URL',
+            useEnvironment: true,
+            schema: env.DSH_PERSISTENCE_POSTGRES_SCHEMA?.trim() || 'dsh_persistence',
+            namespace,
+            maxConnections: integer(env.DSH_PERSISTENCE_POSTGRES_MAX_CONNECTIONS),
+            maxSessionConnections: integer(env.DSH_PERSISTENCE_POSTGRES_MAX_SESSION_CONNECTIONS),
+            connectionTimeoutMs: integer(env.DSH_PERSISTENCE_POSTGRES_CONNECTION_TIMEOUT_MS),
+            statementTimeoutMs: integer(env.DSH_PERSISTENCE_POSTGRES_STATEMENT_TIMEOUT_MS),
+            idleTimeoutMs: integer(env.DSH_PERSISTENCE_POSTGRES_IDLE_TIMEOUT_MS),
+          };
+        })()
+    - id: storage-postgres
+      name: 'dsh-plugin-persistence-postgres/storage'
+      disabled: *persistenceInactive
+    - id: session-persistence-postgres
+      name: 'dsh-plugin-persistence-postgres/session'
+      disabled: *persistenceInactive
+- id: storage-domain
+  config:
+    backend: !!js "(backend => backend === 'local' ? 'json' : backend)(__DSH_BACKEND__)"
+- id: storage-json
+  disabled: &persistenceActive !!js "__DSH_BACKEND__ !== 'local'"
+- id: session-persistence-jsonl
+  disabled: *persistenceActive

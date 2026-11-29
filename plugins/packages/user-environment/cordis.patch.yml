@@ -1,0 +1,95 @@
+- id: workspace-controller
+  isolate: { typert: true, workspaceController: true }
+- id: session-controller
+  isolate: { typert: true, sessionController: true }
+- id: workspace-files
+  isolate: { typert: true, workspaceFiles: true }
+- id: office-kit
+  isolate: { officeKit: account-office-engine }
+- id: directory-picker
+  disabled: true
+- id: fs-sandbox
+  disabled: true
+- id: attachment-local
+  disabled: true
+- id: sandbox
+  disabled: true
+- id: subprocess
+  disabled: true
+- id: bash-sandbox
+  disabled: true
+- id: pwsh-sandbox
+  disabled: true
+- id: schedule
+  disabled: true
+- id: preset-standard
+  disabled: !!js process.platform === 'win32'
+- id: preset-ptc
+  disabled: !!js process.platform === 'win32'
+- id: preset-minimal
+  disabled: !!js process.platform === 'win32'
+- id: preset-cordis
+  disabled: true
+# Enterprise browsers use the platform plugin manager. The Creator client
+# modules would otherwise query a process-wide development registry at startup.
+- id: cordis-client-runner
+  disabled: true
+- id: ui-cordis
+  disabled: true
+- insert:
+    - id: account-directory-picker-ui
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+    - id: user-environment
+      name: 'dsh-plugin-user-environment'
+    - id: account-session-state
+      name: 'dsh-plugin-user-environment/central-session-state'
+      config:
+        backend: !!js "process.env.DSH_PERSISTENCE_BACKEND?.trim() || (process.env.DSH_PERSISTENCE_MONGODB_URL?.trim() ? 'mongodb' : 'postgres')"
+    - id: account-execution
+      name: 'dsh-plugin-user-environment/central-execution'
+      config:
+        officialProviders: true
+    - id: account-debian-web-presets
+      name: 'dsh-plugin-user-environment/debian-web-presets'
+      disabled: !!js process.platform !== 'win32'
+    - id: workspace-execution
+      name: 'dsh-plugin-user-environment/workspace-execution'
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const authorizedKeysSource = env.DSH_EXECUTION_AUTHORIZED_KEYS_SOURCE?.trim();
+          const authorizedKeysDirectory = env.DSH_EXECUTION_AUTHORIZED_KEYS_DIRECTORY?.trim();
+          return {
+            memberHost: env.DSH_EXECUTION_MEMBER_HOST?.trim(),
+            administratorHost: env.DSH_EXECUTION_ADMINISTRATOR_HOST?.trim(),
+            helper: env.DSH_EXECUTION_HELPER?.trim(),
+            helperHash: env.DSH_EXECUTION_HELPER_SHA256?.trim(),
+            nodeExecutable: env.DSH_EXECUTION_NODE?.trim(),
+            windowsSshConfig: env.DSH_EXECUTION_WINDOWS_SSH_CONFIG?.trim() || undefined,
+            archiveDirectory: env.DSH_EXECUTION_ARCHIVE_DIRECTORY?.trim() || undefined,
+            memberProvisioning: authorizedKeysSource || authorizedKeysDirectory
+              ? { authorizedKeysSource, authorizedKeysDirectory }
+              : undefined,
+          };
+        })()
+    - id: account-workspaces
+      name: 'dsh-plugin-user-environment/central-workspace-controller'
+      config:
+        backend: !!js "process.env.DSH_PERSISTENCE_BACKEND?.trim() || (process.env.DSH_PERSISTENCE_MONGODB_URL?.trim() ? 'mongodb' : 'postgres')"
+    - id: account-sessions
+      name: 'dsh-plugin-user-environment/central-session-controller'
+    - id: account-workspace-files
+      name: 'dsh-plugin-user-environment/account-workspace-files'
+    - id: account-office-preview-engine
+      name: 'dsh-plugin-user-environment/office-preview-engine'
+      isolate: { officeKit: account-office-engine }
+    - id: account-office-preview
+      name: 'dsh-plugin-user-environment/account-office-preview'
+    - id: account-attachments
+      name: 'dsh-plugin-user-environment/attachment-scope'
+    - id: account-schedule
+      name: 'dsh-plugin-user-environment/central-schedule'
+    - id: account-lifecycle
+      name: 'dsh-plugin-user-environment/account-lifecycle'
+      config:
+        backend: !!js "process.env.DSH_PERSISTENCE_BACKEND?.trim() || (process.env.DSH_PERSISTENCE_MONGODB_URL?.trim() ? 'mongodb' : 'postgres')"

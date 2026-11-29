@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB 持久化连接",
+    "description": "连接选定的 MongoDB 持久化后端，启用前需配置连接。"
+  }
+}
