@@ -56,11 +56,11 @@ plugins/
 
 ## 分发和数据
 
-本版本包含 [10 个基础插件归档](tgz/base/README.md) 和以下 6 个可选归档。核对安装结果时，以归档内 `package.json` 的 `name` 和 `version` 为准。
+本版本包含 [11 个基础插件归档](tgz/base/README.md) 和以下 6 个可选归档。核对安装结果时，以归档内 `package.json` 的 `name` 和 `version` 为准。
 
 | 可选插件 | 归档 |
 | --- | --- |
-| `chart-image` | [dsh-plugin-chart-image-0.2.2-rc.3-1.0.4.tgz](tgz/dsh-plugin-chart-image-0.2.2-rc.3-1.0.4.tgz) |
+| `chart-image` | [dsh-plugin-chart-image-0.2.2-rc.3-1.0.5.tgz](tgz/dsh-plugin-chart-image-0.2.2-rc.3-1.0.5.tgz) |
 | `prompt-enhancer` | [dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz](tgz/dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz) |
 | `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz](tgz/dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz) |
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz](tgz/dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz) |

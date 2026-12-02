@@ -24,6 +24,7 @@
 | 模型管理界面（基础组件） | [UI Model](dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz) | [UI Model 说明](../../packages/ui-model/README.md) |
 | 管理员的全局插件管理界面 | [插件管理](dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz) | [插件管理说明](../../packages/ui-plugin-manager/README.md) |
 | 侧栏与新会话首页品牌 | [方序品牌主题](dsh-plugin-ui-brand-0.2.2-rc.3-0.0.1.tgz) | [品牌资源及版本适配](../../packages/ui-brand/README.md) |
+| Harness Web 补丁及 HTML 图片预览 | [Harness 补丁](dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz) | [插件说明](https://github.com/MrDriftHub/deepseek-harness/tree/main/plugins/packages/harness-patches) |
 
 方序品牌主题 `0.2.2-rc.3-0.0.1` 已在干净的官方 `0.2.2-rc.3` Web Profile 安装。WebKit 实测覆盖侧栏收放、选择工作区、首页问候、明暗主题及 390px 窄屏。在官方插件管理页停用后，首页原标语和徽标恢复。归档 SHA-256 为 `7012e620df22558e8143e48e729fea39b13999770da8d1edc0b8702623305db3`。
 
