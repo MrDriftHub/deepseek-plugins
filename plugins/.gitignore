@@ -2,6 +2,8 @@ node_modules/
 lib/
 .cache/
 *.tgz
+!/tgz/*.tgz
+!/tgz/base/*.tgz
 pnpm-debug.log
 .env
 .env.*

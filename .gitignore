@@ -2,6 +2,8 @@
 !/docker/.dockerignore
 !/docker/.env.example
 !/docker/Dockerfile
+!/docker/install-production.mjs
+
 .tools/
 .logs/
 .iterate-*.tmp

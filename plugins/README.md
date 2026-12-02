@@ -1,6 +1,6 @@
 # DSH 多插件开发工作区
 
-`plugins` 是自研插件的 pnpm 工作区，负责独立开发、构建、测试和打包。当前重整以原版 DSH 的公开扩展点与官方 Profile 为验收入口。完整交付范围和先后顺序见 [需求功能清单](../openwiki/project/requirements.md#当前重整顺序)。
+`plugins` 是自研插件的 pnpm 工作区，负责独立开发、构建、测试和打包。当前重整以原版 DSH 的公开扩展点与官方 Profile 为验收入口。本版本的归档见下方「分发和数据」。
 
 ## 当前能力
 
@@ -20,7 +20,7 @@
 | [chart-image](packages/chart-image/README.md) | 生成 PNG 或 SVG 图表并保存到当前会话的工作区 |
 | utils_prompt-enhancer | 输入框悬停按上下文生成建议问题，按 Tab 把草稿改写为更清晰的提示词 |
 
-中央服务统一加载企业插件、管理模型和数据库。个人 Linux 账号保存工作区文件，按其会话归属执行 SSH 操作。Harness 与插件、插件与插件之间使用有版本和作用域的公开状态契约。 [插件开发规则](../openwiki/project/plugin-development-rules.md#2-harness-与插件独立协作只通过公开状态)
+中央服务统一加载企业插件、管理模型和数据库。个人 Linux 账号保存工作区文件，按其会话归属执行 SSH 操作。Harness 与插件、插件与插件之间使用有版本和作用域的公开状态契约。
 
 以各包的`version`和已验证分发清单为准，文档不复制具体小版本。每个包必须有纯文本version，与package.json.version一致，格式为完整DSH版本加插件三段版本。已冻结归档不可同版本覆盖；接口或输出变化应升小版本。构建输出和缓存不登记到修改台账。
 
@@ -56,6 +56,17 @@ plugins/
 
 ## 分发和数据
 
-基础包在 `tgz/base` 交付，其余插件在 `tgz` 交付。按包内的 `package.json` 核对名称、版本及唯一归档。源码、构建结果和官方 Profile 实际安装结果逐一对应。旧实现和历史验证记录见 [需求功能清单](../openwiki/project/requirements.md#旧版交付顺序与验收记录)。
+本版本包含 [10 个基础插件归档](tgz/base/README.md) 和以下 6 个可选归档。核对安装结果时，以归档内 `package.json` 的 `name` 和 `version` 为准。
 
-真实连接信息由服务端配置和凭据提供方保存。开发与验收使用当前官方基线、当前插件版本和空白测试数据。 [全新项目开发基线](../openwiki/project/plugin-development-rules.md#全新项目开发基线)
+| 可选插件 | 归档 |
+| --- | --- |
+| `chart-image` | [dsh-plugin-chart-image-0.2.2-rc.3-1.0.4.tgz](tgz/dsh-plugin-chart-image-0.2.2-rc.3-1.0.4.tgz) |
+| `prompt-enhancer` | [dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz](tgz/dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz) |
+| `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz](tgz/dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz) |
+| `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz](tgz/dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz) |
+| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.3-0.0.29.tgz](tgz/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.29.tgz) |
+| `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz](tgz/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz) |
+
+提示词插件交付归档使用旧包名 `dsh-plugin-prompt-enhancer`。当前 [源码](packages/utils_prompt-enhancer/package.json) 声明的包名为 `dsh-plugin-utils_prompt-enhancer`，两者版本均为 `0.2.2-rc.3-0.2.26`。本次迁移保留旧归档的原名和内容。
+
+真实连接信息由服务端配置和凭据提供方保存。开发与验收使用当前官方基线、当前插件版本和空白测试数据。

@@ -285,9 +285,28 @@ docker exec debian /usr/local/bin/node --version
 
 ### 1. 构建镜像
 
+使用插件仓库的版本检出作为工作目录。两个构建阶段都使用 `node:24-bookworm-slim`。Docker 在构建阶段从私有源码仓库 `MrDriftHub/deepseek-harness` 拉取标签 `dsh-v0.2.2-rc.3`，校验提交 `38a6a5c965aa99ab525161efb7cc5cf1fe62fced`，再用锁文件、pnpm 11.28.5 和 Linux 工具链编译。运行镜像仅带编译后的安装产物、生产依赖与运行工具。插件交付包随插件仓库发布。[官方基线](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.3)
+
+本机需要 Buildx 和 BuildKit 0.22 或更高版本。为私有源码仓库准备仅能读取仓库内容的 GitHub 令牌。在终端设置 `DSH_GITHUB_TOKEN` 后运行下面的命令。BuildKit 通过专用 Git 认证密钥在拉取源码时使用该值。[BuildKit 私有 Git 认证](https://docs.docker.com/build/building/secrets/#git-authentication-for-remote-contexts)
+
 ```bash
-docker build -t  deepseek-harness:0.2.2-rc.3 ./docker
+docker buildx build --load \
+  --secret id=GIT_AUTH_TOKEN.github.com,env=DSH_GITHUB_TOKEN \
+  --tag deepseek-harness:0.2.2-rc.3-source ./docker
+docker run --rm --network none deepseek-harness:0.2.2-rc.3-source dsh --version
 ```
+
+已有专用于源码仓库的只读 SSH 部署密钥时，将它加载到专用 ssh-agent，并使用以下构建命令。两种认证方式都固定到上述提交。
+
+```bash
+docker buildx build --load --ssh default \
+  --build-arg DSH_REPOSITORY=ssh://git@ssh.github.com:443/MrDriftHub/deepseek-harness.git \
+  --tag deepseek-harness:0.2.2-rc.3-source ./docker
+```
+
+构建后可读取 `docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' deepseek-harness:0.2.2-rc.3-source` 核对提交。镜像内的 `/opt/dsh/source-packages.json` 记录生产环境实际安装的源码包与归档摘要，`/opt/dsh/licenses/` 保留上游许可文件。
+
+可以只构建源码阶段，单独检查提交校验。在上面的构建命令中加入 `--target source --build-arg DSH_COMMIT=0000000000000000000000000000000000000000`，并移除 `--load` 与 `--tag` 及其镜像名。BuildKit 应报告期望提交与实际提交不匹配。
 
 ### 2. 放置插件并修改配置文件
 
@@ -349,13 +368,13 @@ cp \
 }
 ```
 
-首次部署或更换插件归档后，安装一次 Profile 依赖。容器以 UID 1000 运行，该账号需要能写入 `data/`，能读取插件归档和 SSH 凭据。
+创建好 `$DSH_DEPLOY_DIR/data/profiles/web/` 并保存上述清单后，首次部署或更换插件归档时安装一次 Profile 依赖。容器以 UID 1000 运行，该账号需要能写入 `data/`，能读取插件归档和 SSH 凭据。
 
 ```bash
 docker run --rm \
   --mount "type=bind,source=$DSH_DEPLOY_DIR/data,target=/var/lib/dsh" \
   --mount "type=bind,source=$DSH_DEPLOY_DIR/plugins,target=/var/lib/dsh/profiles/web/bundles,readonly" \
-  deepseek-harness:0.2.2-rc.3 \
+  deepseek-harness:0.2.2-rc.3-source \
   dsh plugin --profile web install --no-frozen-lockfile --ignore-scripts
 ```
 
@@ -370,7 +389,7 @@ docker run -d --name deepseek-harness --init \
   --mount "type=bind,source=$DSH_DEPLOY_DIR/data,target=/var/lib/dsh" \
   --mount "type=bind,source=$DSH_DEPLOY_DIR/plugins,target=/var/lib/dsh/profiles/web/bundles,readonly" \
   --mount "type=bind,source=$DSH_DEPLOY_DIR/ssh,target=/home/node/.ssh,readonly" \
-  deepseek-harness:0.2.2-rc.3
+  deepseek-harness:0.2.2-rc.3-source
 ```
 
 ### 4. 前端访问地址
