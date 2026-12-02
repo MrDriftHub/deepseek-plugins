@@ -1,6 +1,6 @@
 # Web 插件开发
 
-从项目根目录进入 `plugins/` 即可使用同一份 pnpm 工作区。中央 Web 在 3080 提供浏览器界面和共享服务，每个账号的工作区文件与命令由其 SSH 执行环境处理。[部署步骤](../README.md)
+从本版本目录进入 `plugins/` 即可使用同一份 pnpm 工作区。中央 Web 在 3080 提供浏览器界面和共享服务，每个账号的工作区文件与命令由其 SSH 执行环境处理。[部署步骤](../README.md)
 
 ## 按功能定位插件
 
@@ -32,7 +32,7 @@
 
 ## 构建、测试和打包
 
-在项目根目录运行下列命令。使用 Node.js 24.9 或以上和 pnpm 11，`--filter` 的参数取自目标包的 `package.json.name`。
+在本版本目录 `0.2.2-rc.3/` 中运行下列命令。使用 Node.js 24.9 或以上和 pnpm 11，`--filter` 的参数取自目标包的 `package.json.name`。
 
 ```bash
 pnpm --dir plugins install --frozen-lockfile
