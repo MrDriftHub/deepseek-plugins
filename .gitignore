@@ -1,1 +1,27 @@
 .DS_Store
+
+# Keep local tests and fixtures out of version directories and shared skills.
+test/
+tests/
+__tests__/
+spec/
+specs/
+e2e/
+fixtures/
+__fixtures__/
+__mocks__/
+__snapshots__/
+*.test.*
+*.spec.*
+*-tests.mjs
+test_*.py
+*_test.py
+*_test.go
+vitest.config.*
+vitest.workspace.*
+jest.config.*
+playwright.config.*
+coverage/
+playwright-report/
+test-results/
+.pytest_cache/
