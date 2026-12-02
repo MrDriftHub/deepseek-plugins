@@ -6,20 +6,13 @@ DSH 的**静态图表图片**插件：调用方给数据，插件把它画成出
 - 工具名：`chart_image`，在具有工作目录及写入权限的会话中可用，无需打开浏览器。
 - ECharts 6 在 Host 渲染 SVG，`@resvg/resvg-js` 可将它转为 PNG。输出字节通过当前会话的执行服务写入工作区。
 - 确定性：同一入参两次调用输出**逐字节一致**（PNG 不写入时间戳等易变元数据）。
-- 中文：走系统字体（Windows 微软雅黑、macOS 苹方、Linux Noto/文泉驿），默认字体栈可覆盖。
+- 中文文字由中央 DSH 容器中的字库渲染，可用 `fontFamily` 选择已安装的字体。镜像字体配置见 [Dockerfile](../../../docker/Dockerfile)。
 
 ---
 
 ## 1. 安装与启用
 
-插件以 bundle 形式安装进 profile（示例为 `desktop`）：
-
-```text
-plugin_manager install_bundle  target = file:C:/path/to/dsh-plugin-chart-image-0.2.2-rc.3-1.0.4.tgz
-```
-
-也可以在 **Plugins** 页面离线安装本地 tgz。安装后 `chart_image` 立即出现在工具列表；
-`cordis.patch.yml` 由 bundle 自带，通常无需改 profile：
+管理员在中央 Web 的「插件」页面上传 `plugins/tgz/` 中的图表包。启用后，在有工作区写入权限的会话中调用 `chart_image`。首次离线安装的准备步骤见[部署指南](../../../README.md)。归档自带以下默认装配。
 
 ```yaml
 - insert:
@@ -27,28 +20,13 @@ plugin_manager install_bundle  target = file:C:/path/to/dsh-plugin-chart-image-0
       name: dsh-plugin-chart-image
       config:
         outputDir: .cache/charts     # 未传 outputPath 时的目录（相对会话工作目录）
-        width: 1600                  # 默认画布宽
-        height: 900                  # 默认画布高
-        pixelRatio: 2                # 默认像素倍率
-        fontFamily: "'Microsoft YaHei','PingFang SC',sans-serif"
 ```
 
-关闭插件：`plugin_manager set_bundle  target=dsh-plugin-chart-image  enabled=false`
-（或 Plugins 页面开关）。关闭后 `chart_image` 从工具列表消失，已生成文件不受影响。
+管理员可在插件页停用该 Bundle。停用影响后续工具调用，已生成文件保存在原工作区。
 
-## 2. 依赖来源与包体积增量
+## 2. 运行依赖
 
-DSH 自身**没有** echarts，也没有 Node 侧 SVG 光栅化能力，因此依赖随插件安装
-（pnpm 从 registry 解析到 profile 的 `node_modules`，不进 tgz）：
-
-| 依赖 | 版本 | 用途 | 解包体积 |
-|---|---|---|---|
-| `echarts` | 6.1.0 | 图表 option 引擎，SSR 直出 SVG（`renderer:'svg'` + `ssr:true`） | 约 57.5 MB |
-| `@resvg/resvg-js` | 2.6.2 | SVG→PNG 光栅化（含 win32-x64 原生二进制） | 约 4.4 MB |
-
-- 插件本体的 tgz 只有 **约 40 KB**（`lib/` 6 个 ESM 模块 + locale + 图标 + 文档）。
-- profile 磁盘增量约 **62 MB**（上表合计）；无安装脚本、无编译、无网络运行时依赖。
-- 对比：`db_chart` 自带的 echarts 只跑在浏览器里，与本插件的 Node 侧渲染互不复用。
+`echarts` 负责在中央 Node.js Host 将配置渲染为 SVG。`@resvg/resvg-js` 使用与容器操作系统、CPU 架构匹配的原生包生成 PNG。Web Profile 安装插件时解析两项依赖。Node.js 和所需字体位于中央 DSH 容器，SSH 执行环境负责写入报告工作区。
 
 ## 3. 图表类型（共 38 种 + `panels` 组合）
 
@@ -144,10 +122,6 @@ DSH 自身**没有** echarts，也没有 Node 侧 SVG 光栅化能力，因此�
 - 工作目录和目标路径由 Cordis 的 `workingDirectory`、`fs` 服务解析，写入范围由 `sandboxPolicy` 校验。企业 Web 通过本账号的 SSH `subprocess`，把字节交给固定的工作区写入程序。原版会话使用本地执行服务和进程沙箱。
 - 会话必须有工作区写入权限。写入限于当前会话目录，拒绝链接目标和附件输入目录。图表产物留在所选工作区，渲染失败或传输未完成时保留既有文件。
 - 同一输入（含 `outputPath` 相同的两次调用）字节一致，sha256 相同；文件名带时间戳，因此默认路径不覆盖旧图。
-- 实测（本机 Windows，1600×900、pixelRatio=2、系统字体）：
-  - 100 类 × 3 序列柱状图：**约 0.9 s**；
-  - 2×2 组合图（柱/线/饼/箱线）：**约 2.1 s**；
-  - 并发 3 次互不干扰（无共享 canvas/实例），总耗时约 3.0 s。
 - 单次渲染不持有全局 ECharts 实例，调用结束即 `dispose()`；并发安全。
 
 ## 8. 错误码
@@ -253,25 +227,17 @@ DSH 自身**没有** echarts，也没有 Node 侧 SVG 光栅化能力，因此�
 chart_image chartType=bar title="各专业扣分对比" unit="分" data={…} outputPath=".cache/charts/bar.png"
 ```
 
-## 10. 验收记录
-
-完整记录见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)：第 11 节 18 项全部通过，含 37 种图表类型的
-覆盖渲染、确定性与并发；示例图在 `examples/`。
-
-## 11. 明确不做
+## 10. 明确不做
 
 交互、动画、3D、在线地图瓦片、实时刷新；和弦图、小提琴图（用箱线+散点近似）、散点矩阵（用 panels 拼）、
 LaTeX 公式排版。插件不查库、不写业务口径、不内置任何业务模板。
 
-## 12. 开发
+## 11. 开发
 
-```sh
-pnpm install                    # echarts + @resvg/resvg-js
-node --import ./tests/register-loader.mjs tests/acceptance.mjs   # 18 项验收
-node --import ./tests/register-loader.mjs tests/coverage.mjs     # 37 类覆盖
-node --import ./tests/register-loader.mjs tests/bench.mjs        # 性能/并发
-pnpm pack --pack-destination dist
+从项目根目录检查源码并核对打包结果。
+
+```bash
+pnpm --dir plugins --filter dsh-plugin-chart-image run check
+pnpm --dir plugins --filter dsh-plugin-chart-image run pack
+node plugins/scripts/check-packages.mjs chart-image
 ```
-
-`tests/register-loader.mjs` 只把 `@deepseek-ai/dsh-tools`、`@deepseek-ai/schemastery`
-指向本地桩，以便在 DSH 之外跑同一套渲染代码；参数校验与 schema 编译由 DSH 内的真包负责。

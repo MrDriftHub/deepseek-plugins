@@ -56,3 +56,6 @@ coverage/
 playwright-report/
 test-results/
 .pytest_cache/
+
+# Retired chart QA report.
+/plugins/packages/chart-image/docs/ACCEPTANCE.md
