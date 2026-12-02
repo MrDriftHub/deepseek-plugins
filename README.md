@@ -296,6 +296,8 @@ docker buildx build --load \
 docker run --rm --network none deepseek-harness:0.2.2-rc.3-source dsh --version
 ```
 
+若本机默认下载源超时，可在构建命令中加入 `--build-arg APT_MIRROR=http://mirrors.ustc.edu.cn --build-arg NPM_REGISTRY=https://registry.npmmirror.com`。APT 继续校验 Debian 签名，pnpm 按上游锁文件校验依赖。
+
 已有专用于源码仓库的只读 SSH 部署密钥时，将它加载到专用 ssh-agent，并使用以下构建命令。两种认证方式都固定到上述提交。
 
 ```bash

@@ -2,6 +2,7 @@
 ARG DSH_COMMIT=38a6a5c965aa99ab525161efb7cc5cf1fe62fced
 ARG DSH_TAG=dsh-v0.2.2-rc.3
 ARG NPM_REGISTRY=https://registry.npmjs.org
+ARG APT_MIRROR=http://deb.debian.org
 
 FROM node:24-bookworm-slim AS source
 ARG DSH_COMMIT
@@ -14,9 +15,11 @@ FROM source AS build
 ARG DSH_COMMIT
 ARG DSH_TAG
 ARG NPM_REGISTRY
+ARG APT_MIRROR
 ENV CI=true DSH_TELEMETRY_DISABLED=1 DSH_CLIENT_COMMIT_HASH=${DSH_COMMIT} \
-    npm_config_registry=${NPM_REGISTRY} npm_config_nodedir=/usr/local
-RUN apt-get update \
+    PNPM_CONFIG_REGISTRY=${NPM_REGISTRY} npm_config_registry=${NPM_REGISTRY} npm_config_nodedir=/usr/local
+RUN sed -i -E "s|^URIs: https?://deb[.]debian[.]org/|URIs: ${APT_MIRROR%/}/|" /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git python3 build-essential musl-tools tar \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --prefix /opt/pnpm --no-save --no-package-lock --no-audit --no-fund pnpm@11.28.5
@@ -42,11 +45,13 @@ RUN node /usr/local/share/dsh-build/install-production.mjs /opt/dsh dist/npm dis
 FROM node:24-bookworm-slim AS runtime
 ARG DSH_COMMIT
 ARG DSH_TAG
+ARG APT_MIRROR
 LABEL org.opencontainers.image.source="https://github.com/MrDriftHub/deepseek-harness" \
       org.opencontainers.image.revision="${DSH_COMMIT}" \
       org.opencontainers.image.version="${DSH_TAG}"
 WORKDIR /opt/dsh
-RUN apt-get update \
+RUN sed -i -E "s|^URIs: https?://deb[.]debian[.]org/|URIs: ${APT_MIRROR%/}/|" /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates openssh-client tar \
  && apt-get install -y --install-recommends fontconfig fonts-noto \
  && rm -rf /var/lib/apt/lists/* \
