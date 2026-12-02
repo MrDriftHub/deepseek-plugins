@@ -1,0 +1,39 @@
+﻿- insert:
+    - id: persistence-mongodb-database
+      name: 'dsh-plugin-persistence-mongodb'
+      disabled: &persistenceInactive !!js "__DSH_BACKEND__ !== 'mongodb'"
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const account = env.DSH_ACCOUNT_ID?.trim();
+          const safeAccount = value => [...value]
+            .map(character => /[a-zA-Z0-9_-]/.test(character) ? character : '-' + character.codePointAt(0).toString(16).padStart(4, '0'))
+            .join('').slice(0, 96) || 'account';
+          const profile = ctx.profileContext?.name ?? 'default';
+          const namespace = env.DSH_PERSISTENCE_MONGODB_NAMESPACE?.trim() || (account ? safeAccount(profile) + '-' + safeAccount(account) : profile);
+          return {
+            connectionRef: 'DSH_PERSISTENCE_MONGODB_URL',
+            startupEnvironment: true,
+            database: env.DSH_PERSISTENCE_MONGODB_DATABASE?.trim() || 'dsh_persistence',
+            namespace,
+            tlsCAFile: env.DSH_PERSISTENCE_MONGODB_TLS_CA_FILE?.trim() || undefined,
+            maxConnections: integer(env.DSH_PERSISTENCE_MONGODB_MAX_CONNECTIONS),
+            connectionTimeoutMs: integer(env.DSH_PERSISTENCE_MONGODB_CONNECTION_TIMEOUT_MS),
+            operationTimeoutMs: integer(env.DSH_PERSISTENCE_MONGODB_OPERATION_TIMEOUT_MS),
+            leaseDurationMs: integer(env.DSH_PERSISTENCE_MONGODB_LEASE_DURATION_MS),
+          };
+        })()
+    - id: storage-mongodb
+      name: 'dsh-plugin-persistence-mongodb/storage'
+      disabled: *persistenceInactive
+    - id: session-persistence-mongodb
+      name: 'dsh-plugin-persistence-mongodb/session'
+      disabled: *persistenceInactive
+- id: storage-domain
+  config:
+    backend: !!js "__DSH_BACKEND__ === 'local' ? 'json' : __DSH_BACKEND__"
+- id: storage-json
+  disabled: &stockPersistenceInactive !!js "__DSH_BACKEND__ !== 'local'"
+- id: session-persistence-jsonl
+  disabled: *stockPersistenceInactive

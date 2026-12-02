@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "数据库查询",
+    "description": "管理 PostgreSQL 连接、浏览数据库对象并以图表查看 SQL 查询结果。"
+  }
+}

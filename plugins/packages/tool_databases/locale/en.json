@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Database query",
+    "description": "Manage PostgreSQL connections, browse schemas, and visualize SQL results."
+  }
+}

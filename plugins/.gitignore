@@ -1,0 +1,11 @@
+node_modules/
+lib/
+.cache/
+*.tgz
+pnpm-debug.log
+.env
+.env.*
+!.env.example
+# System-level deployment assets live in ../runtime; a copy under this
+# workspace is a stray docker context, never a plugin package.
+runtime/

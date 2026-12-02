@@ -1,0 +1,471 @@
+# DeepSeek Harness Docker 部署
+
+## SSH 执行环境
+
+> 中央 DSH 和 Debian 执行机都使用 Docker 默认 bridge。以下命令在 Mac 终端执行，`docker exec` 会在容器内执行指定命令。已有 `debian` 容器时，可直接检查 SSH 和中央服务的配置。
+
+### 1. 拉取官方 Debian 镜像
+
+已有 `debian:latest` 或 `debian:ssh`，直接执行镜像检查命令。
+
+```bash
+docker pull debian:latest
+docker image inspect debian:latest --format '{{.Os}}/{{.Architecture}}'
+```
+
+### 2. 创建 Debian 容器并指定挂载
+
+`/etc` 保存 Linux 账号、授权配置和 SSH 主机密钥。`/root` 和 `/home` 保存工作区。`shared/` 是从 Mac 挂给 Debian 的只读交换目录。Node 和 helper 安装在容器可写层，保存镜像时会一起打包。
+
+```bash
+DSH_EXECUTION_DIR="$HOME/docker-data/debian"
+mkdir -p "$DSH_EXECUTION_DIR/shared"
+install -d -m 0700 "$DSH_EXECUTION_DIR/client-ssh"
+
+for volume in debian-etc debian-root debian-home; do
+  docker volume create "$volume"
+done
+
+docker run -d --pull=never \
+  --name debian --hostname debian --restart unless-stopped \
+  -p 127.0.0.1:2222:22 \
+  --mount type=volume,source=debian-etc,target=/etc \
+  --mount type=volume,source=debian-root,target=/root \
+  --mount type=volume,source=debian-home,target=/home \
+  --mount "type=bind,source=$DSH_EXECUTION_DIR/shared,target=/mnt/shared,readonly" \
+  debian:latest sh -ec '
+    if ! command -v sshd >/dev/null; then
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        openssh-server ca-certificates curl xz-utils ripgrep
+    fi
+    chmod 0700 /root
+    install -d -m 0700 /root/.ssh /root/default
+    install -d -m 0755 /run/sshd /etc/dsh /etc/ssh/dsh-authorized-keys
+    ssh-keygen -A
+    exec /usr/sbin/sshd -D -e -f /dev/null \
+      -o HostKey=/etc/ssh/ssh_host_ed25519_key \
+      -o UsePAM=yes -o PermitRootLogin=prohibit-password \
+      -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+      -o AllowAgentForwarding=no -o AllowTcpForwarding=local \
+      -o AllowStreamLocalForwarding=local \
+      -o "AuthorizedKeysFile=.ssh/authorized_keys /etc/ssh/dsh-authorized-keys/%u"
+  '
+docker logs debian
+```
+
+日志出现 `Server listening` 后继续。`ssh-keygen -A` 会生成执行机的 SSH 主机密钥，后续启动沿用已存在的密钥。
+
+### 3. 生成 SSH 密钥并安装 helper
+
+在 Mac 生成维护和成员两套密钥。维护公钥写入 `/root/.ssh/authorized_keys`，成员公钥写入 `/etc/dsh/member.pub`，供 DSH 首次创建成员时使用。两个私钥留在连接端。已有有效密钥时沿用现有文件。
+
+```bash
+ssh-keygen -t ed25519 -N '' -C dsh-maintenance -f "$DSH_EXECUTION_DIR/client-ssh/id_ed25519"
+ssh-keygen -t ecdsa -b 256 -N '' -C dsh-member -f "$DSH_EXECUTION_DIR/client-ssh/id_ecdsa"
+
+docker exec -i debian sh -ec 'umask 077; cat > /root/.ssh/authorized_keys' \
+  < "$DSH_EXECUTION_DIR/client-ssh/id_ed25519.pub"
+docker exec -i debian sh -ec 'umask 022; cat > /etc/dsh/member.pub' \
+  < "$DSH_EXECUTION_DIR/client-ssh/id_ecdsa.pub"
+```
+
+从 Debian 取出主机公钥，生成 `known_hosts`，分别记录 Mac 和中央容器使用的地址。SSH 检查应输出 `root` 和 `debian`。
+
+```bash
+ssh_host="$(docker inspect debian --format '{{.NetworkSettings.Networks.bridge.IPAddress}}')"
+docker exec debian cat /etc/ssh/ssh_host_ed25519_key.pub |
+  awk -v host="$ssh_host" '{print "[127.0.0.1]:2222", $1, $2; print host, $1, $2}' \
+  > "$DSH_EXECUTION_DIR/client-ssh/known_hosts"
+
+ssh -F /dev/null -p 2222 -i "$DSH_EXECUTION_DIR/client-ssh/id_ed25519" \
+  -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o "UserKnownHostsFile=$DSH_EXECUTION_DIR/client-ssh/known_hosts" \
+  root@127.0.0.1 'id -un; hostname'
+```
+
+安装 Node.js `24.12.0` 和与当前 DSH 镜像匹配的官方 SSH helper。
+
+```bash
+docker exec -i debian sh -se <<'SH'
+case "$(dpkg --print-architecture)" in
+  amd64) arch=x64 ;;
+  arm64) arch=arm64 ;;
+  *) echo "未覆盖的架构" >&2; exit 1 ;;
+esac
+archive="node-v24.12.0-linux-$arch.tar.xz"
+url="https://nodejs.org/dist/v24.12.0"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+curl -fsSLO "$url/$archive"
+curl -fsSLO "$url/SHASUMS256.txt"
+awk -v name="$archive" '$2 == name' SHASUMS256.txt > node.sha256
+sha256sum -c node.sha256
+tar -xJf "$archive" -C /usr/local --strip-components=1
+mkdir -p /opt/dsh/ssh-runtime
+npm install --prefix /opt/dsh/ssh-runtime --save-exact --no-audit --no-fund \
+  @deepseek-ai/dsh-ssh@0.2.2-rc.3
+node --version
+SH
+```
+
+### 4. 配置中央 DSH 并验证
+
+把两把私钥和 `known_hosts` 放入中央 DSH 的 `ssh/`。首次部署用下面的命令，已有部署应保留与执行机授权匹配的私钥。`HostName` 使用 Debian 在默认 bridge 上的 IP，端口为 `22`。`config`、`known_hosts` 和私钥须能被中央容器的 UID 1000 读取。
+
+```bash
+DSH_DEPLOY_DIR="$HOME/docker-data/deepseek-harness"
+install -d -m 0700 "$DSH_DEPLOY_DIR/ssh"
+install -m 0600 "$DSH_EXECUTION_DIR/client-ssh/id_ed25519" "$DSH_DEPLOY_DIR/ssh/id_ed25519"
+install -m 0600 "$DSH_EXECUTION_DIR/client-ssh/id_ecdsa" "$DSH_DEPLOY_DIR/ssh/id_ecdsa"
+install -m 0600 "$DSH_EXECUTION_DIR/client-ssh/known_hosts" "$DSH_DEPLOY_DIR/ssh/known_hosts"
+
+umask 077
+cat > "$DSH_DEPLOY_DIR/ssh/config" <<EOF
+Host dsh-local-maintenance
+  HostName $ssh_host
+  Port 22
+  IdentityFile /home/node/.ssh/id_ed25519
+  IdentitiesOnly yes
+
+Host dsh-local-execution
+  HostName $ssh_host
+  Port 22
+  IdentityFile /home/node/.ssh/id_ecdsa
+  IdentitiesOnly yes
+EOF
+```
+
+将下列命令输出的项目填到 `$DSH_DEPLOY_DIR/.env`。创建该文件时参考 [环境变量模板](docker/.env.example)。中央 Web Profile 需启用用户环境插件，部署管理员 UUID 填入 `DSH_AUTH_DEPLOYMENT_ADMIN_ID`。
+
+```bash
+helper=/opt/dsh/ssh-runtime/node_modules/@deepseek-ai/dsh-ssh/lib/helper.js
+helper_sha="$(docker exec debian sha256sum "$helper" | awk '{print $1}')"
+cat <<EOF
+DSH_EXECUTION_MEMBER_HOST=dsh-local-execution
+DSH_EXECUTION_ADMINISTRATOR_HOST=dsh-local-maintenance
+DSH_EXECUTION_HELPER=$helper
+DSH_EXECUTION_HELPER_SHA256=$helper_sha
+DSH_EXECUTION_NODE=/usr/local/bin/node
+DSH_EXECUTION_AUTHORIZED_KEYS_SOURCE=/etc/dsh/member.pub
+DSH_EXECUTION_AUTHORIZED_KEYS_DIRECTORY=/etc/ssh/dsh-authorized-keys
+EOF
+```
+
+完成下方首次部署并启动中央容器后，验证它能通过维护连接登录 Debian。
+
+```bash
+docker exec deepseek-harness ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  root@dsh-local-maintenance 'id -un; hostname'
+```
+
+在 DSH Web 中分别用管理员和普通成员打开终端，执行 `id -un` 和 `pwd`。管理员使用 `/root/default`，普通成员使用对应 Linux 账号的 `/home/<Linux 用户名>/default`。验证各自的工作区写入和重启回读。
+
+## 保存和交付 SSH 镜像
+
+> 如果你是开发需要更新SSH镜像，现场的依赖不够智能体用了，则用这种方式构建镜像。
+
+### 1. 保存为 `debian:ssh`
+
+在现有 Debian 容器中安装并验证所需的系统依赖。提交前确认容器可写层没有私钥或令牌。`docker commit` 保存可写层，账号、工作区和 SSH 主机密钥继续由挂载保存。
+
+```bash
+docker diff debian
+docker commit debian debian:ssh
+docker image inspect debian:ssh --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+```
+
+### 2. 保留现有挂载切换镜像
+
+以下是当前部署的挂载。先确认 `debian-before-ssh` 名称可用。若按上面的空白环境流程创建，沿用当时的三个卷和共享目录，在创建命令中将镜像改为 `debian:ssh`。
+
+```bash
+DSH_EXECUTION_DIR="$HOME/docker-data/debian"
+docker stop debian
+docker rename debian debian-before-ssh
+
+docker run -d --pull=never \
+  --name debian --hostname debian --restart unless-stopped \
+  -p 127.0.0.1:2222:22 \
+  --mount type=volume,source=dsh-execution-accounts,target=/etc \
+  --mount type=volume,source=dsh-execution-workspaces,target=/home \
+  --mount "type=bind,source=$DSH_EXECUTION_DIR/root,target=/root" \
+  --mount "type=bind,source=$DSH_EXECUTION_DIR/etc/dsh,target=/etc/dsh" \
+  --mount "type=bind,source=$DSH_EXECUTION_DIR/etc/ssh,target=/etc/ssh" \
+  --mount "type=bind,source=$DSH_EXECUTION_DIR/shared,target=/mnt/dsh-shared,readonly" \
+  debian:ssh sh -ec '
+    install -d -m 0755 /run/sshd /etc/ssh/dsh-authorized-keys
+    ssh-keygen -A
+    exec /usr/sbin/sshd -D -e -f /dev/null \
+      -o HostKey=/etc/ssh/ssh_host_ed25519_key \
+      -o UsePAM=yes -o PermitRootLogin=prohibit-password \
+      -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+      -o AllowAgentForwarding=no -o AllowTcpForwarding=local \
+      -o AllowStreamLocalForwarding=local \
+      -o "AuthorizedKeysFile=.ssh/authorized_keys /etc/ssh/dsh-authorized-keys/%u"
+  '
+
+docker inspect debian --format '{{.Config.Image}} {{.HostConfig.NetworkMode}} {{.NetworkSettings.Networks.bridge.IPAddress}}'
+docker exec debian /usr/local/bin/node --version
+docker exec debian sha256sum /opt/dsh/ssh-runtime/node_modules/@deepseek-ai/dsh-ssh/lib/helper.js
+```
+
+使用原有私钥重跑 SSH 验证。如果 bridge IP 变化，重新生成 `known_hosts` 并更新中央 `ssh/config` 的 `HostName`。如果 helper 摘要变化，更新中央 `.env` 并重新创建中央容器。验证 SSH 和 Web 工作区后，可删除停着的 `debian-before-ssh`。
+
+新容器已创建但验证失败时，执行以下命令回退。两个容器共用同一套数据，停掉新容器后再启动旧容器。
+
+```bash
+docker stop debian
+docker rm debian
+docker rename debian-before-ssh debian
+docker start debian
+```
+
+### 3. 发送方导出镜像
+
+发送 `debian-ssh.tar` 和 `debian-ssh.tar.sha256`。镜像架构须与接收方的 Docker 环境匹配。接收方自行创建卷、工作区和密钥。
+
+```bash
+docker image inspect debian:ssh --format '{{.Os}}/{{.Architecture}}'
+docker save -o debian-ssh.tar debian:ssh
+shasum -a 256 debian-ssh.tar > debian-ssh.tar.sha256
+```
+
+### 4. 接收方导入镜像并启动空白容器
+
+在收到镜像归档的目录执行。接收方首次启动使用自己的空卷。若空卷缺少 OpenSSH 的 PAM 配置，容器会通过 Debian 软件源补齐。
+
+```bash
+shasum -a 256 -c debian-ssh.tar.sha256
+docker load -i debian-ssh.tar
+docker image inspect debian:ssh --format '{{.Os}}/{{.Architecture}}'
+
+DSH_EXECUTION_DIR="$HOME/docker-data/debian"
+mkdir -p "$DSH_EXECUTION_DIR/shared"
+install -d -m 0700 "$DSH_EXECUTION_DIR/client-ssh"
+for volume in debian-etc debian-root debian-home; do
+  docker volume create "$volume"
+done
+
+docker run -d --pull=never \
+  --name debian --hostname debian --restart unless-stopped \
+  -p 127.0.0.1:2222:22 \
+  --mount type=volume,source=debian-etc,target=/etc \
+  --mount type=volume,source=debian-root,target=/root \
+  --mount type=volume,source=debian-home,target=/home \
+  --mount "type=bind,source=$DSH_EXECUTION_DIR/shared,target=/mnt/shared,readonly" \
+  debian:ssh sh -ec '
+    if [ ! -s /etc/pam.d/sshd ]; then
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall \
+        -o Dpkg::Options::=--force-confmiss openssh-server ca-certificates
+    fi
+    chmod 0700 /root
+    install -d -m 0700 /root/.ssh /root/default
+    install -d -m 0755 /run/sshd /etc/dsh /etc/ssh/dsh-authorized-keys
+    ssh-keygen -A
+    exec /usr/sbin/sshd -D -e -f /dev/null \
+      -o HostKey=/etc/ssh/ssh_host_ed25519_key \
+      -o UsePAM=yes -o PermitRootLogin=prohibit-password \
+      -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+      -o AllowAgentForwarding=no -o AllowTcpForwarding=local \
+      -o AllowStreamLocalForwarding=local \
+      -o "AuthorizedKeysFile=.ssh/authorized_keys /etc/ssh/dsh-authorized-keys/%u"
+  '
+docker logs debian
+docker exec debian /usr/local/bin/node --version
+```
+
+日志出现 `Server listening` 后，接收方执行[生成 SSH 密钥并安装 helper](#3-生成-ssh-密钥并安装-helper)的前两组命令，生成自己的密钥并验证登录。Node 和 helper 随镜像交付。随后执行[配置中央 DSH 并验证](#4-配置中央-dsh-并验证)，填写接收方的部署管理员 UUID 并完成 Web 验证。
+
+## 首次部署
+
+以下命令在项目根目录执行。
+
+### 1. 构建镜像
+
+```bash
+docker build -t  deepseek-harness:0.2.2-rc.3 ./docker
+```
+
+### 2. 放置插件并修改配置文件
+
+设置宿主机部署目录和插件归档来源。
+
+```bash
+DSH_DEPLOY_DIR="$HOME/docker-data/deepseek-harness"
+DSH_PLUGIN_SOURCE_DIR="$PWD/plugins/tgz/base"
+```
+
+- `$DSH_DEPLOY_DIR/.env` 保存部署参数，参考 [环境变量模板](docker/.env.example)。
+- `$DSH_DEPLOY_DIR/data/` 保存 DSH 数据。预装插件在 `data/profiles/web/package.json` 中引用并启用。
+- `$DSH_DEPLOY_DIR/ssh/` 存放 SSH 客户端配置、私钥和 `known_hosts`。
+
+从现有交付目录复制以下六个 PostgreSQL 插件归档到部署目录。
+
+```bash
+mkdir -p "$DSH_DEPLOY_DIR/plugins"
+cp \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-fs-postgres-0.2.2-rc.3-0.0.31.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz" \
+  "$DSH_DEPLOY_DIR/plugins/"
+```
+
+**修改 Web Profile 的 `package.json`**
+
+文件路径是 `$DSH_DEPLOY_DIR/data/profiles/web/package.json`。已有 Profile 时，把下列 `dependencies` 和 `dsh.profile.bundles` 条目合并进去。新部署可以直接使用下列内容。
+
+```json
+{
+  "name": "dsh-profile-web",
+  "private": true,
+  "dependencies": {
+    "dsh-plugin-fs-postgres": "file:./bundles/dsh-plugin-fs-postgres-0.2.2-rc.3-0.0.31.tgz",
+    "dsh-plugin-persistence-postgres": "file:./bundles/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz",
+    "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz",
+    "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz",
+    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz",
+    "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dsh-plugin-fs-postgres",
+        "dsh-plugin-persistence-postgres",
+        "dsh-plugin-ui-model",
+        "dsh-plugin-user-auth",
+        "dsh-plugin-user-environment",
+        "dsh-plugin-ui-plugin-manager"
+      ]
+    }
+  }
+}
+```
+
+首次部署或更换插件归档后，安装一次 Profile 依赖。容器以 UID 1000 运行，该账号需要能写入 `data/`，能读取插件归档和 SSH 凭据。
+
+```bash
+docker run --rm \
+  --mount "type=bind,source=$DSH_DEPLOY_DIR/data,target=/var/lib/dsh" \
+  --mount "type=bind,source=$DSH_DEPLOY_DIR/plugins,target=/var/lib/dsh/profiles/web/bundles,readonly" \
+  deepseek-harness:0.2.2-rc.3 \
+  dsh plugin --profile web install --no-frozen-lockfile --ignore-scripts
+```
+
+### 3. 启动容器并指定挂载路径
+
+```bash
+docker run -d --name deepseek-harness --init \
+  --restart unless-stopped \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -p 127.0.0.1:3080:3080 \
+  --env-file "$DSH_DEPLOY_DIR/.env" \
+  --mount "type=bind,source=$DSH_DEPLOY_DIR/data,target=/var/lib/dsh" \
+  --mount "type=bind,source=$DSH_DEPLOY_DIR/plugins,target=/var/lib/dsh/profiles/web/bundles,readonly" \
+  --mount "type=bind,source=$DSH_DEPLOY_DIR/ssh,target=/home/node/.ssh,readonly" \
+  deepseek-harness:0.2.2-rc.3
+```
+
+### 4. 前端访问地址
+
+[http://127.0.0.1:3080](http://127.0.0.1:3080)
+
+## 离线更新插件
+
+以下以轨迹插件为例。先在联网的 `deepseek-harness` 网页上传并安装目标版本。联网端与离线端使用相同的镜像、容器架构和现有 Web Profile 依赖。安装完成后再复制缓存。
+
+### 1. 复制 `.pnpm-store` 和 `pnpm-cache` 目录
+
+在联网机器的项目根目录执行。`DSH_PLUGIN_TGZ` 填本次要交付的插件包。
+
+```bash
+DSH_DEPLOY_DIR="$HOME/docker-data/deepseek-harness"
+DSH_PLUGIN_TGZ="$PWD/plugins/tgz/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz"
+DSH_OFFLINE_DIR="$(mktemp -d)"
+
+cp -R "$DSH_DEPLOY_DIR/data/.pnpm-store" "$DSH_OFFLINE_DIR/"
+mkdir "$DSH_OFFLINE_DIR/pnpm-cache"
+docker cp deepseek-harness:/home/node/.cache/pnpm/. "$DSH_OFFLINE_DIR/pnpm-cache/"
+cp "$DSH_PLUGIN_TGZ" "$DSH_OFFLINE_DIR/"
+```
+
+如果联网容器已配置 `PNPM_CONFIG_CACHE_DIR`，把 `docker cp` 的源路径换成该变量指向的容器目录，保留结尾的 `/.`。
+
+### 2. 将插件和缓存文件上传到云盘
+
+把插件 `.tgz` 和两个缓存目录打成一个压缩包。将 `cloud:` 换成已配置的 [rclone 远端](https://rclone.org/commands/rclone_copyto/)。
+
+```bash
+DSH_OFFLINE_TAR="$(basename "$DSH_PLUGIN_TGZ" .tgz).offline.tar.gz"
+tar -czf "$DSH_DEPLOY_DIR/$DSH_OFFLINE_TAR" -C "$DSH_OFFLINE_DIR" \
+  .pnpm-store pnpm-cache "${DSH_PLUGIN_TGZ##*/}"
+rclone copyto "$DSH_DEPLOY_DIR/$DSH_OFFLINE_TAR" "cloud:deepseek-harness/$DSH_OFFLINE_TAR"
+```
+
+### 3. 替换 `.pnpm-store` 和 `pnpm-cache` 目录
+
+下载压缩包。完全断网时，在联网电脑下载后用移动介质把压缩包拷到离线机器的部署目录。在离线机器执行前两行设置变量，跳过 `rclone` 命令。
+
+```bash
+DSH_DEPLOY_DIR="$HOME/docker-data/deepseek-harness"
+DSH_OFFLINE_TAR="dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.offline.tar.gz"
+rclone copyto "cloud:deepseek-harness/$DSH_OFFLINE_TAR" "$DSH_DEPLOY_DIR/$DSH_OFFLINE_TAR"
+```
+
+在离线机器的部署目录内解压并检查文件，随后停止容器、备份旧缓存、替换目录。
+
+```bash
+DSH_OFFLINE_DIR="$(mktemp -d "$DSH_DEPLOY_DIR/.offline-plugin.XXXXXXXX")"
+(
+  set -e
+  tar -xzf "$DSH_DEPLOY_DIR/$DSH_OFFLINE_TAR" -C "$DSH_OFFLINE_DIR"
+  test -d "$DSH_OFFLINE_DIR/.pnpm-store/v11"
+  test -d "$DSH_OFFLINE_DIR/pnpm-cache/v12"
+  test -f "$DSH_OFFLINE_DIR/${DSH_OFFLINE_TAR%.offline.tar.gz}.tgz"
+  mkdir "$DSH_OFFLINE_DIR/backup"
+
+  docker stop deepseek-harness
+  for dir in .pnpm-store pnpm-cache; do
+    if [ -d "$DSH_DEPLOY_DIR/data/$dir" ]; then
+      mv "$DSH_DEPLOY_DIR/data/$dir" "$DSH_OFFLINE_DIR/backup/"
+    fi
+  done
+  mv "$DSH_OFFLINE_DIR/.pnpm-store" "$DSH_OFFLINE_DIR/pnpm-cache" "$DSH_DEPLOY_DIR/data/"
+)
+```
+
+### 4. 重启容器
+
+在 `$DSH_DEPLOY_DIR/.env` 中设置以下三项，确保容器的 UID 1000 能写入两个缓存目录。
+
+```dotenv
+PNPM_CONFIG_OFFLINE=true
+PNPM_CONFIG_STORE_DIR=/var/lib/dsh/.pnpm-store
+PNPM_CONFIG_CACHE_DIR=/var/lib/dsh/pnpm-cache
+```
+
+已有容器使用以上配置时，启动第 3 步停止的容器。
+
+```bash
+docker start deepseek-harness
+```
+
+首次加入或更改以上变量时，执行 `docker rm deepseek-harness`，再运行[启动容器并指定挂载路径](#3-启动容器并指定挂载路径)中的 `docker run` 读取 `.env`。
+
+### 5. 上传插件
+
+在 Mac 终端打开 Web 页面并定位解压出来的插件 `.tgz`。
+
+```bash
+open http://127.0.0.1:3080/
+open -R "$DSH_OFFLINE_DIR/${DSH_OFFLINE_TAR%.offline.tar.gz}.tgz"
+```
+
+在网页进入「更多 → 插件」，打开「添加插件」旁的下拉菜单，选择「上传插件构建包」。选中上面定位的 `.tgz`，安装完成后在插件列表确认目标版本。

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB 工作区文件适配",
+    "description": "将选定的 MongoDB 文件存储接入工作区文件操作。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB 文件存储服务",
+    "description": "连接 MongoDB，保存带版本的文本和二进制文件。"
+  }
+}

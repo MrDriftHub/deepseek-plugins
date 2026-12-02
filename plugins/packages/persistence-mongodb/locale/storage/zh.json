@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB 应用数据持久化",
+    "description": "在 MongoDB 中保存应用设置、工作区元数据和结构化记录。"
+  }
+}

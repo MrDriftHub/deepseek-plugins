@@ -1,0 +1,6 @@
+- id: ui-trajectory
+  disabled: true
+- insert:
+    - id: workspace-trajectory
+      name: 'dsh-plugin-ui-trajectory'
+      config: {}

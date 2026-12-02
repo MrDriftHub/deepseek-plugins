@@ -1,0 +1,29 @@
+<svg width="640" height="300" viewBox="0 0 640 300" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A static chart figure with bars, a trend line and a legend, saved as an image file">
+  <rect width="640" height="300" fill="#ffffff"/>
+  <rect x="32" y="24" width="500" height="252" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="548" y="40" width="60" height="76" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <path d="M562 56h32M562 70h32M562 84h22M562 98h28" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+  <rect x="548" y="140" width="60" height="44" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <path d="M562 154l10 10 16-16" stroke="#287a55" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M60 236h444" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
+  <path d="M60 236V64" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
+  <path d="M60 172h444M60 128h444M60 84h444" stroke="#e2e8f0" stroke-width="1.5"/>
+  <rect x="92" y="176" width="34" height="60" rx="3" fill="#174a7a"/>
+  <rect x="142" y="152" width="34" height="84" rx="3" fill="#245f96"/>
+  <rect x="192" y="196" width="34" height="40" rx="3" fill="#9a6500"/>
+  <rect x="242" y="136" width="34" height="100" rx="3" fill="#ad3838"/>
+  <rect x="292" y="160" width="34" height="76" rx="3" fill="#287a55"/>
+  <rect x="342" y="108" width="34" height="128" rx="3" fill="#657286"/>
+  <rect x="392" y="148" width="34" height="88" rx="3" fill="#4b7bab"/>
+  <rect x="442" y="96" width="34" height="140" rx="3" fill="#b8873a"/>
+  <path d="M78 208l50-32 50 40 50-64 50-24 50 56 50-40 50-48" stroke="#0f172a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 0" opacity="0.55"/>
+  <circle cx="78" cy="208" r="5" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+  <circle cx="328" cy="128" r="5" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+  <circle cx="478" cy="72" r="5" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+  <rect x="60" y="40" width="132" height="12" rx="6" fill="#0f172a"/>
+  <rect x="60" y="58" width="86" height="8" rx="4" fill="#94a3b8"/>
+  <circle cx="420" cy="44" r="5" fill="#174a7a"/>
+  <rect x="432" y="39" width="30" height="9" rx="4" fill="#94a3b8"/>
+  <circle cx="474" cy="44" r="5" fill="#9a6500"/>
+  <rect x="486" y="39" width="26" height="9" rx="4" fill="#94a3b8"/>
+</svg>

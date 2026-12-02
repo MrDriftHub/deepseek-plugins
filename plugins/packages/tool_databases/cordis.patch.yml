@@ -1,0 +1,3 @@
+- insert:
+    - id: tool_databases
+      name: dsh-plugin-tool_databases

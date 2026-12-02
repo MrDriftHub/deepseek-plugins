@@ -1,0 +1,32 @@
+/docker/*
+!/docker/.dockerignore
+!/docker/.env.example
+!/docker/Dockerfile
+.tools/
+.logs/
+.iterate-*.tmp
+~$iterate.xlsx
+
+# Local tools, dependencies, runtime data, and credentials.
+.cache/
+.idea/
+/.pnpm-store/
+node_modules/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+
+# The official source keeps its own independent repository.
+/harness/
+
+# Local workspace instructions and OpenWiki files.
+/AGENTS.md
+/.openwikiignore
+/openwiki/
+
+.DS_Store

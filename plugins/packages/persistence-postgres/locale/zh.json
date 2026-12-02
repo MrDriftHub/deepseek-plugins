@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL 持久化连接",
+    "description": "连接选定的 PostgreSQL 持久化后端，启用前需配置连接。"
+  }
+}

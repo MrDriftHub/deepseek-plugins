@@ -1,0 +1,115 @@
+.dsh-platform-plugin-install-menu.dsh-platform-plugin-install-menu {
+  width: min(224px, calc(100vw - 24px));
+  min-width: 0;
+}
+
+.dsh-platform-plugin-install-menu > [role="presentation"] {
+  gap: 1px;
+}
+
+.dsh-platform-plugin-install-menu [role="menuitem"] {
+  min-height: 32px;
+  gap: 8px;
+}
+
+[role="menu"][data-anchor-align]:has(.dsh-platform-plugin-more-row) {
+  width: min(anchor-size(width, 288px), calc(100vw - 24px));
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+}
+
+/* The official Menu owns the viewport. Scope the spacing to More while our slot is mounted. */
+[role="menu"] > [role="presentation"]:has(.dsh-platform-plugin-more-row) {
+  row-gap: 1px;
+}
+
+.dsh-platform-plugin-more-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: stretch;
+  border-radius: var(--dsw-radius-md);
+}
+
+.dsh-platform-plugin-more-row:is(:hover, :has(:focus-visible), :has([aria-expanded="true"])) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* MenuItemButton wraps its native button. Let the complete row supply the fill. */
+.dsh-platform-plugin-more-row > :first-child {
+  min-width: 0;
+  --dsw-alias-interactive-bg-hover: transparent;
+}
+
+@media (hover: hover) {
+  [role="menu"] > [role="presentation"]:hover .dsh-platform-plugin-more-row:not(:hover):not(:has([aria-expanded="true"])) {
+    background: transparent;
+  }
+}
+
+.dsh-platform-plugin-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.dsh-platform-plugin-more-toggle:hover,
+.dsh-platform-plugin-more-toggle:focus-visible,
+.dsh-platform-plugin-more-toggle[aria-expanded="true"] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-platform-plugin-more-toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -3px;
+}
+
+.dsh-platform-plugin-more-install {
+  position: fixed;
+  top: max(12px, anchor(top));
+  left: max(12px, calc(anchor(right) + 8px));
+  right: 12px;
+  bottom: 12px;
+  justify-self: start;
+  align-self: start;
+  position-try-fallbacks: --dsh-platform-menu-left, --dsh-platform-menu-under, --dsh-platform-menu-window;
+  z-index: 1;
+  display: grid;
+  gap: 1px;
+  width: min(224px, calc(100vw - 24px));
+  height: fit-content;
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.dsh-platform-plugin-more-install > [role="menuitem"] { min-height: 32px; }
+
+@position-try --dsh-platform-menu-left {
+  left: 12px;
+  right: max(12px, calc(anchor(left) + 8px));
+  justify-self: end;
+}
+
+@position-try --dsh-platform-menu-under {
+  top: max(12px, calc(anchor(bottom) + 6px));
+  left: 12px;
+  right: max(12px, anchor(right));
+  justify-self: end;
+}
+
+@position-try --dsh-platform-menu-window {
+  top: max(12px, calc(anchor(bottom) + 6px));
+  left: 12px;
+  right: 12px;
+  align-self: safe start;
+}
