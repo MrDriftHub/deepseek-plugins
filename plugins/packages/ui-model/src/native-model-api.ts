@@ -59,7 +59,7 @@ async function readBody(request: IncomingMessage, signal: AbortSignal): Promise<
   catch { throw fault('CONFIGURATION_INVALID') }
 }
 
-export function registerNativeModelApi(ctx: Context, origin: URL, settings: GlobalModelSettings): void {
+export function registerNativeModelApi(ctx: Context, settings: GlobalModelSettings): void {
   const lifetime = new AbortController()
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const disconnect = new AbortController()
@@ -72,13 +72,7 @@ export function registerNativeModelApi(ctx: Context, origin: URL, settings: Glob
       const save = request.method === 'POST' && url === settingsPath
       const action = request.method === 'POST' && url === actionPath
       if (!read && !save && !action) throw fault('METHOD_NOT_ALLOWED', 405)
-      const pageOrigin = header(request, 'origin')
-      const site = header(request, 'sec-fetch-site')
-      if (header(request, 'host') !== origin.host || (!read && pageOrigin !== origin.origin)
-        || (pageOrigin !== undefined && pageOrigin !== origin.origin)
-        || (site !== undefined && site !== 'same-origin' && site !== 'none')) {
-        throw fault('FORBIDDEN', 403)
-      }
+      if (!read && request.headersDistinct.origin?.length !== 1) throw fault('FORBIDDEN', 403)
       const connection = ctx.get('connection') as AccountConnection
       const admission = connection.admitConnection(request)
       if ('rejection' in admission) throw fault(admission.rejection === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', admission.rejection)

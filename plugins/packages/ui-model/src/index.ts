@@ -12,19 +12,10 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export const Config = z.object({
-  managementOrigin: z.string().default('http://127.0.0.1:3080'),
   backend: z.union(['postgres', 'mongodb']),
 })
 
-function httpOrigin(input: string): string {
-  const url = new URL(input)
-  if (url.origin !== input || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid model configuration origin')
-  return url.origin
-}
-
-export async function apply(ctx: Context, config: { managementOrigin: string; backend?: 'postgres' | 'mongodb' }): Promise<void> {
-  const managementOrigin = httpOrigin(config.managementOrigin)
-  ctx.on('webserver/index-inject', table => { table.push({ kind: 'global', name: '__DSH_MODEL_CONFIGURATION_ORIGIN__', value: managementOrigin }) })
+export async function apply(ctx: Context, config: { backend?: 'postgres' | 'mongodb' }): Promise<void> {
   if (!config.backend) return
   const backend = config.backend
   await ctx.inject(['storage', 'storage.backend.' + backend, 'webServer', 'llm', 'connection', 'userAuth'], async active => {
@@ -35,7 +26,7 @@ export async function apply(ctx: Context, config: { managementOrigin: string; ba
     const { registerNativeModelApi } = await import('./native-model-api.js')
     const settings = await DurableModelSettings.open(await facet.open(modelSettingsUnit), new NativeModels(active))
     active.effect(() => () => settings.close(), 'models: close central model configuration')
-    registerNativeModelApi(active, new URL(managementOrigin), settings)
+    registerNativeModelApi(active, settings)
     active.provide('globalModelSettings', settings)
   })
 }

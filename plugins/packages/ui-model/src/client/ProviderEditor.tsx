@@ -36,6 +36,7 @@ import { ModelListEditor } from './ModelListEditor.tsx'
 import { SetupModelCatalog } from './SetupModelCatalog.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
+import { CUSTOM_MODEL_PROTOCOLS } from '../identity.js'
 import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
 import { protocolLabel } from './protocol-label.ts'
 import type { ModelsOperations } from './operations.ts'
@@ -63,6 +64,7 @@ export interface ProviderEditorProps {
   compactSetup?: boolean
   hideActions?: boolean
   setupProtocol?: string
+  setupProtocolMixed?: boolean
   /**
    * Whether the adapter reports this route as hand-declared — absent from its
    * installed catalog. Such a route carries its own wire protocol, chosen when
@@ -253,11 +255,20 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const modelValidationFailure = props.credentialOnly !== true && modelFailure !== undefined
     ? `${t('model')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}`
     : undefined
-  const validationFailure = credentialFailure === undefined ? modelValidationFailure : t(credentialFailure)
+  const providerApi = stringAt(draft, 'api')
+  const editedEndpoint = stringAt(draft, 'baseURL')
+  const protocolRequired = props.compactSetup && props.setupProtocolMixed && editedEndpoint !== undefined && providerApi === undefined
+  const addressRequired = props.compactSetup && props.setupProtocolMixed && providerApi !== undefined
+    && providerApi !== props.setupProtocol && editedEndpoint === undefined
+  const validationFailure = credentialFailure !== undefined ? t(credentialFailure)
+    : protocolRequired ? t('customApiRequired') : addressRequired ? t('fetchNeedsBaseUrl') : modelValidationFailure
   // What the form currently shows, which is what an interrogation must ask:
   // an edited-but-unsaved endpoint, and a key typed but not yet stored.
-  const probeApi = stringAt(draft, 'api') ?? stringAt(fallback, 'api') ?? props.setupProtocol
-  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(fallback, 'baseURL') ?? (props.compactSetup ? props.defaultBaseURL : undefined)
+  const protocolOptions = props.compactSetup
+    ? protocols.filter(protocol => CUSTOM_MODEL_PROTOCOLS.some(supported => supported === protocol) || protocol === providerApi)
+    : protocols
+  const probeApi = providerApi ?? props.setupProtocol
+  const probeBaseURL = editedEndpoint ?? (editedBaseURL ? undefined : stringAt(fallback, 'baseURL') ?? (props.compactSetup ? props.defaultBaseURL : undefined))
   const probe = {
     settingsNs: namespace.ns,
     // Naming the route lets an adapter that already describes it answer from
@@ -277,9 +288,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const ns = namespace.ns
     // A pi-ai profile names the conventional reference only when this page is
     // about to store a key. Otherwise the provider keeps its native auth path.
-    const usesSetupModels = props.compactSetup && layout === 'pi-ai' && props.setupProtocol && committedOriginal === undefined
-      && schema.hasPath(draft, ['models']) && stringAt(draft, 'api') === undefined
-    const profile = usesSetupModels ? schema.setPath(draft, ['api'], props.setupProtocol) : draft
+    const profile = layout === 'pi-ai' && props.compactSetup && (!props.setupProtocolMixed || providerApi === props.setupProtocol)
+      && editedEndpoint === undefined && probeBaseURL
+      ? schema.setPath(draft, ['baseURL'], probeBaseURL) : draft
     const next = layout === 'pi-ai' && stringAt(profile, 'apiKeyEnv') === undefined
       && stringAt(fallback, 'apiKeyEnv') === undefined && keyValue.length > 0
       ? schema.setPath(profile, ['apiKeyEnv'], keyRef)
@@ -502,16 +513,16 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           </div>
           {/* The protocol sits beside the endpoint it describes, as it does
               on the create card. */}
-          {ownsIdentity
+          {ownsIdentity || (props.compactSetup && props.setupProtocolMixed)
             ? (
               <div className={styles['field']}>
                 <span className={styles['fieldLabel']}>{t('customApi')}</span>
                 <select
                   className={`${styles['input']} ${styles['selectInput']}`}
-                  value={probeApi ?? ''}
+                  value={providerApi ?? ''}
                   aria-label={t('customApi')}
                   disabled={disabled}
-                  onChange={(event) => { setField('api', event.target.value) }}
+                  onChange={(event) => { setField('api', event.target.value || undefined) }}
                 >
                   {/* A profile naming no protocol — hand-written into
                       cordis.patch.yml with no model to need one — selects
@@ -519,8 +530,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                       first choice. The option is named because a screen
                       reader announces it either way, and an empty one is
                       announced as a choice with no identity. */}
-                  {probeApi === undefined ? <option value="">{t('customApiUnset')}</option> : null}
-                  {protocols.map(choice => <option key={choice} value={choice}>{protocolLabel(t, choice)}</option>)}
+                  {(!ownsIdentity || providerApi === undefined) ? <option value="">{t(ownsIdentity ? 'customApiUnset' : 'catalogProtocol')}</option> : null}
+                  {protocolOptions.map(choice => <option key={choice} value={choice}>{protocolLabel(t, choice)}</option>)}
                 </select>
               </div>
             )

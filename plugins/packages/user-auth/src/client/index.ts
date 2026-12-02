@@ -16,6 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { AccountSettings, AdministratorSignOut, MemberSettings, MemberSignOut, SettingsButton, type AccountSettingsInjected } from './account/AccountSettings.tsx'
 import { createAccountProfile } from './account/account-profile.ts'
 import { en as accountEn, NS as ACCOUNT_NS, zh as accountZh } from './account/locales.ts'
+import { watchIdentity } from './identity-watch.ts'
 import { createAuthorizationState } from './authorization-state.ts'
 import { registerEntryNavigation } from './navigation/entry-navigation.ts'
 
@@ -74,7 +75,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     const controller = new ManagementController()
     let removeNavigation: (() => void) | undefined
-    let identityStream: EventSource | undefined
+    let stopIdentityWatch: (() => void) | undefined
     let streamRetry: ReturnType<typeof setTimeout> | undefined
     let recovery: ReturnType<typeof setTimeout> | undefined
     let recoveryDeadline = Date.now() + 300000
@@ -88,27 +89,18 @@ export function apply(ctx: Context): void {
         recovery = undefined
       }
       if (access !== 'allowed') {
-        identityStream?.close()
-        identityStream = undefined
+        stopIdentityWatch?.()
+        stopIdentityWatch = undefined
         removeNavigation?.()
         removeNavigation = undefined
         return
       }
-      if (!identityStream && streamRetry === undefined && typeof EventSource !== 'undefined') {
-        const stream = new EventSource('/auth/manage/v1/watch')
-        identityStream = stream
-        const invalidate = (): void => {
-          if (identityStream !== stream) return
-          identityStream = undefined
-          stream.close()
-          window.dispatchEvent(new Event(IDENTITY_CHANGED_EVENT))
-        }
-        stream.addEventListener('identity-changed', invalidate)
-        stream.onerror = () => {
-          if (identityStream !== stream) return
+      if (!stopIdentityWatch && streamRetry === undefined) {
+        const invalidate = (): void => { window.dispatchEvent(new Event(IDENTITY_CHANGED_EVENT)) }
+        stopIdentityWatch = watchIdentity('/auth/manage/v1/watch', invalidate, () => {
           streamRetry = setTimeout(() => { streamRetry = undefined; updateNavigation() }, 2000)
           invalidate()
-        }
+        })
       }
       if (!removeNavigation) {
         const removeFoldedEntries = registerSidebarNavigation()
@@ -141,7 +133,7 @@ export function apply(ctx: Context): void {
       clearTimeout(streamRetry)
       clearTimeout(recovery)
       reconnect()
-      identityStream?.close()
+      stopIdentityWatch?.()
       unsubscribe()
       removeNavigation?.()
       removePage()
@@ -203,12 +195,10 @@ export function apply(ctx: Context): void {
           name: 'sidebar.settings', locale: ACCOUNT_NS,
           inject: () => ({ account: account.source, view, shortcuts: ctx.shortcuts.catalog, openLogin }),
         }, MemberSettings)
-        const stream = new EventSource('/auth/state/v1/watch')
         const invalidate = (): void => { window.dispatchEvent(new Event(IDENTITY_CHANGED_EVENT)) }
-        stream.addEventListener('identity-changed', invalidate)
-        stream.onerror = () => { void authorization.refresh() }
+        const stopIdentityWatch = watchIdentity('/auth/state/v1/watch', invalidate, () => { void authorization.refresh() })
         return () => {
-          stream.close()
+          stopIdentityWatch()
           removeShortcut()
           removeSlot()
         }

@@ -1,6 +1,6 @@
 {
     "name":  "dsh-plugin-fs-mongodb",
-    "version":  "0.2.2-rc.3-0.0.23",
+    "version":  "0.2.2-rc.3-0.0.24",
     "description":  "MongoDB GridFS file storage and filesystem provider for DSH",
     "private":  true,
     "type":  "module",

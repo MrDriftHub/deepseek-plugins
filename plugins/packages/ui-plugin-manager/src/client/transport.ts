@@ -20,7 +20,7 @@ interface ManagerEventListeners {
   updateState(progress: PluginUpdateProgress): void
 }
 
-export function subscribeManagerEvents(listeners: ManagerEventListeners): () => void {
+function subscribeManagerEvents(listeners: ManagerEventListeners): () => void {
   const stream = new EventSource(ROOT + 'events')
 
   function listen<Payload>(name: string, deliver: (payload: Payload) => void): void {
@@ -38,6 +38,37 @@ export function subscribeManagerEvents(listeners: ManagerEventListeners): () => 
   listen('install-state', listeners.installState)
   listen('update-state', listeners.updateState)
   return () => stream.close()
+}
+
+/** Keep one connection while the panel or a local operation needs events. */
+export function observeManagerEvents(
+  sources: readonly { subscribe(listener: () => void): () => void }[],
+  needed: () => boolean,
+  listeners: ManagerEventListeners,
+): () => void {
+  let release: (() => void) | undefined
+  let closing: ReturnType<typeof setTimeout> | undefined
+  const sync = () => {
+    if (needed()) {
+      clearTimeout(closing)
+      closing = undefined
+      release ??= subscribeManagerEvents(listeners)
+    } else if (release && closing === undefined) {
+      // A settled install can still have terminal output in transit on this connection.
+      closing = setTimeout(() => {
+        closing = undefined
+        release?.()
+        release = undefined
+      }, 1000)
+    }
+  }
+  const stop = sources.map(source => source.subscribe(sync))
+  sync()
+  return () => {
+    for (const unsubscribe of stop) unsubscribe()
+    clearTimeout(closing)
+    release?.()
+  }
 }
 
 type Outcome<T> = RemoteResult<T>

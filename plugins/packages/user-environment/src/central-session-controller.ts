@@ -19,12 +19,14 @@ import type {} from '@deepseek-ai/dsh-api-remote-access'
 import { SessionId, type Session, type SessionSeq } from '@deepseek-ai/dsh-session'
 import { RemoteError, type PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
+import z from '@deepseek-ai/schemastery'
 import { AccountExecutions, accountExecutionDrainKey, type AccountExecutionDrain } from './account-executions.js'
 import type { SshExecutionScope } from './central-execution.js'
 import { centralSessionDirectoryKey, type CentralSessionDirectory } from './central-session-state.js'
 import { workspaceExecutionKey } from './central-workspace-controller.js'
 import { workspaceOwnershipChanged, workspaceOwnershipKey, type WorkspaceOwnershipV1 } from './central-workspaces.js'
 import { registerAccountRecovery } from './session-recovery.js'
+import { registerSessionDeletion } from './session-deletion.js'
 import { optionalSessionAttachments } from './optional-session-attachments.js'
 import { PromptCheckpoints, unconfirmedPrompt, wakeAcceptedPrompt } from './prompt-checkpoint.js'
 import { captureShutdownQueue, recoverShutdownQueue } from './shutdown-queue.js'
@@ -131,10 +133,11 @@ class AccountSessionController extends SessionController {
     nativeScope.provide('agents', nativeAgents as Context['agents'])
   }
 
-  async initialize(): Promise<void> {
+  async initialize(sessionDeletion: boolean): Promise<void> {
     const ownership = this.directory.projection()
     this.owner.on('agent/created', ({ agent }) => {
       // Native controller lookups can restore a root outside the account setup path.
+      if (this.directory.isDeletedOrDeleting(agent.id)) deny('session-not-owned', 'session/follow')
       const accountId = ownership.accountOfSession(agent.id)
       if (accountId !== undefined && this.managed.get(agent) !== accountId) {
         deny('session-agent-scope-unverified', 'session/follow')
@@ -162,6 +165,14 @@ class AccountSessionController extends SessionController {
         accountId, this.requireTarget(accountId, sessionId, 'session/follow'), authorized, 'session/follow',
       ),
     }))
+    const controller = this
+    this.owner.inject(['connection', 'webServer'], active => registerSessionDeletion(active, this.directory, {
+      accountOf: peer => accountOf(active, peer),
+      accountForRequest: request => (active.get('userAuth') as AccountAuthority)?.resolveManagementRequest(request)?.user.id,
+      async quiesce(accountId, sessionId) {
+        await controller.quiesceDeletion(accountId, sessionId)
+      },
+    }, sessionDeletion))
     this.owner.effect(() => {
       const stop = () => {
         try { this.capturePendingOnShutdown() }
@@ -430,6 +441,7 @@ class AccountSessionController extends SessionController {
   }
 
   private async requireCommittedRead(sessionId: SessionId, signal: AbortSignal): Promise<void> {
+    if (this.directory.isDeletedOrDeleting(sessionId)) deny('session-not-owned', 'session/follow')
     if (!await this.promptCheckpoints.readable(sessionId, signal)) throw unconfirmedPrompt()
   }
 
@@ -783,6 +795,16 @@ class AccountSessionController extends SessionController {
     this.agentScopes.set(agent, { scope, stopObserving: () => observer?.[Symbol.dispose]() })
   }
 
+  private async quiesceDeletion(accountId: string, sessionId: SessionId): Promise<void> {
+    await this.restores.get(sessionId)?.operation.catch(() => {})
+    const agent = this.owner.agents.get(sessionId)
+    if (agent === undefined) return
+    const handle = this.managedHandles.get(agent)
+    if (!handle || this.managed.get(agent) !== accountId) throw new Error('Session writer is not managed by the deleting account')
+    await this.inputOperations.get(agent)?.catch(() => {})
+    await handle.dispose()
+  }
+
   private async openVerifiedScope(accountId: string, cwd: string, signal: AbortSignal, action: SessionAction): Promise<SshExecutionScope> {
     const execution = this.owner.get(workspaceExecutionKey) as ExecutionPort
     const scope = await execution.openScope(accountId, signal)
@@ -826,6 +848,8 @@ class AccountSessionController extends SessionController {
 }
 
 
+export interface AccountSessionConfig { readonly sessionDeletion?: boolean }
+export const Config: z<AccountSessionConfig> = z.object({ sessionDeletion: z.boolean().default(false) })
 export const name = 'enterprise-session-controller'
 export const inject = [
   ...SessionController.inject.filter(key => key !== 'attachments' && key !== 'fileUploads'),
@@ -834,7 +858,7 @@ export const inject = [
 ]
 
 /** Mount after disabling the stock session-controller row in the enterprise profile. */
-export async function apply(ctx: Context): Promise<void> {
+export async function apply(ctx: Context, config: AccountSessionConfig = {}): Promise<void> {
   if (ctx.get('sessionController') !== undefined) {
     throw new EnvironmentError('SESSION_CONTROLLER_ALREADY_MOUNTED', 'Disable the stock SessionController before mounting the enterprise SessionController')
   }
@@ -843,6 +867,6 @@ export async function apply(ctx: Context): Promise<void> {
   await ctx.isolate('attachments').isolate('fileUploads').isolate('agents').plugin(async owner => {
     const stopping = new AbortController()
     optionalSessionAttachments(ctx, owner, stopping.signal)
-    await new AccountSessionController(ctx, directory, owner, stopping).initialize()
+    await new AccountSessionController(ctx, directory, owner, stopping).initialize(config.sessionDeletion === true)
   }).await()
 }

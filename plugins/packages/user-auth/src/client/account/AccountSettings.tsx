@@ -69,7 +69,7 @@ export function MemberSettings({ wide, t, account, view, shortcuts, openLogin }:
 function loginDestination(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   try {
-    const url = new URL(value)
+    const url = value === '/auth/login' ? new URL(value, window.location.origin) : new URL(value)
     if ((url.protocol === 'https:' || (url.protocol === 'http:' && window.location.protocol === 'http:')) && url.pathname === '/auth/login'
       && !url.username && !url.password && !url.search && !url.hash) return url.href
   } catch {

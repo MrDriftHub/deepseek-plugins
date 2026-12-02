@@ -60,7 +60,6 @@ export interface ModelDraftAdapter {
   operations: ModelsOperations
   schema: SettingsSchemaOperations
   read(): ModelDraftValues
-  removeProvider(settingsNs: string, settingsPath: readonly string[], credentialRef?: string): Promise<void>
   setDisabled(value: boolean): void
   dispose(): void
 }
@@ -171,27 +170,6 @@ export function createModelDraftAdapter(context: ConfigurationFormContext): Mode
     },
   }
   return { controller, operations, schema, read,
-    async removeProvider(ns, path, ref) {
-      await change(async () => {
-        if (ns !== 'llm-pi-ai' || path.length !== 2 || path[0] !== 'providers' || ['__proto__', 'prototype', 'constructor'].includes(path[1]!)) {
-          throw new Error('不支持删除此模型供应商。')
-        }
-        const section = draft.sections[ns]
-        if (!section || !schema.hasPath(section, path)) throw new Error('模型供应商已变化，请重新打开设置。')
-        draft.sections[ns] = schema.deletePath(section, path)
-        const otherProfiles = draft.sections[ns]?.providers
-        const remainingRefs = object(otherProfiles) ? Object.values(otherProfiles).map(profile => object(profile) ? profile.apiKeyEnv : undefined) : []
-        const deepSeek = draft.sections['llm-deepseek']
-        if (deepSeek) remainingRefs.push(deepSeek.apiKeyEnv ?? 'DEEPSEEK_API_KEY')
-        if (ref && !remainingRefs.includes(ref)) {
-          delete draft.secrets[ref]
-          if (!draft.removedCredentials.includes(ref)) draft.removedCredentials.push(ref)
-        }
-        revisions.set(ns, (revisions.get(ns) ?? 0) + 1); version++; held = undefined
-        await describe()
-      })
-      await controller.load()
-    },
     setDisabled(value) { if (disposed) return; disabled = value; if (mirror.view) { mirror = { ...mirror, view: { ...mirror.view, writable: !value } }; notify() }; void controller.load().catch(() => {}) },
     dispose() { disposed = true; for (const key of Object.keys(draft.secrets)) delete draft.secrets[key]; draft.removedCredentials.length = 0; listeners.clear(); held = undefined },
   }

@@ -24,12 +24,12 @@ import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefresh
 import { PluginsPanelAction } from './PluginsPanelAction.tsx'
 import { configLedgerSource } from './config-ledger.ts'
 import { tabLedgerSource } from './tab-ledger.ts'
-import { PluginManagerController } from './manager-store.ts'
+import { isInstallPending, PluginManagerController } from './manager-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginManagerLocaleKey } from './locales.ts'
 import { createNavigationStore } from './navigation-store.ts'
 import type {} from './slot-contract.ts'
 import { AUTHORIZATION_SERVICE, observePluginAccess } from '../authorization.ts'
-import { createManagerTransport, subscribeManagerEvents } from '../transport.ts'
+import { createManagerTransport, observeManagerEvents } from '../transport.ts'
 import { NS_UPLOAD, en as uploadEn, zh as uploadZh } from '../upload.tsx'
 
 declare module '@deepseek-ai/cordis' {
@@ -108,7 +108,13 @@ function* mount(ctx: ClientContext, denied: () => void): Generator<() => unknown
       controller.dispose()
       if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) ctx.layout.selectPanel(null)
     }
-    yield subscribeManagerEvents({
+    const face = controller.inject(configLedgerSource(ctx), tabLedgerSource(ctx), text => ctx.locale.resolveText(text))
+    const panel = ctx.layout.panelInfo
+    yield observeManagerEvents([panel, face.hooks.pluginManager], () => {
+      const { busy, install, update } = controller.getSnapshot()
+      return panel.getSnapshot().activePanelId === PANEL_ID || busy.length > 0
+        || isInstallPending(install.phase) || install.enabling || update?.phase === 'running'
+    }, {
       changed() {
         controller.details.reset()
         if (controller.getSnapshot().status !== 'idle') void controller.load()
@@ -118,7 +124,6 @@ function* mount(ctx: ClientContext, denied: () => void): Generator<() => unknown
       updateState: progress => controller.updateProgress(progress),
     })
     yield ctx.reflect.provide('pluginChanges', { bundle: (packageName: string) => controller.observeChanges(packageName) })
-    const face = controller.inject(configLedgerSource(ctx), tabLedgerSource(ctx), text => ctx.locale.resolveText(text))
     const handle = createNavigationStore(), instance = handle.create()
     const store: typeof handle = { ...handle, create: () => instance }
     const openList = () => {

@@ -215,7 +215,7 @@ export class PostgresDatabase {
       if (!schemaExists.rowCount) await owner.query(`CREATE SCHEMA IF NOT EXISTS "${this.schema}"`)
       const exists = await owner.query('SELECT to_regclass($1) IS NOT NULL AS present', [this.table('_dsh_persistence_meta')])
       if (!exists.rows[0]?.present) {
-        const collisions = await owner.query(`SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname=$1 AND tablename=ANY($2::text[])`, [this.schema, ['kv_units','kv_records','kv_globals','sessions','session_events']])
+        const collisions = await owner.query(`SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname=$1 AND tablename=ANY($2::text[])`, [this.schema, ['kv_units','kv_records','kv_globals','sessions','session_events','session_purges']])
         if (collisions.rowCount) throw new Error('The schema already contains unrecognized persistence tables; choose an empty schema.')
       }
       await owner.query(`CREATE TABLE IF NOT EXISTS ${this.table('_dsh_persistence_meta')} (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)

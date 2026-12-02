@@ -1,4 +1,6 @@
 /** Short-lived official LLM compositions for metadata, validation, discovery and actual probes. */
+import { isDeepStrictEqual } from 'node:util'
+import { DEEPSEEK_PROVIDER } from './identity.js'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { BlockAssembler, ReasoningEffortId, type GenerateOptions, type LlmModelDiscoveryRequest, type RequestUserInput, type StreamChunk, type TextBlock } from '@deepseek-ai/dsh-llm'
 import * as DeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
@@ -7,7 +9,7 @@ import { CredentialProvider, type CredentialRef, type ResolvedCredential, type C
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { ConfigurationError, object, values, type SecretReader, type Values } from './contracts.js'
 import { effective, failure, formSchema, materializedSections, namespaces, only, parseInput, symbolicReferences, type ModelConfiguration } from './types.js'
-import { endpoint, setupProviderBaseURL, setupProviderProtocol } from './model-provider-catalog.js'
+import { endpoint, providerModels, setupProviderBaseURL, setupProviderProtocol } from './model-provider-catalog.js'
 import { discoverEndpointModels } from './endpoint-models.js'
 
 /** No writes, OAuth grants, or process-environment fallback in a setup operation. */
@@ -100,9 +102,10 @@ export async function describeModels(configuration: ModelConfiguration, reader: 
     for (const ref of symbolicReferences(configuration.sections)) credentials[ref] = { configured: !!(configuration.credentialRefs[ref] && await reader.resolveSecret(configuration.credentialRefs[ref]!)), writable: true }
     const views = namespaces.map(ns => ({ ns, schema: formSchema(ns), value: effective(ns, configuration.sections[ns] ?? {}), base: effective(ns, {}), user: configuration.sections[ns] ?? {}, autoGenerate: false, applies: 'live', secrets: [], revision: 0 }))
     const configurableProviders = ctx.llm.listConfigurableProviders().filter(entry => entry.provider !== 'deepseek-account')
-      .map(entry => entry.settingsNs === 'llm-deepseek'
-        ? { ...entry, defaultBaseURL: entry.defaultBaseURL ?? (deepSeekOptions(configuration) as unknown as { baseURL?: string }).baseURL }
-        : { ...entry, setupProtocol: setupProviderProtocol(entry.provider) })
+      .map(entry => entry.provider === DEEPSEEK_PROVIDER
+        ? { ...entry, settingsNs: 'llm-deepseek', defaultBaseURL: entry.defaultBaseURL ?? (deepSeekOptions(configuration) as unknown as { baseURL?: string }).baseURL }
+        : { ...entry, setupProtocol: setupProviderProtocol(entry.provider), defaultBaseURL: setupProviderBaseURL(entry.provider) ?? entry.defaultBaseURL,
+          setupProtocolMixed: new Set(providerModels(entry.provider).map(model => model.api)).size > 1 })
     return values(JSON.parse(JSON.stringify({ providers: ctx.llm.listProviders().filter(entry => entry.id !== 'deepseek-account'), configurableProviders, namespaces: views, credentials })))
   }, { catalog: true, strict: false })
 }
@@ -143,7 +146,7 @@ export async function discoverModels(
       const ref = configuration.credentialRefs[profile.reference]
       const previous = credentials?.previous
       const saved = previous?.sections[ns] ? discoveryProfile(previous, ns, parsed.provider) : undefined
-      const trusted = saved?.reference === profile.reference && saved.baseURL && !saved.baseURL.includes('{')
+      const trusted = saved !== undefined && saved.reference === profile.reference && saved.baseURL && !saved.baseURL.includes('{')
         && previous?.credentialRefs[profile.reference] === ref && new URL(endpoint(saved.baseURL)).origin === url.origin
       // A draft may change the endpoint. Only a newly entered key can follow it
       // to another origin; persisted keys follow the saved provider profile.
@@ -156,24 +159,45 @@ export async function discoverModels(
   if (raw.settingsNs !== 'llm-pi-ai') throw failure('MODEL_DISCOVERY_UNSUPPORTED')
   return withOfficialModels(configuration, reader, async ctx => ({ models: JSON.parse(JSON.stringify(await ctx.llm.discoverModels('llm-pi-ai', parsed, signal))) }), { catalog: true, strict: false })
 }
-/** Probe every configured route through the actual official streaming path, with bounded output. */
-export async function probeModels(configuration: ModelConfiguration, reader: SecretReader, signal: AbortSignal): Promise<void> {
+function configuredRoutes(configuration: ModelConfiguration): Map<string, Values> {
+  const routes = new Map<string, Values>()
+  const deepSeek = configuration.sections['llm-deepseek']
+  if (deepSeek) routes.set(DEEPSEEK_PROVIDER, { ...deepSeek, apiKeyEnv: deepSeekOptions(configuration).apiKeyEnv })
+  const profiles = configuration.sections['llm-pi-ai']?.providers
+  if (object(profiles)) for (const [id, profile] of Object.entries(profiles)) routes.set(id, values(profile))
+  return routes
+}
+
+/** Probe changed provider routes through the same adapter used for generation. */
+export async function probeModels(configuration: ModelConfiguration, reader: SecretReader, signal: AbortSignal, previous?: ModelConfiguration): Promise<void> {
+  const routes = configuredRoutes(configuration)
+  if (!routes.size) throw failure('MODEL_CONFIGURATION_REQUIRED')
+  const prior = previous && configuredRoutes(previous)
+  const changes = [...routes].filter(([provider, profile]) => {
+    const ref = typeof profile.apiKeyEnv === 'string' ? profile.apiKeyEnv : undefined
+    return !isDeepStrictEqual(profile, prior?.get(provider))
+      || (ref !== undefined && configuration.credentialRefs[ref] !== previous?.credentialRefs[ref])
+  })
+  if (!changes.length) return
   await withOfficialModels(configuration, reader, async ctx => {
-    if (!Object.keys(configuration.sections).length) throw failure('MODEL_CONFIGURATION_REQUIRED')
-    for (const ref of symbolicReferences(configuration.sections)) if (!configuration.credentialRefs[ref] || !await reader.resolveSecret(configuration.credentialRefs[ref]!)) throw failure('MODEL_KEY_REQUIRED')
-    const providers = ctx.llm.listProviders()
-    if (!providers.length) throw failure('MODEL_CONFIGURATION_REQUIRED')
-    for (const provider of providers) {
+    for (const [provider, profile] of changes) {
       signal.throwIfAborted()
-      const models = await ctx.llm.listModels(provider.id)
-      const first = models[0]
-      if (!first) throw failure('MODEL_LISTING_INVALID')
-      // A short connectivity question must not spend its whole budget on optional reasoning.
-      const info = await ctx.llm.resolveModelInfo(provider.id, first.id, signal)
-      const reasoningEffort = info.reasoning?.efforts.find(effort => effort.id === 'off')?.id
-      const assembler = new BlockAssembler()
-      for await (const chunk of ctx.llm.stream({ provider: provider.id, model: first.id, messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK.' }] }], ...(reasoningEffort ? { reasoningEffort } : {}), maxTokens: 128, signal })) assembler.push(chunk)
-      if (assembler.finish.kind !== 'stop' || !assembler.blocks().some(block => block.type === 'text' && block.text.trim())) throw failure('MODEL_GENERATION_FAILED')
+      if (typeof profile.apiKeyEnv === 'string') {
+        const ref = configuration.credentialRefs[profile.apiKeyEnv]
+        if (!ref || !await reader.resolveSecret(ref)) throw failure('MODEL_KEY_REQUIRED')
+      }
+      const configured = Array.isArray(profile.models)
+        ? profile.models.flatMap(model => object(model) && typeof model.id === 'string' ? [model.id] : []) : []
+      const models = configured.length ? configured : (await ctx.llm.listModels(provider)).slice(0, 1).map(model => model.id)
+      if (!models.length) throw failure('MODEL_LISTING_INVALID')
+      for (const model of models) {
+        // Disable optional reasoning before asking for a short connectivity reply.
+        const info = await ctx.llm.resolveModelInfo(provider, model, signal)
+        const reasoningEffort = info.reasoning?.efforts.find(effort => effort.id === 'off')?.id
+        const assembler = new BlockAssembler()
+        for await (const chunk of ctx.llm.stream({ provider, model, messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK.' }] }], ...(reasoningEffort ? { reasoningEffort } : {}), maxTokens: 128, signal })) assembler.push(chunk)
+        if (assembler.finish.kind !== 'stop' || !assembler.blocks().some(block => block.type === 'text' && block.text.trim())) throw failure('MODEL_GENERATION_FAILED')
+      }
     }
   })
 }

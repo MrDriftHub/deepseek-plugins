@@ -253,7 +253,6 @@
 }
 
 .settingsActions > .primaryButton { grid-column: 2; min-width: 0; }
-.settingsActions > .dangerButton { grid-column: 1 / -1; justify-self: end; }
 .settingsChoice { position: relative; min-width: 0; }
 .settingsChoice > button { width: 100%; gap: 8px; }
 .settingsChoice > button > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

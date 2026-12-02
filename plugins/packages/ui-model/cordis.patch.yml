@@ -9,4 +9,3 @@
       name: 'dsh-plugin-ui-model'
       config:
         backend: !!js "process.env.DSH_PERSISTENCE_BACKEND || undefined"
-        managementOrigin: !!js "process.env.DSH_AUTH_PUBLIC_ORIGIN || undefined"

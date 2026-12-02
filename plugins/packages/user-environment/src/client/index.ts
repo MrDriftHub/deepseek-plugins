@@ -2,25 +2,19 @@ import { createElement, useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
+import type {} from '@deepseek-ai/dsh-api-gateway/client'
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import { approvalFeed, approvalFeedEndpoint, type ApprovalSnapshot, type ApprovalView } from '../approval-feed.js'
 import { registerSessionRecovery } from './session-recovery.js'
 import { Toast } from '../../../../shared/client/Toast.js'
 
 type Decision = 'allowed-once' | 'rejected'
-interface ApprovalView {
-  id: string
-  sessionId: SessionId
-  toolName: string
-  callId?: string
-  reason?: string
-  displayReason?: { readonly en: string; readonly [locale: string]: string }
-}
-interface Snapshot { revision: string; requests: ApprovalView[] }
 interface AccountApproval {
   key: string
   kind: 'account-approval'
@@ -52,10 +46,15 @@ async function request<T>(operation: 'watch' | 'answer', args: object, signal: A
   return result?.ok ? result.value : undefined
 }
 
-export const inject = ['connection', 'locale', 'slots', 'uiSession']
+export const inject = ['connection', 'locale', 'slots', 'uiSession', 'remote', 'remoteAccess']
 
-export function apply(ctx: Context): void {
+export async function apply(ctx: Context): Promise<void> {
   registerSessionRecovery(ctx)
+  await ctx.remote.$mount(approvalFeed)
+  ctx.inject(['remote.accountApprovals'], mountApprovals)
+}
+
+function mountApprovals(ctx: Context): void {
   const publish = ctx.uiSession.registerPendingInteraction<AccountApproval>(() => 0)
   const pending = new Map<string, () => void>()
   const toastListeners = new Set<() => void>()
@@ -63,6 +62,10 @@ export function apply(ctx: Context): void {
   let dismissToast: ReturnType<typeof setTimeout> | undefined
   let connection: AbortController | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
+  let usingMux = false
+  let hasMuxAccess = false
+  const muxAvailable = (): boolean => hasMuxAccess
+    && (Reflect.get(globalThis, 'DSH_ACCOUNT_EVENTS_V1') as { connected?: boolean } | undefined)?.connected === true
 
   const setToast = (message: string) => {
     toast = message
@@ -75,18 +78,25 @@ export function apply(ctx: Context): void {
     for (const id of pending.keys()) release(id)
   }
 
-  async function follow(signal: AbortSignal) {
+  async function* followHttp(signal: AbortSignal): AsyncIterable<ApprovalSnapshot> {
     let revision: string | undefined
     while (!signal.aborted) {
-      const state = await request<Snapshot>('watch', { revision }, signal)
+      const state = await request<ApprovalSnapshot>('watch', { revision }, signal)
       if (state === undefined || signal.aborted) return
       revision = state.revision
+      yield state
+    }
+  }
+
+  async function follow(source: AsyncIterable<ApprovalSnapshot>, signal: AbortSignal) {
+    for await (const state of source) {
+      if (signal.aborted) return
       const next = new Set(state.requests.map(view => view.id))
       for (const id of pending.keys()) if (!next.has(id)) release(id)
       for (const view of state.requests) {
         if (pending.has(view.id)) continue
         pending.set(view.id, publish({
-          key: view.id, kind: 'account-approval', sessionId: view.sessionId, view,
+          key: view.id, kind: 'account-approval', sessionId: view.sessionId as SessionId, view,
           async answer(decision) {
             try {
               const result = await request('answer', { id: view.id, sessionId: view.sessionId, decision }, signal)
@@ -110,7 +120,9 @@ export function apply(ctx: Context): void {
   const start = () => {
     reset()
     const active = connection = new AbortController()
-    void follow(active.signal).then(() => {
+    usingMux = muxAvailable()
+    const source = usingMux ? ctx.remote.accountApprovals.watch(active.signal) : followHttp(active.signal)
+    void follow(source, active.signal).then(() => {
       if (!active.signal.aborted) reset()
     }, () => {
       if (active.signal.aborted) return
@@ -143,13 +155,24 @@ export function apply(ctx: Context): void {
   }))
 
   ctx.effect(() => {
+    let listening = false
     const reconnect = ctx.on('connection/reset', start)
-    const identityChanged = () => start()
-    window.addEventListener('dsh:identity-changed', identityChanged)
+    const transportChanged = () => { if (listening && muxAvailable() !== usingMux) start() }
+    const accessChanged = ctx.remoteAccess.whenAccess(approvalFeedEndpoint, () => {
+      hasMuxAccess = true
+      transportChanged()
+      return () => { hasMuxAccess = false; transportChanged() }
+    })
+    window.addEventListener('dsh:identity-changed', start)
+    window.addEventListener('dsh:account-transport-changed', transportChanged)
+    listening = true
     start()
     return () => {
+      listening = false
       reconnect()
-      window.removeEventListener('dsh:identity-changed', identityChanged)
+      accessChanged()
+      window.removeEventListener('dsh:identity-changed', start)
+      window.removeEventListener('dsh:account-transport-changed', transportChanged)
       clearTimeout(dismissToast)
       reset()
     }

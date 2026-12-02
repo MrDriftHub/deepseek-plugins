@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ConnectionTrustRequest } from '@deepseek-ai/dsh-client-connection'
 import type { AuthConfig } from './config.js'
@@ -23,9 +24,33 @@ export function sessionCookie(request: ConnectionTrustRequest, cookieName: strin
   return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : undefined
 }
 
+export const ingressKeyHeader = 'x-dsh-ingress-key'
+
+function authority(request: ConnectionTrustRequest, protocol: string): URL | undefined {
+  const host = header(request, 'host')
+  if (host === undefined || !/^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/i.test(host)) return undefined
+  try { return new URL(`${protocol}//${host}`) }
+  catch { return undefined }
+}
+
+/** Derive browser authority from a loopback URL or a proven HTTPS ingress. */
+export function nativeWebOrigin(request: ConnectionTrustRequest, proxySecret?: string): URL | undefined {
+  const key = header(request, ingressKeyHeader)
+  if (proxySecret !== undefined && key !== undefined && Buffer.byteLength(key) === Buffer.byteLength(proxySecret)
+    && timingSafeEqual(Buffer.from(key), Buffer.from(proxySecret))) {
+    return header(request, 'x-forwarded-proto') === 'https' ? authority(request, 'https:') : undefined
+  }
+  const origin = authority(request, 'http:')
+  return origin && ['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname) ? origin : undefined
+}
+
+export function cookieNameForOrigin(origin: URL): string {
+  return origin.protocol === 'https:' ? '__Host-dsh_auth' : 'dsh_auth_dev'
+}
+
 /** Fence the deployment authority, cross-site requests and insecure transport. */
-export function assertOrigin(request: IncomingMessage, origin: URL, mutation: boolean, allowEntryDocument = false): void {
-  if (header(request, 'host') !== origin.host) throw new HttpError('FORBIDDEN', 403)
+export function assertOrigin(request: ConnectionTrustRequest & { method?: string | undefined }, origin: URL, mutation: boolean, allowEntryDocument = false): void {
+  if (authority(request, origin.protocol)?.host !== origin.host) throw new HttpError('FORBIDDEN', 403)
   const supplied = header(request, 'origin')
   if ((mutation && supplied !== origin.origin) || (supplied !== undefined && supplied !== origin.origin)) throw new HttpError('FORBIDDEN', 403)
   const site = header(request, 'sec-fetch-site')

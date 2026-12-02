@@ -15,7 +15,7 @@ import { storageBackendServiceKey, type StorageBackend } from '@deepseek-ai/dsh-
 import { RemoteError, type PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import z from '@deepseek-ai/schemastery'
 import { mountAccountDirectoryPicker } from './account-directory-picker.js'
-import { sessionOwnershipChanged, sessionOwnershipKey, type SessionOwnershipV1 } from './central-session-state.js'
+import { centralSessionDirectoryKey, sessionOwnershipChanged, sessionOwnershipKey, type CentralSessionDirectory, type SessionOwnershipV1 } from './central-session-state.js'
 import { CentralWorkspaces, orderedWorkspaceSessions } from './central-workspaces.js'
 import { EnvironmentError } from './types.js'
 import type { WorkspaceExecutionV1 } from './workspace-execution.js'
@@ -27,6 +27,8 @@ export {
 
 /** Port supplied by the deployment's account-bound execution composition. */
 export const workspaceExecutionKey = 'platform.workspaceExecution.v1'
+/** Internal to user-environment. */
+export const workspaceSessionOrderKey = 'enterpriseWorkspaceSessionOrder'
 const directoryPickerAvailability = 'platform.directoryPickerAvailability.v1'
 
 interface AccountAuthority {
@@ -197,9 +199,14 @@ class AccountWorkspaceController extends WorkspaceController {
   }
 
   private changeSessionSet(sessionId: SessionId, change: () => Promise<readonly SessionId[]>): Promise<readonly SessionId[]> {
-    return this.command(async ({ accountId, method }) => {
-      if (!this.sessionOwnership?.ownsSession(accountId, sessionId)) deny(method, 'session-not-owned')
-      return this.ownSessions(accountId, await change())
+    return this.command(async ({ accountId, method, permit }) => {
+      const operation = async () => {
+        permit()
+        if (!this.sessionOwnership?.ownsSession(accountId, sessionId)) deny(method, 'session-not-owned')
+        return this.ownSessions(accountId, await change())
+      }
+      const directory = this.ctx.get(centralSessionDirectoryKey) as CentralSessionDirectory | undefined
+      return directory ? directory.withLifecycle(sessionId, operation) : operation()
     })
   }
 
@@ -263,6 +270,9 @@ export async function mountCentralWorkspaceController(ctx: Context, registry: Ce
   try {
     await fiber.await()
     registry.publishOwnership(fiber.ctx, true)
+    fiber.ctx.effect(() => fiber.ctx.provide(workspaceSessionOrderKey, Object.freeze({
+      forget: (accountId: string, id: SessionId) => registry.forgetSession(accountId, id),
+    })))
   } catch (error) {
     await fiber.dispose()
     throw error

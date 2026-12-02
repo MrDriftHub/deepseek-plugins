@@ -30,6 +30,14 @@ Start-Process -FilePath "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Ha
 
 根导出提供 `PostgresDatabase`。`/storage` 将 PostgreSQL 接入官方应用 KV 存储，`/session` 接入官方会话存储。
 
+## 会话永久删除的存储边界
+
+`/session` 在已挂载的会话持久化服务上提供 Host 接口 `centralSessionPurge`。接口第一版接受会话 ID 和可选的取消信号。调用方须先校验登录和会话归属、持久阻止目标重新打开并收尾会话运行。此接口只接收已经完成上述步骤的宿主调用。
+
+PostgreSQL 提供方管理本 namespace 的会话日志与删除标记，并使用会话写租约在一个事务中写入标记、删除会话头与事件。打开的句柄或仍存在的派生会话会使该次删除失败。派生记录的首次落盘与父会话删除互斥。成功后相同 ID 无法重新创建，重复删除可以安全确认结果。
+
+工作区归档与排序、账号归属、投影缓存和附件由各自的服务协调。此接口的删除范围仅覆盖本提供方的会话头和会话事件。
+
 ## 开发验证
 
 `plugins/dev.ps1 -Action build -Plugin persistence-postgres` 构建插件。运行包内 PostgreSQL 集成测试时，`DSH_TEST_POSTGRES_URL` 指向允许测试创建独立 Schema 的 PostgreSQL 实例。

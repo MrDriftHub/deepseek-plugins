@@ -352,6 +352,18 @@ export class CentralWorkspaces {
     })
   }
 
+  /** Prune a deleted conversation from the owning account's manual order. */
+  forgetSession(accountId: string, sessionId: SessionId): Promise<void> {
+    return this.mutate(async () => {
+      const state = this.accounts.get(assertAccountId(accountId))
+      if (state === undefined || !state.items.some(item => item.sessionIds.includes(sessionId))) return
+      const items = state.items.map(item => item.sessionIds.includes(sessionId)
+        ? { ...item, sessionIds: item.sessionIds.filter(id => id !== sessionId) }
+        : item)
+      await this.persist(accountId, { ...state, items })
+    })
+  }
+
   /** Removing a registration preserves its directory, Sessions, and first-use marker. */
   delete(accountId: string, workspaceId: string, permit?: () => void): Promise<boolean> {
     assertAccountId(accountId)

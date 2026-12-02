@@ -167,6 +167,7 @@ export interface UserIdentityService {
   authorizeSession(sessionId: string, capability: AuthCapability): AuthIdentity | undefined
   /** Trusted provisioner read; this does not authenticate an HTTP caller. */
   authorizeUser(userId: string, capability: AuthCapability): { user: AuthUser; authorization: AuthAuthorization } | undefined
+  webOrigin?(request: import('@deepseek-ai/dsh-client-connection').ConnectionTrustRequest): URL | undefined
   resolveRequest(request: import('@deepseek-ai/dsh-client-connection').ConnectionTrustRequest): AuthIdentity | undefined
   /** Handle public account requests for a trusted same-process ingress. */
   handleAuth?(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse): Promise<boolean>

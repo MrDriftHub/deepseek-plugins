@@ -129,7 +129,7 @@ export class DurableModelSettings implements GlobalModelSettings {
       validateNativeCredentialOrigins(next.configuration, existing.configuration)
       let publication: PreparedModelPublication | undefined
       try {
-        if (Object.keys(next.configuration.sections).length) await probeModels(next.configuration, reader(next), signal)
+        if (Object.keys(next.configuration.sections).length) await probeModels(next.configuration, reader(next), signal, existing.configuration)
         publication = await this.publisher.prepare(next.configuration, reader(next))
         await authorizeCommit()
         signal.throwIfAborted()

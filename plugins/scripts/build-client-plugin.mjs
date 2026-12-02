@@ -82,6 +82,7 @@ async function bundle() {
     target: 'es2022',
     format: 'cjs',
     jsx: 'automatic',
+    loader: { '.svg': 'dataurl' },
     sourcemap: false,
     legalComments: 'none',
     external: externals,

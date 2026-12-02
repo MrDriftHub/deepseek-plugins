@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { evaluatePluginCompatibility, readProfileVersionExemptions } from '@deepseek-ai/dsh-app-boot'
 import { TYPERT } from '@deepseek-ai/dsh-plugin-manager/typert'
-import z from '@deepseek-ai/schemastery'
 import { ArchiveError, installArchive, maxArchiveBytes, stageArchive } from './archive.js'
 
 export const name = 'platform-native-plugin-manager'
 export const inject = ['pluginManager', 'profileContext', 'webServer', 'connection', 'userAuth']
-export const Config = z.object({ publicOrigin: z.string().required() })
 
 const route = '/system/api/plugin-manager'
 const archiveRoute = '/system/api/plugins'
@@ -30,11 +28,11 @@ class HttpError extends Error {
 
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value) }
 
-function checkOrigin(request, origin) {
-  const { host, origin: originHeaders, 'sec-fetch-site': site } = request.headersDistinct
-  if (host?.length !== 1 || host[0] !== origin.host || (site && (site.length !== 1 || !['none', 'same-origin'].includes(site[0])))
-    || (originHeaders !== undefined && (originHeaders.length !== 1 || originHeaders[0] !== origin.origin))
-    || (request.method === 'POST' && originHeaders === undefined)) throw new HttpError(403, '请求来源无效。')
+function checkRequestHeaders(request) {
+  const { host, origin, 'sec-fetch-site': site } = request.headersDistinct
+  if (host?.length !== 1 || (origin !== undefined && origin.length !== 1)
+    || (site !== undefined && site.length !== 1)
+    || (request.method === 'POST' && origin === undefined)) throw new HttpError(403, '请求来源无效。')
 }
 
 function reply(request, response, status, value) {
@@ -270,9 +268,7 @@ class CentralChanges {
 }
 
 /** Opt-in enterprise routes over the published WebServer and central PluginManager. */
-export function apply(ctx, config) {
-  const origin = new URL(config.publicOrigin)
-  if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== config.publicOrigin) throw new Error('Configure an exact public origin for the plugin manager.')
+export function apply(ctx) {
   const queue = new CentralChanges()
   const profile = ctx.profileContext
   ctx.effect(() => () => queue.close(), 'central plugin operations')
@@ -282,10 +278,10 @@ export function apply(ctx, config) {
   }
   const handler = async (request, response) => {
     try {
-      checkOrigin(request, origin)
-      const url = new URL(request.url, origin)
+      checkRequestHeaders(request)
+      const url = new URL(request.url, 'http://dsh.invalid')
       const events = url.pathname === eventsRoute
-      if (url.origin !== origin.origin || url.search || request.method !== (events ? 'GET' : 'POST')) throw new HttpError(404, '插件管理入口不可用。')
+      if (url.origin !== 'http://dsh.invalid' || url.search || request.method !== (events ? 'GET' : 'POST')) throw new HttpError(404, '插件管理入口不可用。')
       const archive = url.pathname === archiveRoute
       const method = url.pathname.slice(route.length + 1)
       const write = archive || changes.has(method) || controls.has(method)

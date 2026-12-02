@@ -12,7 +12,7 @@ interface Recovery {
   restore(accountId: string, sessionId: SessionId, authorized: () => boolean): Promise<void>
 }
 
-async function readSession(request: IncomingMessage): Promise<SessionId | undefined> {
+export async function readSession(request: IncomingMessage): Promise<SessionId | undefined> {
   const mediaType = request.headers['content-type']?.split(';', 1)[0]?.trim()
   if (mediaType !== 'application/json') return
   const chunks: Buffer[] = []

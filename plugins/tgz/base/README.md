@@ -12,17 +12,20 @@
 
 | 基础能力 | 归档 | 配置 |
 | --- | --- | --- |
-| 应用和会话持久化 | [PostgreSQL](dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.28.tgz) · [MongoDB](dsh-plugin-persistence-mongodb-0.2.2-rc.3-0.0.22.tgz) | [PostgreSQL 变量](../../packages/persistence-postgres/README.md) · [MongoDB 变量](../../packages/persistence-mongodb/README.md) |
+| 应用和会话持久化 | [PostgreSQL](dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz) · [MongoDB](dsh-plugin-persistence-mongodb-0.2.2-rc.3-0.0.22.tgz) | [PostgreSQL 变量](../../packages/persistence-postgres/README.md) · [MongoDB 变量](../../packages/persistence-mongodb/README.md) |
 | 文件与附件 | [PostgreSQL](dsh-plugin-fs-postgres-0.2.2-rc.3-0.0.30.tgz) · [MongoDB](dsh-plugin-fs-mongodb-0.2.2-rc.3-0.0.23.tgz) · [S3／MinIO](dsh-plugin-fs-s3-0.2.2-rc.3-0.0.24.tgz) | [PostgreSQL 变量](../../packages/fs-postgres/README.md) · [MongoDB 变量](../../packages/fs-mongodb/README.md) · [S3 变量](../../packages/fs-s3/README.md) |
 
 ## 认证、执行与平台界面
 
 | 基础能力 | 归档 | 配置 |
 | --- | --- | --- |
-| 注册、登录、会话与用户管理 | [认证](dsh-plugin-user-auth-0.2.2-rc.3-0.0.67.tgz) | [认证配置](../../packages/user-auth/README.md) |
-| 每账号执行环境与 SSH 接入 | [用户环境](dsh-plugin-user-environment-0.2.2-rc.3-0.0.44.tgz) | [用户环境说明](../../packages/user-environment/README.md) |
+| 注册、登录、会话与用户管理 | [认证](dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz) | [认证配置](../../packages/user-auth/README.md) |
+| 每账号执行环境与 SSH 接入 | [用户环境](dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz) | [用户环境说明](../../packages/user-environment/README.md) |
 | 模型管理界面（基础组件） | [UI Model](dsh-plugin-ui-model-0.2.2-rc.3-0.0.37.tgz) | [UI Model 说明](../../packages/ui-model/README.md) |
-| 管理员的全局插件管理界面 | [插件管理](dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.21.tgz) | [插件管理说明](../../packages/ui-plugin-manager/README.md) |
+| 管理员的全局插件管理界面 | [插件管理](dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz) | [插件管理说明](../../packages/ui-plugin-manager/README.md) |
+| 侧栏与新会话首页品牌 | [方序品牌主题](dsh-plugin-ui-brand-0.2.2-rc.3-0.0.1.tgz) | [品牌资源及版本适配](../../packages/ui-brand/README.md) |
+
+方序品牌主题 `0.2.2-rc.3-0.0.1` 已在干净的官方 `0.2.2-rc.3` Web Profile 安装。WebKit 实测覆盖侧栏收放、选择工作区、首页问候、明暗主题及 390px 窄屏。在官方插件管理页停用后，首页原标语和徽标恢复。归档 SHA-256 为 `7012e620df22558e8143e48e729fea39b13999770da8d1edc0b8702623305db3`。
 
 企业 Web 的账号、用户管理页和设置内的账号操作由 `user-auth` 提供。插件管理由 `ui-plugin-manager` 独立提供，中央统一管理插件清单、安装、配置和启停。模型配置、凭据及推理由中央模型服务负责。
 

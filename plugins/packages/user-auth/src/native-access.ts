@@ -3,6 +3,7 @@ import type {} from '@deepseek-ai/dsh-api-remote-access'
 import type { RemoteAccessBinding, RemoteAccessCondition, RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import { accountEventsEndpoint } from './account-interactions.js'
 import type {} from './index.js'
 
 /** Server-only projection published by the central workspace provider. */
@@ -37,7 +38,10 @@ const officePreviewAvailability = 'platform.officePreviewAvailability.v1'
 const accountLists: RemoteAccessRole<'global'> = {
   name: 'account-lists',
   resource: 'global',
-  actions: ['workspace/follow', 'session/list', 'session/control'],
+  actions: ['workspace/follow', 'session/list', 'session/control', accountEventsEndpoint],
+}
+const accountApprovalFeed: RemoteAccessRole<'global'> = {
+  name: 'account-approval-feed', resource: 'global', actions: ['accountApprovals/watch'],
 }
 const workspaceEntry: RemoteAccessRole<'global'> = {
   name: 'account-scoped-workspace-entry',
@@ -70,25 +74,34 @@ const workspaceSessionCreation: RemoteAccessRole<'workspace'> = {
 }
 const ownedSession: RemoteAccessRole<'session'> = {
   name: 'owned-session', resource: 'session', actions: [
-    'workspace/follow', 'session/list', 'session/control', 'session/events', 'session/projections', 'commands/list',
-    'skills/list', 'event:api-session/added',
+    'workspace/follow', 'session/list', 'session/control', 'session/events', 'session/page', 'session/observeEvent',
+    'session/projections', 'session/observeProjections', 'commands/list', 'skills/list',
+    'userQuestions/attachWait', 'userQuestions/answer',
+    'goals/get', 'goals/create', 'goals/edit', 'goals/pause', 'goals/resume', 'goals/complete', 'goals/clear',
+    'messageFeedback/list', 'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
+    'agentTeams/setEnabled',
+    'event:api-session/activity', 'event:api-session/added', 'event:api-session/error',
+    'event:api-session/removed', 'event:api-session/status',
   ],
 }
 const accountPermissionCatalog: RemoteAccessRole<'global'> = {
   name: 'account-permission-catalog', resource: 'global', actions: [
     'permissionPresets/catalog', 'event:permission-presets/catalog-changed', 'event:commands/change',
+    'event:plugin-manager/changed',
   ],
 }
-const ownSessionPermission: RemoteAccessRole<'session'> = {
-  name: 'own-session-permission', resource: 'session', actions: ['commands/execute'],
+const ownSessionSlashCommands: RemoteAccessRole<'session'> = {
+  name: 'own-session-slash-commands', resource: 'session', actions: ['commands/execute'],
 }
 const accountSessionCommands: RemoteAccessRole<'session'> = {
   name: 'account-session-commands', resource: 'session', actions: [
-    'session/create', 'session/rename', 'session/cancel', 'session/selectModel', 'session/prompt',
+    'session/create', 'session/rename', 'session/cancel', 'session/selectModel', 'session/prompt', 'session/updateQueue',
   ],
 }
 const accountModelCatalog: RemoteAccessRole<'global'> = {
-  name: 'account-model-catalog', resource: 'global', actions: ['session/modelCatalog'],
+  name: 'account-model-catalog', resource: 'global', actions: [
+    'session/modelCatalog', 'event:llm/adapters-updated', 'event:llm/models-updated',
+  ],
 }
 const accountAgentPresetCatalog: RemoteAccessRole<'global'> = {
   name: 'account-agent-preset-catalog', resource: 'global', actions: ['agentPresets/list'],
@@ -101,7 +114,7 @@ const platformPluginInventory: RemoteAccessRole<'global'> = {
 }
 const platformSettingsRead: RemoteAccessRole<'global'> = {
   name: 'platform-settings-read', resource: 'global', actions: [
-    'settings/describe', 'event:settings/document-updated',
+    'settings/describe', 'web/listProviders', 'event:settings/document-updated', 'event:web/providers-changed',
   ],
 }
 const platformSettingsWrite: RemoteAccessRole<'global'> = {
@@ -157,12 +170,17 @@ const followOwnSession: RemoteAccessCondition<'session'> = ({ args, resource }) 
     : { kind: 'deny', reason: 'unsupported-session-address' }
 }
 
-const switchOwnPermission: RemoteAccessCondition<'session'> = ({ args }) => {
+const executeOwnSlashCommand: RemoteAccessCondition<'session'> = ({ args }) => {
   if (args === undefined) return { kind: 'allow' }
-  return typeof args.line === 'string' && /^\/permission(?:\s|$)/u.test(args.line.trim())
-    && Array.isArray(args.submittedAttachments) && args.submittedAttachments.length === 0
-    ? { kind: 'allow' }
-    : { kind: 'deny', reason: 'unsupported-account-command' }
+  const { line, submittedAttachments } = args
+  if (typeof line === 'string' && Array.isArray(submittedAttachments) && submittedAttachments.length === 0) {
+    if (/^\/permission(?:\s|$)/u.test(line.trim())) return { kind: 'allow' }
+    if (/^\/plan(?=$|[\t\n\r ])/u.test(line)) {
+      const input = line.slice('/plan'.length).trim()
+      if (input === '' || input === 'on' || input === 'off') return { kind: 'allow' }
+    }
+  }
+  return { kind: 'deny', reason: 'unsupported-account-command' }
 }
 
 const selectOwnAgentPreset: RemoteAccessCondition<'session'> = ({ args, resource }) => {
@@ -208,6 +226,7 @@ export function apply(ctx: Context): void {
         { role: accountLists, resource: { kind: 'global' } },
         { role: accountPermissionCatalog, resource: { kind: 'global' } },
       ]
+      if (ctx.get('accountApprovals') !== undefined) bindings.push({ role: accountApprovalFeed, resource: { kind: 'global' } })
       const scheduler = ctx.get(scheduleAvailability) as { version?: number } | undefined
       if (scheduler?.version === 1 && identity.authorization.capabilities.includes('feature.automation')) {
         bindings.push({ role: accountSchedule, resource: { kind: 'global' } })
@@ -263,7 +282,7 @@ export function apply(ctx: Context): void {
         if (scopedWorkspaceWrites) bindings.push({ role: ownWorkspaceSessionChanges, resource })
         if (scopedCreate) bindings.push({ role: accountSessionCommands, resource },
           { role: accountSessionFollow, resource, condition: followOwnSession },
-          { role: ownSessionPermission, resource, condition: switchOwnPermission })
+          { role: ownSessionSlashCommands, resource, condition: executeOwnSlashCommand })
         if (scopedCreate && agentPresets) bindings.push({ role: ownSessionAgentPreset, resource, condition: selectOwnAgentPreset })
         if (trajectoryAllowed) bindings.push({ role: accountTrajectory, resource })
         if (scopedAttachments) bindings.push({ role: accountSessionAttachment, resource })
@@ -278,6 +297,10 @@ export function apply(ctx: Context): void {
   ctx.on('platform/workspace-ownership-changed', () => ctx.remoteAccess.invalidate())
   ctx.on('platform/session-ownership-changed', () => ctx.remoteAccess.invalidate())
   ctx.on('user-auth/session-revoked', () => ctx.remoteAccess.invalidate())
+  ctx.inject(['accountApprovals'], active => {
+    active.remoteAccess.invalidate()
+    active.effect(() => () => active.remoteAccess.invalidate())
+  })
   ctx.inject([scheduleAvailability], active => {
     active.remoteAccess.invalidate()
     active.effect(() => () => active.remoteAccess.invalidate())

@@ -6,7 +6,7 @@
         (() => {
           const env = process.env;
           const integer = value => value?.trim() ? Number(value) : undefined;
-          const account = env.DSH_AUTH_PUBLIC_ORIGIN?.trim() ? undefined : env.DSH_ACCOUNT_ID?.trim();
+          const account = env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim() ? undefined : env.DSH_ACCOUNT_ID?.trim();
           const safeAccount = value => [...value]
             .map(character => /[a-zA-Z0-9_-]/.test(character) ? character : '-' + character.codePointAt(0).toString(16).padStart(4, '0'))
             .join('').slice(0, 96) || 'account';
@@ -31,16 +31,16 @@
         })()
     - id: fs-postgres
       name: 'dsh-plugin-fs-postgres/fs'
-      disabled: !!js "__DSH_BACKEND__ !== 'postgres' || !!process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()"
+      disabled: !!js "__DSH_BACKEND__ !== 'postgres' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
     - id: attachment-postgres
       name: 'dsh-plugin-fs-postgres/attachments'
-      disabled: !!js "__DSH_BACKEND__ !== 'postgres' || !!process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()"
+      disabled: !!js "__DSH_BACKEND__ !== 'postgres' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
       config: {}
     - id: account-attachment-postgres
       name: 'dsh-plugin-fs-postgres/account-attachments'
-      disabled: !!js "__DSH_BACKEND__ !== 'postgres' || !process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()"
+      disabled: !!js "__DSH_BACKEND__ !== 'postgres' || !process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
       config: {}
 - id: fs-sandbox
-  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()"
+  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
 - id: attachment-local
-  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()"
+  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"

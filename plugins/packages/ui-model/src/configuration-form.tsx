@@ -17,10 +17,8 @@ export interface MountedModelsForm extends MountedConfigurationForm {
   flush(): Promise<void>
   readDraft(): FormValues
 }
-export interface ModelRemoval { title: string; confirm(): void }
 /** The host awaits flush before read; no editor commits to global storage until the owner's Next/Save. */
-export const mount = (container: Parameters<MountConfigurationForm>[0], context: Parameters<MountConfigurationForm>[1],
-  onRemovalChange?: (removal: ModelRemoval | undefined) => void): MountedModelsForm => {
+export const mount = (container: Parameters<MountConfigurationForm>[0], context: Parameters<MountConfigurationForm>[1]): MountedModelsForm => {
   const adapter = createModelDraftAdapter(context), document = container.ownerDocument, restoreStyle = installModelFormStyle(document), restoreIcons = installModelIconSprite(document)
   const compactSetup = context.presentation === 'setup' || context.presentation === 'settings'
   let setupProvider = typeof context.draft?.setupSelection === 'string' ? context.draft.setupSelection
@@ -78,14 +76,6 @@ export const mount = (container: Parameters<MountConfigurationForm>[0], context:
     t: key => setupCopy[key] ?? ownerCopy[key] ?? copy[key], renderSlot, showHeading: !context.hasPageHeading, showNotices: false,
     setup: compactSetup ? {
       provider: setupProvider, stageForSwitch,
-      settings: context.presentation === 'settings' ? {
-        isConfigured(provider) {
-          const sections = adapter.read().sections
-          return provider === DEEPSEEK_PROVIDER ? sections['llm-deepseek'] !== undefined
-            : Object.hasOwn(sections['llm-pi-ai']?.providers ?? {}, provider)
-        },
-        removeProvider: adapter.removeProvider, onRemovalChange,
-      } : undefined,
       onSupplierChange: supplier => {
         if (supplier) setupProvider = supplier.selected
         context.onSupplierChange?.(supplier)

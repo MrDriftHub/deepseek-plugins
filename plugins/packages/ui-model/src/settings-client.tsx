@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { ConfigurationFormSupplier } from './contracts.js'
 import { mount } from './configuration-form.tsx'
-import type { MountedModelsForm, ModelRemoval } from './configuration-form.tsx'
+import type { MountedModelsForm } from './configuration-form.tsx'
 import { SettingsApiError } from './operation.js'
 import { AUTHORIZATION_SERVICE, canManageGlobalModels, createPermissionStore } from './client/permission.ts'
 import styles from './client/ModelsSection.module.css'
@@ -106,7 +106,6 @@ function Models(): ReactElement {
   const selected = useRef<string>()
   const [data, setData] = useState<SettingsData>()
   const [supplier, setSupplier] = useState<ConfigurationFormSupplier>()
-  const [removal, setRemoval] = useState<ModelRemoval>()
   const [busy, setBusy] = useState(false), [ownerBusy, setOwnerBusy] = useState(false), [error, setError] = useState('')
   const [toast, notify] = useModelFormToast()
   useEffect(() => {
@@ -143,7 +142,7 @@ function Models(): ReactElement {
           throw error
         }
       },
-    }, value => { if (!closed) setRemoval(value) })
+    })
     form.current = mounted
     return () => {
       closed = true
@@ -190,8 +189,6 @@ function Models(): ReactElement {
     {!data && <ModelLoadState label="正在加载提供商…" error={error} />}
     <div ref={element} />
     {data && <div className={styles['settingsActions']}>
-      {removal && <button className={styles['dangerButton']} type="button" disabled={!data || locked}
-        aria-label={'删除 ' + removal.title} onClick={removal.confirm}>删除</button>}
       {supplier && <SupplierChoice supplier={supplier} disabled={!data || locked} />}
       <button className={styles['primaryButton']} type="button" disabled={!data || !supplier || locked}
         aria-busy={locked} onClick={() => { void save() }}>保存</button>

@@ -15,15 +15,11 @@
       isolate: { connection: account-carrier, webServer: true }
     - id: account-connection
       name: 'dsh-plugin-user-auth/native-connection'
-      config:
-        publicOrigin: !!js process.env.DSH_AUTH_PUBLIC_ORIGIN?.trim()
     - id: user-authentication
       name: 'dsh-plugin-user-auth'
       config: !!js >-
         (() => {
           const env = process.env;
-          const publicOrigin = env.DSH_AUTH_PUBLIC_ORIGIN?.trim();
-          if (!publicOrigin) throw new Error('DSH_AUTH_PUBLIC_ORIGIN is required for account authentication');
           const integer = value => value?.trim() ? Number(value) : undefined;
           const registration = env.DSH_AUTH_REGISTRATION_ENABLED?.trim().toLowerCase();
           if (registration && registration !== 'true' && registration !== 'false') {
@@ -32,7 +28,6 @@
           return {
             admission: 'native',
             backend: env.DSH_AUTH_BACKEND?.trim() || env.DSH_PERSISTENCE_BACKEND?.trim() || (env.DSH_PERSISTENCE_MONGODB_URL?.trim() ? 'mongodb' : 'postgres'),
-            publicOrigin,
             registrationEnabled: registration === 'false' ? false : undefined,
             sessionMaxAgeMs: integer(env.DSH_AUTH_SESSION_MAX_AGE_MS),
             minPasswordLength: integer(env.DSH_AUTH_MIN_PASSWORD_LENGTH),

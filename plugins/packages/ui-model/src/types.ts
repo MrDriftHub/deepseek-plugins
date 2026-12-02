@@ -3,6 +3,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { isVolatile } from '@deepseek-ai/cosmokit'
 import * as DeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import * as PiAi from '@deepseek-ai/dsh-llm-pi-ai'
+import { providerModels } from './model-provider-catalog.js'
 import { ConfigurationError, credentialReference, object, values, type Values } from './contracts.js'
 
 export const namespaces = ['llm-deepseek', 'llm-pi-ai'] as const
@@ -115,15 +116,32 @@ export function parseInput(input: unknown): ModelInput {
   if (removedCredentials.some(ref => Object.hasOwn(secrets, ref))) throw failure('MODEL_CREDENTIAL_CONFLICT')
   return { sections, secrets, removedCredentials }
 }
-/** Translate symbolic adapter refs only; no secret value enters Config or a runtime patch. */
+/** Resolve adapter defaults and symbolic credential references without exposing secret values. */
 export function materializedSections(configuration: ModelConfiguration, override?: string): ModelConfiguration['sections'] {
   const result = structuredClone(configuration.sections)
   if (result['llm-deepseek']) {
+    const { baseURL } = result['llm-deepseek']
+    // The public root is shorthand for the official Messages endpoint.
+    if (typeof baseURL === 'string' && new URL(baseURL).href === 'https://api.deepseek.com/') {
+      delete result['llm-deepseek'].baseURL
+    }
     const ref = String(effective('llm-deepseek', result['llm-deepseek']).apiKeyEnv)
     result['llm-deepseek'].apiKeyEnv = override ?? configuration.credentialRefs[ref] ?? ref
   }
-  if (result['llm-pi-ai'] && object(result['llm-pi-ai'].providers)) for (const profile of Object.values(result['llm-pi-ai'].providers)) {
-    if (object(profile) && typeof profile.apiKeyEnv === 'string') profile.apiKeyEnv = override ?? configuration.credentialRefs[profile.apiKeyEnv] ?? profile.apiKeyEnv
+  if (result['llm-pi-ai'] && object(result['llm-pi-ai'].providers)) for (const [provider, profile] of Object.entries(result['llm-pi-ai'].providers)) {
+    if (!object(profile)) continue
+    if (typeof profile.apiKeyEnv === 'string') profile.apiKeyEnv = override ?? configuration.credentialRefs[profile.apiKeyEnv] ?? profile.apiKeyEnv
+    const protocols = new Set(providerModels(provider).map(model => model.api))
+    const api = profile.api ?? (protocols.size === 1 ? [...protocols][0] : undefined)
+    if (api === 'anthropic-messages' && typeof profile.baseURL === 'string') {
+      // Model discovery accepts a versioned URL. The Messages SDK appends /v1 itself.
+      const base = new URL(profile.baseURL)
+      const pathname = base.pathname.replace(/\/v1\/*$/u, '')
+      if (pathname !== base.pathname) {
+        base.pathname = pathname
+        profile.baseURL = base.href.replace(/\/$/u, '')
+      }
+    }
   }
   return result
 }

@@ -6,7 +6,7 @@
 
 在官方 Web Profile 安装本包、用户环境及所选的中央持久化提供方。发布包的 Cordis patch 保留官方浏览器连接模块，用中央账号身份处理 HTTP 和 WebSocket。
 
-`DSH_AUTH_PUBLIC_ORIGIN` 提供浏览器访问的精确 origin。`DSH_AUTH_BACKEND` 可指定已启用的持久化后端，缺省时沿用中央持久化选择。`DSH_AUTH_REGISTRATION_ENABLED=false` 可关闭公开注册。部署管理员通过 `DSH_AUTH_BOOTSTRAP_USERNAME`、`DSH_AUTH_BOOTSTRAP_PASSWORD`、`DSH_AUTH_DEPLOYMENT_ADMIN_ID` 配置。个人 SSH 连接在工作区执行时建立。
+Web 直连允许本机回环地址。服务器网关部署由网关验证浏览器访问的 Host 并通过 HTTPS 转发，同时覆盖 `X-Forwarded-Proto` 和 `X-DSH-Ingress-Key`，其中密钥与中央服务的 `DSH_AUTH_PROXY_SECRET` 一致。`DSH_AUTH_BACKEND` 可指定已启用的持久化后端，缺省时沿用中央持久化选择。`DSH_AUTH_REGISTRATION_ENABLED=false` 可关闭公开注册。部署管理员通过 `DSH_AUTH_BOOTSTRAP_USERNAME`、`DSH_AUTH_BOOTSTRAP_PASSWORD`、`DSH_AUTH_DEPLOYMENT_ADMIN_ID` 配置。个人 SSH 连接在工作区执行时建立。
 
 首页经官方 WebServer 资源接口渲染发布版页面，将本次已认证的 Peer 交给原生首屏状态渲染，返回 `Cache-Control: no-store`。普通成员无需等待个人 SSH 或再次加载页面才能获得自己的工作区权限。
 
@@ -32,7 +32,7 @@ Web 登录成功后进入中央页面。登录、注册、改密和退出的结�
 
 服务端计算 `authorization={role,approval,enabled,version,capabilities}`。可用的普通成员可访问自己的系统、技能和自动化任务。角色和「设置」访问授权随同一个账号版本保存。变更使该账号的旧登录会话失效，账号重新登录后取得最新权限。注册字段不能授予角色，最后一位可用管理员不能被降级或禁用。
 
-角色、审核及启用状态变化使用账号版本检查，在持久化提交后撤销该账号全部旧会话和设备授权。账户级事件使个人系统立即拒绝新请求，并取消分配、模型流和执行授权，停止已有运行时；数据保留。已执行完成的外部副作用不能撤回。管理页身份事件流只触发清缓存与重新读取权威身份，不能从事件载荷授予能力。
+角色、审核及启用状态变化使用账号版本检查，在持久化提交后撤销该账号全部旧会话和设备授权。账户级事件使个人系统立即拒绝新请求，并取消分配、模型流和执行授权，停止已有运行时；数据保留。已执行完成的外部副作用不能撤回。浏览器通过同一个已鉴权的原版 Remote WebSocket 订阅本账号交互。撤权或会话到期会关闭连接，客户端随即清除身份缓存并向服务端重新读取权限。缺少已连接的账号传输时，管理及成员设置沿用原有身份事件订阅。
 
 ## 管理页面与接口
 

@@ -3,7 +3,7 @@ param(
     [ValidateSet('build', 'dev', 'check', 'test', 'test-host', 'install', 'pack')]
     [string]$Action = 'build',
 
-    [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
+    [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')]
     [string]$Plugin
 )
 

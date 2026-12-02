@@ -1,6 +1,6 @@
 {
     "name":  "dsh-plugin-fs-postgres",
-    "version":  "0.2.2-rc.3-0.0.30",
+    "version":  "0.2.2-rc.3-0.0.31",
     "description":  "PostgreSQL binary file storage and optional virtual file adapter for DSH",
     "private":  true,
     "type":  "module",

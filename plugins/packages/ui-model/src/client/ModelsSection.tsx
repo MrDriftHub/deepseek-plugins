@@ -39,8 +39,7 @@ import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 import { useModelFormToast } from './form-toast.tsx'
-import { CUSTOM_SETUP_PROVIDER, CUSTOM_MODEL_PROTOCOLS } from '../identity.js'
-import type { ModelRemoval } from '../configuration-form.tsx'
+import { CUSTOM_SETUP_PROVIDER, CUSTOM_MODEL_PROTOCOLS, DEEPSEEK_PROVIDER } from '../identity.js'
 
 /** Injected dependencies of {@link ModelsSection} (slot `inject`). */
 export interface ModelsSectionInjected {
@@ -82,11 +81,6 @@ export type ModelsSectionProps = Partial<InjectFace<ModelsSectionInjected>> & Pr
   showNotices?: boolean
   setup?: {
     provider: string
-    settings?: {
-      isConfigured(provider: string): boolean
-      removeProvider(settingsNs: string, settingsPath: readonly string[], credentialRef?: string): Promise<void>
-      onRemovalChange?(removal: ModelRemoval | undefined): void
-    }
     stageForSwitch(): Promise<boolean>
     onSupplierChange(supplier: ConfigurationFormSupplier | undefined): void
   }
@@ -133,7 +127,7 @@ interface CatalogDraft {
 /** Values that vary around the shared provider-editor rendering. */
 interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'compactSetup' | 'hideActions' | 'credentialRequired' | 'hideTitle' | 'setupProtocol' | 'onBusyChange'
+  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'compactSetup' | 'hideActions' | 'credentialRequired' | 'hideTitle' | 'setupProtocol' | 'setupProtocolMixed' | 'onBusyChange'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -278,27 +272,22 @@ function SetupModels({ injected, showHeading, setup }: {
   injected: ModelsSectionFace; showHeading: boolean; setup: NonNullable<ModelsSectionProps['setup']>
 }): ReactNode {
   const { controller, schema, operations, t } = injected
-  const settings = setup.settings
   const state = injected.useSnapshot(value => value)
   const [preference, setPreference] = useState<string>()
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set())
-  const [deleteTarget, setDeleteTarget] = useState<EditorTarget>()
-  const [deleting, setDeleting] = useState(false)
   const [toast, notify] = useModelLoadToast(state, t)
   const piAi = state.namespaces.get('llm-pi-ai')
   const protocols = protocolChoices(piAi, schema).filter(api => CUSTOM_MODEL_PROTOCOLS.some(protocol => protocol === api))
   const rows = state.rows.filter(({ entry, configured }) => state.namespaces.has(entry.settingsNs)
     && (entry.settingsNs === 'llm-deepseek' || configured || (!!entry.setupProtocol && !!entry.defaultBaseURL && !entry.defaultBaseURL.includes('{'))))
   const customAvailable = piAi !== undefined && protocols.length > 0
-  const options = rows.map(({ entry }) => ({ id: entry.provider, title: entry.displayName }))
+  const options = rows.map(({ entry }) => ({
+    id: entry.provider, title: entry.provider === 'deepseek' ? 'DeepSeek (OpenAI)' : entry.displayName,
+  }))
   if (customAvailable) options.push({ id: CUSTOM_SETUP_PROVIDER, title: t('customTag') })
-  const saved = settings ? rows.filter(row => settings.isConfigured(row.entry.provider)) : []
-  const initialProvider = settings && !saved.some(row => row.entry.provider === setup.provider)
-    ? saved[0]?.entry.provider ?? setup.provider : setup.provider
-  const preferred = preference ?? initialProvider
-  const selected = options.some(option => option.id === preferred) ? preferred : options[0]?.id
-  const removable = settings?.onRemovalChange && state.writable && saved.length > 1
-    ? saved.find(row => row.entry.provider === selected && row.removable) : undefined
+  const preferred = preference ?? setup.provider
+  const selected = options.some(option => option.id === preferred) ? preferred
+    : options.find(option => option.id === DEEPSEEK_PROVIDER)?.id ?? options[0]?.id
   const shown = (id: string): boolean => selected === id || visited.has(id)
   const activate = (id: string): void => {
     setPreference(id)
@@ -316,33 +305,19 @@ function SetupModels({ injected, showHeading, setup }: {
         }).catch(error => notify(error instanceof Error ? error.message : t('loadFailed')))
       } })
     } else setup.onSupplierChange(undefined)
-    settings?.onRemovalChange?.(removable ? { title: removable.entry.displayName, confirm: () => setDeleteTarget(targetOf(removable)) } : undefined)
   })
-
-  function closeDelete() { if (!deleting) setDeleteTarget(undefined) }
-  async function confirmDelete() {
-    if (deleting || !deleteTarget || !settings) return
-    setDeleting(true)
-    try {
-      await settings.removeProvider(deleteTarget.settingsNs, deleteTarget.settingsPath, deleteTarget.credentialRef)
-      setVisited(current => new Set([...current].filter(id => id !== deleteTarget.provider)))
-      setPreference(controller.store.getSnapshot().rows.find(row => settings.isConfigured(row.entry.provider))?.entry.provider)
-      setDeleteTarget(undefined)
-    } catch (error) { notify(error instanceof Error ? error.message : t('loadFailed')) }
-    finally { setDeleting(false) }
-  }
 
   const heading = showHeading ? <h2 className={styles['title']}>{t('title')}</h2> : null
   return (
     <div className={styles['setupModels']}>
       {heading}
-      {deleteTarget ? null : toast}
+      {toast}
       {!state.hasReadySnapshot ? <ModelLoadState label={t('loading')} error={state.status === 'error' ? t('loadFailed') : undefined} /> : null}
       {rows.filter(row => shown(row.entry.provider)).map(row => (
         <div key={row.entry.provider} hidden={selected !== row.entry.provider}>
           {renderProviderEditor({
             row, namespace: state.namespaces.get(row.entry.settingsNs)!, target: targetOf(row), schema, operations, t, readOnly: !state.writable,
-            compactSetup: true, hideTitle: true, hideActions: true, setupProtocol: row.entry.setupProtocol,
+            compactSetup: true, hideTitle: true, hideActions: true, setupProtocol: row.entry.setupProtocol, setupProtocolMixed: row.entry.setupProtocolMixed,
             credentialRequired: !keyConfiguredOf(row), onClose() {},
           })}
         </div>
@@ -367,16 +342,6 @@ function SetupModels({ injected, showHeading, setup }: {
           />
         </div>
       ) : null}
-      {settings?.onRemovalChange && <Modal open={deleteTarget !== undefined} onClose={closeDelete}
-        title={deleteTarget ? providerCopy(t('deleteTitle'), deleteTarget) : ''} closeLabel={t('close')}
-        description={deleteTarget ? providerCopy(t(deleteTarget.credentialRef ? 'deleteDescriptionWithCredential' : 'deleteDescription'), deleteTarget) : ''}
-        className={styles['deleteDialog']}
-        footer={<>
-          <Button variant="outline" data-modal-autofocus disabled={deleting} onClick={closeDelete}>{t('cancel')}</Button>
-          <Button variant="outline" className={styles['deleteConfirm']} disabled={deleting} onClick={() => { void confirmDelete() }}>
-            {t(deleting ? 'deleting' : 'remove')}
-          </Button>
-        </>}>{toast}</Modal>}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import * as official from '@deepseek-ai/dsh-client-connection'
 import type {
   ConnectionAdmission, ConnectionFetchHandler, ConnectionIndexRequest, ConnectionIndexResponse, ConnectionTrustRequest,
-  HostConnectionHandle, PeerAdmission,
+  HostConnectionHandle, PeerAdmission, PeerScope,
 } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import z from '@deepseek-ai/schemastery'
@@ -10,8 +10,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
-import { authOrigin } from './config.js'
-import { assertOrigin, header, HttpError, json } from './http.js'
+import { AccountInteractions, nativeEventResultPath } from './account-interactions.js'
+import { createAccountResourceReads, pluginDetailFilePath } from './account-resource-reads.js'
+import { assertOrigin, header, HttpError, ingressKeyHeader, json } from './http.js'
 import { carrierKey } from './native-carrier.js'
 import type {} from './index.js'
 
@@ -20,14 +21,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 }
 
 interface NativeConnectionConfig {
-  publicOrigin: string
   maxRequestBodyBytes: number
 }
 
 export const name = 'dsh-account-connection'
 export const inject = ['webServer', carrierKey]
 export const Config: z<NativeConnectionConfig> = z.object({
-  publicOrigin: z.string().required(),
   maxRequestBodyBytes: z.natural().min(1024).max(300 * 1024 * 1024).default(300 * 1024 * 1024),
 })
 
@@ -35,7 +34,7 @@ export const Config: z<NativeConnectionConfig> = z.object({
 class AccountConnection extends Service implements HostConnectionHandle {
   readonly browserPeer: HostConnectionHandle['browserPeer']
 
-  constructor(ctx: Context, private readonly carrierScope: symbol, private readonly origin: URL) {
+  constructor(ctx: Context, private readonly carrierScope: symbol) {
     super(ctx, 'connection')
     // The pinned frontend uses this as the fallback index projection when it has no admitted Peer.
     this.browserPeer = this.native.createPeer({ principal: { kind: 'dshAnonymous' }, interactions: 'none' })
@@ -50,7 +49,7 @@ class AccountConnection extends Service implements HostConnectionHandle {
 
   get rpc() { return this.native.rpc }
   get fetch() { return this.native.fetch }
-  get allowsRemoteAuthorities(): boolean { return !['127.0.0.1', '[::1]', 'localhost'].includes(this.origin.hostname) }
+  get allowsRemoteAuthorities(): boolean { return Boolean(process.env.DSH_AUTH_PROXY_SECRET?.trim()) }
 
   createSharedFetchHandler(channel: '/api'): ConnectionFetchHandler { return this.native.createSharedFetchHandler(channel) }
   createPeer(options: Parameters<HostConnectionHandle['createPeer']>[0]) { return this.native.createPeer(options) }
@@ -78,30 +77,28 @@ class AccountConnection extends Service implements HostConnectionHandle {
     return false
   }
 
-  indexAdmission(request: ConnectionIndexRequest) {
+  indexAdmission(request: ConnectionIndexRequest): { peer: PeerScope; origin: URL } | { rejection: 303 | 403 } {
+    const origin = this.ctx.get('userAuth')?.webOrigin?.(request)
+    if (origin === undefined) return { rejection: 403 as const }
     const decision = this.admit(request)
-    if ('peer' in decision) return decision
-    const origin = header(request, 'origin')
-    const site = header(request, 'sec-fetch-site')
-    const navigation = (request.method === 'GET' || request.method === 'HEAD')
-      && header(request, 'sec-fetch-mode') === 'navigate' && header(request, 'sec-fetch-dest') === 'document'
-    const admissibleEntry = header(request, 'host') === this.origin.host && (origin === undefined || origin === this.origin.origin)
-      && (site === undefined || site === 'same-origin' || site === 'none' || navigation)
-    return { rejection: admissibleEntry ? 303 as const : 403 as const }
+    if ('peer' in decision) return { ...decision, origin }
+    try { assertOrigin(request, origin, false, true) }
+    catch { return { rejection: 403 as const } }
+    return { rejection: 303 as const }
   }
 
   indexRejectionHeaders(status: 303 | 403): Record<string, string> {
     return { 'cache-control': 'no-store', ...(status === 303 ? { location: '/auth/login' } : {}) }
   }
 
-  authenticatedUrl(_baseUrl: string): string { return new URL('/auth/login', this.origin).href }
+  authenticatedUrl(baseUrl: string): string { return new URL('/auth/login', baseUrl).href }
 }
 
 async function toFetchRequest(request: IncomingMessage, url: URL, signal: AbortSignal, mode: 'buffered' | 'streaming', limit: number): Promise<Request> {
   const method = request.method ?? 'GET'
   const headers = new Headers()
   for (const [name, value] of Object.entries(request.headers)) {
-    if (typeof value === 'string' && name !== 'cookie' && name !== 'authorization') headers.set(name, value)
+    if (typeof value === 'string' && name !== 'cookie' && name !== 'authorization' && name !== ingressKeyHeader) headers.set(name, value)
   }
   const init = { method, headers, signal }
   if (method === 'GET' || method === 'HEAD') return new Request(url, init)
@@ -133,8 +130,15 @@ async function sendResponse(request: IncomingMessage, response: ServerResponse, 
 
 /** Mount outside the isolated official carrier's scope. */
 export async function apply(ctx: Context, config: NativeConnectionConfig): Promise<void> {
-  const origin = authOrigin(config.publicOrigin)
-  const connection = new AccountConnection(ctx, ctx.authNativeCarrier, origin)
+  const connection = new AccountConnection(ctx, ctx.authNativeCarrier)
+  const interactions = new AccountInteractions(ctx, connection)
+  const resourceReads = createAccountResourceReads(ctx, connection)
+
+  ctx.on('webserver/index-inject', (table, peer) => {
+    if (peer.principal.kind === 'dshAccount') {
+      table.push({ kind: 'script-src', placement: 'head', src: '/auth/account-interactions.js' })
+    }
+  })
 
   // rc.3 accepts a proven peer through readResource; ordinary fallback renders use its shared browser peer.
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/', async resource(request) {
@@ -143,7 +147,7 @@ export async function apply(ctx: Context, config: NativeConnectionConfig): Promi
       return new Response(null, { status: admission.rejection, headers: connection.indexRejectionHeaders(admission.rejection) })
     }
     const signal = AbortSignal.any([request.signal, admission.peer.signal])
-    const index = new Request(new URL('/index.html', origin), { method: request.method, signal })
+    const index = new Request(new URL('/index.html', admission.origin), { method: request.method, signal })
     const served = await ctx.webServer.readResource(index, admission.peer)
     signal.throwIfAborted()
     const headers = new Headers(served.headers)
@@ -154,12 +158,14 @@ export async function apply(ctx: Context, config: NativeConnectionConfig): Promi
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: official.CONNECT_PATH, handler: (request, response) => {
     if (connection.authorizeIndex(request, response)) { response.writeHead(303, { location: '/', 'cache-control': 'no-store' }); response.end() }
   } }), 'account-connection: native token entry')
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: official.API_PATH, async handler(request, response) {
+  const handleApi = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const disconnected = new AbortController()
     const close = () => { if (!response.writableEnded) disconnected.abort() }
     response.once('close', close)
     let signal = disconnected.signal
     try {
+      const origin = ctx.get('userAuth')?.webOrigin?.(request)
+      if (origin === undefined) throw new HttpError('FORBIDDEN', 403)
       assertOrigin(request, origin, request.method === 'POST')
       const decision = connection.admit(request)
       if ('rejection' in decision) {
@@ -176,7 +182,9 @@ export async function apply(ctx: Context, config: NativeConnectionConfig): Promi
           const carrier = connection.createSharedFetchHandler(official.API_PATH)
           const mode = carrier.requestBodyMode({ method: request.method ?? 'GET', url })
           const input = await toFetchRequest(request, url, signal, mode, config.maxRequestBodyBytes)
-          const result = await carrier.fetch(input, decision.peer)
+          const result = url.pathname === nativeEventResultPath && input.method === 'POST'
+            ? await interactions.answer(input, decision.peer, carrier)
+            : (await resourceReads(input, decision.peer, carrier)) ?? await carrier.fetch(input, decision.peer)
           signal.throwIfAborted()
           await sendResponse(request, response, result, signal)
         })
@@ -188,5 +196,14 @@ export async function apply(ctx: Context, config: NativeConnectionConfig): Promi
       json(response, status, { error: { code: error instanceof HttpError ? error.code : 'AUTH_UNAVAILABLE' } },
         request.complete ? {} : { connection: 'close' })
     } finally { response.off('close', close) }
-  } }), 'account-connection: authorized API transport')
+  }
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: official.API_PATH, handler: handleApi }),
+    'account-connection: authorized API transport')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: pluginDetailFilePath, handler(request, response) {
+    if (request.method !== 'GET') {
+      json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } }, { allow: 'GET' })
+      return
+    }
+    return handleApi(request, response)
+  } }), 'account-connection: plugin description images')
 }

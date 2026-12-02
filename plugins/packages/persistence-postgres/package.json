@@ -1,6 +1,6 @@
 {
     "name":  "dsh-plugin-persistence-postgres",
-    "version":  "0.2.2-rc.3-0.0.28",
+    "version":  "0.2.2-rc.3-0.0.29",
     "description":  "PostgreSQL persistence for DSH application data and session events",
     "private":  true,
     "type":  "module",

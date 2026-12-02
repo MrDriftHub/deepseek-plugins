@@ -37,6 +37,20 @@ export interface SessionWritePosition {
   revision: string
 }
 
+/** Trusted Host capability. The caller owns authorization and Agent shutdown. */
+export interface CentralSessionPurgeV1 {
+  readonly version: 1
+  purge(sessionId: SessionId, signal?: AbortSignal): Promise<void>
+}
+
+export class SessionPurgeError extends Error {
+  constructor(readonly code: 'SESSION_PURGE_BUSY' | 'SESSION_PURGE_DESCENDANTS') {
+    super(code === 'SESSION_PURGE_BUSY'
+      ? 'The session persistence is still in use.'
+      : 'The session still has retained descendants.')
+  }
+}
+
 /** Create provider-owned session tables without modifying unrelated schema objects. */
 export async function initializeSessionTables(database: PostgresDatabase): Promise<void> {
   await database.ready
@@ -65,6 +79,11 @@ export async function initializeSessionTables(database: PostgresDatabase): Promi
       PRIMARY KEY (namespace, session_id, seq),
       FOREIGN KEY (namespace, session_id) REFERENCES ${database.table('sessions')}(namespace, id) ON DELETE CASCADE
     )`)
+    await client.query(`CREATE TABLE IF NOT EXISTS ${database.table('session_purges')} (
+      namespace text NOT NULL,
+      id text NOT NULL,
+      PRIMARY KEY (namespace, id)
+    )`)
     await client.query('COMMIT')
   } catch (error) {
     if (isPostgresDisconnect(error)) discard = true
@@ -78,6 +97,7 @@ export class PostgresSessionPersistence extends SessionPersistence {
   static inject = ['postgresPersistence', 'sessions']
   override readonly name = 'session-persistence-postgres'
   readonly ready: Promise<void>
+  readonly centralSessionPurge: CentralSessionPurgeV1
   readonly centralSessionDurability: {
     readonly version: 1
     readonly backend: 'postgres'
@@ -89,6 +109,9 @@ export class PostgresSessionPersistence extends SessionPersistence {
   private readonly handles = new Set<PostgresSessionHandle>()
   private readonly writers = new Map<SessionId, PostgresSessionHandle | null>()
   private readonly pending = new Map<SessionId, PendingSession>()
+  private readonly creatingParents = new Map<SessionId, SessionId>()
+  private readonly openingReaders = new Map<SessionId, number>()
+  private readonly purges = new Map<SessionId, Promise<void>>()
   private readonly revisionPrefix = randomUUID()
   private disposed = false
   private closing: Promise<void> | undefined
@@ -98,6 +121,10 @@ export class PostgresSessionPersistence extends SessionPersistence {
     this.database = ctx.postgresPersistence
     this.ready = initializeSessionTables(this.database)
     this.ready.catch(() => {})
+    this.centralSessionPurge = Object.freeze({
+      version: 1,
+      purge: (sessionId: SessionId, signal?: AbortSignal) => this.purge(sessionId, signal),
+    })
     const backend = this
     let initialized = false
     void this.ready.then(() => { initialized = true }, () => {})
@@ -138,7 +165,11 @@ export class PostgresSessionPersistence extends SessionPersistence {
     if (snapshot.isSeeded && options?.inheritedEventCount === undefined) throw new Error('seeded session header requires an inherited event count')
     const inheritedEventCount = SessionLogOffset(options?.inheritedEventCount ?? 0)
     if (!snapshot.isSeeded && inheritedEventCount !== 0) throw new Error('unseeded session header inherited event count must be 0')
-    if (this.writers.has(snapshot.id)) throw new SessionAlreadyExistsError(snapshot.id)
+    if (this.writers.has(snapshot.id) || this.purges.has(snapshot.id)) throw new SessionAlreadyExistsError(snapshot.id)
+    if (snapshot.parentSession !== undefined) {
+      this.assertNotPurging(snapshot.parentSession)
+      this.creatingParents.set(snapshot.id, snapshot.parentSession)
+    }
     this.writers.set(snapshot.id, null)
     let lease: SessionWriteLease | undefined
     try {
@@ -149,6 +180,7 @@ export class PostgresSessionPersistence extends SessionPersistence {
         throw error
       }
       if (await this.readRow(snapshot.id)) throw new SessionAlreadyExistsError(snapshot.id)
+      await this.assertNotPurged(lease.client, snapshot)
       options?.signal?.throwIfAborted()
       this.assertActive()
       this.pending.set(snapshot.id, { header: snapshot, inheritedEventCount, revision: SessionPersistenceRevision(`pending:${randomUUID()}`) })
@@ -157,17 +189,23 @@ export class PostgresSessionPersistence extends SessionPersistence {
       this.writers.delete(snapshot.id)
       await lease?.release()
       throw error
+    } finally {
+      this.creatingParents.delete(snapshot.id)
     }
   }
 
   async open(id: SessionId, access: SessionAccess, options?: SessionPersistenceOpenOptions): Promise<SessionHandle> {
     this.assertActive()
     options?.signal?.throwIfAborted()
+    this.assertNotPurging(id)
     if (access === 'write' && this.writers.has(id)) throw new SessionAlreadyOwnedError(id)
     if (access === 'write') this.writers.set(id, null)
+    else this.openingReaders.set(id, (this.openingReaders.get(id) ?? 0) + 1)
     let lease: SessionWriteLease | undefined
     try {
       await this.ready
+      this.assertActive()
+      this.assertNotPurging(id)
       const pending = this.pending.get(id)
       if (pending && access === 'read') {
         return this.adopt(new PostgresSessionHandle(this, id, pending.header, 'read', pending.inheritedEventCount, 0, false))
@@ -177,11 +215,18 @@ export class PostgresSessionPersistence extends SessionPersistence {
       const stored = await this.readStored(id, options?.signal)
       options?.signal?.throwIfAborted()
       this.assertActive()
+      this.assertNotPurging(id)
       return this.adopt(new PostgresSessionHandle(this, id, stored.header, access, stored.inheritedEventCount, stored.events.length, true, lease, stored.revision))
     } catch (error) {
       if (access === 'write') this.writers.delete(id)
       await lease?.release()
       throw error
+    } finally {
+      if (access === 'read') {
+        const opening = this.openingReaders.get(id) ?? 1
+        if (opening === 1) this.openingReaders.delete(id)
+        else this.openingReaders.set(id, opening - 1)
+      }
     }
   }
 
@@ -293,7 +338,79 @@ export class PostgresSessionPersistence extends SessionPersistence {
     return handle
   }
 
+  private async purge(id: SessionId, signal?: AbortSignal): Promise<void> {
+    this.assertActive()
+    signal?.throwIfAborted()
+    if (this.purges.has(id)) throw new SessionPurgeError('SESSION_PURGE_BUSY')
+
+    const operation = this.purgeWithLease(id, signal)
+    this.purges.set(id, operation)
+    try { await operation }
+    finally { this.purges.delete(id) }
+  }
+
+  private async purgeWithLease(id: SessionId, signal?: AbortSignal): Promise<void> {
+    await this.ready
+    this.assertActive()
+    signal?.throwIfAborted()
+    if (this.writers.has(id) || this.openingReaders.has(id) || [...this.handles].some(handle => handle.id === id)
+      || [...this.creatingParents.values()].includes(id)) throw new SessionPurgeError('SESSION_PURGE_BUSY')
+    if ([...this.pending.values()].some(pending => pending.header.parentSession === id)) {
+      throw new SessionPurgeError('SESSION_PURGE_DESCENDANTS')
+    }
+
+    let lease: SessionWriteLease
+    try { lease = await SessionWriteLease.acquire(this.database, id) }
+    catch (error) {
+      if (error instanceof SessionAlreadyOwnedError) throw new SessionPurgeError('SESSION_PURGE_BUSY')
+      throw error
+    }
+    try {
+      this.assertActive()
+      signal?.throwIfAborted()
+      const client = lease.client
+      const namespace = this.database.namespace
+      const storedId = storageId(id)
+      await this.transaction(lease, async () => {
+        await this.lockParentLifecycle(client, id)
+        // Compare decoded headers as PostgreSQL JSON text extraction rejects NUL and isolated surrogates.
+        const children = await client.query<Pick<SessionRow, 'id' | 'header' | 'inherited_event_count'>>(
+          `SELECT id, header, inherited_event_count FROM ${this.database.table('sessions')} WHERE namespace=$1`, [namespace],
+        )
+        if (children.rows.some(row => readHeader(row).parentSession === id)) {
+          throw new SessionPurgeError('SESSION_PURGE_DESCENDANTS')
+        }
+        signal?.throwIfAborted()
+        await client.query(`INSERT INTO ${this.database.table('session_purges')} (namespace,id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [namespace, storedId])
+        await client.query(`DELETE FROM ${this.database.table('sessions')} WHERE namespace=$1 AND id=$2`, [namespace, storedId])
+        signal?.throwIfAborted()
+      })
+    } finally { await lease.release() }
+  }
+
+  private assertNotPurging(id: SessionId): void {
+    if (this.purges.has(id)) throw new SessionPersistenceNotFoundError(id)
+  }
+
+  private async assertNotPurged(client: Client, header: SessionHeader): Promise<void> {
+    const ownKey = storageId(header.id)
+    const parentKey = header.parentSession === undefined ? undefined : storageId(header.parentSession)
+    const keys = parentKey === undefined ? [ownKey] : [ownKey, parentKey]
+    const { rows } = await client.query<{ id: string }>(`SELECT id FROM ${this.database.table('session_purges')} WHERE namespace=$1 AND id=ANY($2::text[])`, [this.database.namespace, keys])
+    if (rows.some(row => row.id === ownKey)) throw new SessionAlreadyExistsError(header.id)
+    if (header.parentSession !== undefined && rows.some(row => row.id === parentKey)) {
+      throw new SessionPersistenceNotFoundError(header.parentSession)
+    }
+  }
+
+  private async lockParentLifecycle(client: Client, id: SessionId): Promise<void> {
+    const key = JSON.stringify([this.database.table('sessions'), this.database.namespace, 'parent-lifecycle', storageId(id)])
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+  }
+
   private async insertHeader(lease: SessionWriteLease, header: SessionHeader, inheritedEventCount: SessionLogOffset, revision: string): Promise<void> {
+    if (header.parentSession !== undefined) await this.lockParentLifecycle(lease.client, header.parentSession)
+    await this.assertNotPurged(lease.client, header)
     try {
       await lease.client.query(`INSERT INTO ${this.database.table('sessions')} (namespace, id, header, inherited_event_count, next_seq, revision) VALUES ($1,$2,$3::json,$4,0,$5)`, [this.database.namespace, storageId(header.id), JSON.stringify(header), inheritedEventCount, revision])
     } catch (error) {
@@ -306,7 +423,7 @@ export class PostgresSessionPersistence extends SessionPersistence {
     if (!lease.active) throw new PostgresRecoveryError('DATABASE_UNAVAILABLE')
     let committing = false
     try {
-      await lease.client.query('BEGIN')
+      await lease.client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
       await this.database.guardWrite(lease.client)
       await lease.client.query('SET LOCAL synchronous_commit = on')
       await operation()
@@ -382,6 +499,7 @@ export class PostgresSessionPersistence extends SessionPersistence {
     return this.closing ??= (async () => {
       this.disposed = true
       const results = await Promise.allSettled([...this.handles].map(handle => handle.close()))
+      await Promise.allSettled([...this.purges.values()])
       const errors = results.filter(result => result.status === 'rejected').map(result => result.reason)
       if (errors.length) throw new AggregateError(errors, 'PostgreSQL session persistence teardown failed')
     })()
@@ -399,7 +517,7 @@ function storageId(id: string): string {
   return createHash('sha256').update(JSON.stringify(id)).digest('hex')
 }
 
-function readHeader(row: SessionRow): SessionHeader {
+function readHeader(row: Pick<SessionRow, 'id' | 'header' | 'inherited_event_count'>): SessionHeader {
   const header = row.header
   if (typeof header !== 'object' || header === null || Array.isArray(header)) throw new SessionPersistenceCorruptionError('Stored session header is not an object', {})
   if (typeof header.id !== 'string' || storageId(header.id) !== row.id) {

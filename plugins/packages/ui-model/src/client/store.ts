@@ -44,6 +44,7 @@ export interface ProviderDirectoryEntry {
   readonly baseURLEnv?: readonly string[]
   readonly nativeAuth?: LlmNativeAuth
   readonly setupProtocol?: string
+  readonly setupProtocolMixed?: boolean
   readonly error?: string
 }
 
@@ -70,6 +71,7 @@ export function joinProviderDirectory(
     ...entry.baseURLEnv === undefined ? {} : { baseURLEnv: entry.baseURLEnv },
     ...entry.nativeAuth === undefined ? {} : { nativeAuth: entry.nativeAuth },
     ...'setupProtocol' in entry && typeof entry.setupProtocol === 'string' ? { setupProtocol: entry.setupProtocol } : {},
+    ...'setupProtocolMixed' in entry && entry.setupProtocolMixed === true ? { setupProtocolMixed: true } : {},
     ...entry.error === undefined ? {} : { error: entry.error },
   }))
   for (const provider of registered) {

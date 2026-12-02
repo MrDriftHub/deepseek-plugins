@@ -5,21 +5,14 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { approvalFeedEndpoint, approvalFeedService, type ApprovalSnapshot, type ApprovalView } from './approval-feed.js'
 import { sessionOwnershipKey, sessionOwnershipChanged, type SessionOwnershipV1 } from './central-session-state.js'
 
 interface Authority {
   identityOf(peer: PeerScope): { user: { id: string }; authorization: { capabilities: readonly string[] } } | undefined
   authorizeUser(account: string, capability: 'system.self.access'): unknown
   resolveManagementRequest(request: IncomingMessage): { user: { id: string } } | undefined
-}
-
-interface ApprovalView {
-  readonly id: string
-  readonly sessionId: string
-  readonly toolName: string
-  readonly callId?: string
-  readonly reason?: string
-  readonly displayReason?: { readonly en: string; readonly [locale: string]: string }
 }
 
 type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
@@ -77,6 +70,17 @@ function waitForChange(listeners: Set<() => void>, signal: AbortSignal): Promise
   })
 }
 
+class AccountApprovalFeed extends TypertRemoteService {
+  constructor(ctx: Context, private readonly observe: (peer: PeerScope | undefined, signal: AbortSignal) => AsyncIterable<ApprovalSnapshot>) {
+    super(ctx, approvalFeedService)
+  }
+
+  @Remote({ mode: 'stream' })
+  watch(signal: AbortSignal): AsyncIterable<ApprovalSnapshot> {
+    return this.observe(this.ctx.invocation?.peer, signal)
+  }
+}
+
 export const name = 'account-approvals'
 export const inject = ['webServer', 'connection', 'approval', 'userAuth', sessionOwnershipKey]
 
@@ -101,6 +105,31 @@ export function apply(ctx: Context): void {
     const requests = [...pending.values()].filter(record => record.account === account && active(record)).map(record => record.view)
     return { revision: requests.map(({ id }) => id).join(','), requests }
   }
+
+  async function changed(account: string, signal: AbortSignal): Promise<void> {
+    const listeners = watchers.get(account) ?? new Set<() => void>()
+    watchers.set(account, listeners)
+    try { await waitForChange(listeners, signal) }
+    finally { if (listeners.size === 0 && watchers.get(account) === listeners) watchers.delete(account) }
+  }
+
+  new AccountApprovalFeed(ctx, async function* (peer, signal) {
+    const account = caller(peer)
+    if (peer === undefined || account === undefined) {
+      throw new RemoteError('remote-access/denied', 'A current account session is required', {
+        action: approvalFeedEndpoint, reason: 'account-required',
+      })
+    }
+    const watch = AbortSignal.any([signal, peer.signal, lifetime.signal])
+    let revision: string | undefined
+    while (!watch.aborted && caller(peer) === account) {
+      const current = snapshot(account)
+      if (current.revision !== revision) {
+        revision = current.revision
+        yield current
+      } else await changed(account, watch)
+    }
+  })
 
   const approvals = ctx as unknown as ApprovalEvents
   approvals.on('approval/request', async (request, next) => {
@@ -165,16 +194,11 @@ export function apply(ctx: Context): void {
 
       const before = snapshot(account)
       if (args.revision === before.revision) {
-        const listeners = watchers.get(account) ?? new Set<() => void>()
-        watchers.set(account, listeners)
         const disconnect = new AbortController()
         const abort = () => disconnect.abort()
         response.once('close', abort)
-        try { await waitForChange(listeners, AbortSignal.any([disconnect.signal, peer.signal, lifetime.signal])) }
-        finally {
-          response.off('close', abort)
-          if (listeners.size === 0 && watchers.get(account) === listeners) watchers.delete(account)
-        }
+        try { await changed(account, AbortSignal.any([disconnect.signal, peer.signal, lifetime.signal])) }
+        finally { response.off('close', abort) }
       }
       if (caller(peer) !== account) return reply(response, 403)
       reply(response, 200, { ok: true, value: snapshot(account) })

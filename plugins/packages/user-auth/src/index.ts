@@ -8,7 +8,7 @@ import type { PeerAdmission, PeerScope, ConnectionTrustRequest } from '@deepseek
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { AuthCore, AuthError, type AuthIdentity, type AuthUser } from './core.js'
 import { Config, authOrigin, type AuthConfig } from './config.js'
-import { AuthRateLimiter, HttpError, assertOrigin, cookieValue, fields, header, json, readJson, sessionCookie } from './http.js'
+import { AuthRateLimiter, HttpError, assertOrigin, cookieNameForOrigin, cookieValue, fields, header, json, nativeWebOrigin, readJson, sessionCookie } from './http.js'
 import { DesktopAuthentication } from './desktop.js'
 import type { UserIdentityService, PersonalSystemStatus, AuthAuthorization, AuthCapability, AuthAccountChange, AuthFeature, AuthProfileBinding, AuthState, AccountLifecycleV1 } from './types.js'
 import { handleManagement } from './management.js'
@@ -89,7 +89,7 @@ export class UserAuthentication extends Service {
   private stopped = false
   private authHandler?: (request: IncomingMessage, response: ServerResponse) => Promise<void>
 
-  constructor(ctx: Context, readonly core: AuthCore, private readonly bindingUnit: KvUnit | undefined, private readonly config: AuthConfig) {
+  constructor(ctx: Context, readonly core: AuthCore, private readonly bindingUnit: KvUnit | undefined, private readonly config: AuthConfig, private readonly proxySecret?: string) {
     super(ctx, 'userAuth')
     this.managementLimiter = new AuthRateLimiter({ ...config, rateLimit: config.rateLimit * config.maxSessionsPerUser })
     this.mutationLimiter = new AuthRateLimiter(config)
@@ -129,10 +129,14 @@ export class UserAuthentication extends Service {
     return this.ctx.effect(() => { this.requestResolvers.add(resolver); return () => { this.requestResolvers.delete(resolver) } })
   }
 
+  webOrigin(request: ConnectionTrustRequest): URL | undefined {
+    return this.config.admission === 'native' ? nativeWebOrigin(request, this.proxySecret) : authOrigin(this.config.publicOrigin)
+  }
+
   resolveManagementRequest(request: IncomingMessage): AuthIdentity | undefined {
     if (this.stopped || this.bindingFailed) return undefined
-    const canonical = authOrigin(this.config.publicOrigin)
-    if (header(request, 'host') === canonical.host) {
+    const canonical = this.webOrigin(request)
+    if (canonical && (this.config.admission === 'native' || header(request, 'host') === canonical.host)) {
       assertOrigin(request, canonical, request.method !== 'GET' && request.method !== 'HEAD')
       return this.resolveRequest(request) ?? this.ctx.get('desktopAuth')?.resolve(request)
     }
@@ -200,7 +204,7 @@ export class UserAuthentication extends Service {
           fields(body, [])
           await this.core.logoutForSession(resolve)
         }
-        const loginUrl = new URL('/auth/login', this.config.publicOrigin).href
+        const loginUrl = this.config.admission === 'native' ? '/auth/login' : new URL('/auth/login', this.config.publicOrigin).href
         json(response, 200, { ok: true, loginUrl }, { 'set-cookie': cookieValue(binding.cookieName, '', 0, origin.protocol === 'https:') })
       })
     } catch (error) {
@@ -284,7 +288,9 @@ export class UserAuthentication extends Service {
   /** Resolve a login cookie without granting access to this Host's application data. */
   resolveRequest(request: ConnectionTrustRequest): AuthIdentity | undefined {
     if (this.stopped || this.bindingFailed) return undefined
-    const token = sessionCookie(request, this.cookieName)
+    const origin = this.webOrigin(request)
+    if (origin === undefined) return undefined
+    const token = sessionCookie(request, cookieNameForOrigin(origin))
     return token === undefined ? undefined : this.core.resolveSession(token)
   }
 
@@ -317,12 +323,11 @@ export class UserAuthentication extends Service {
 
   admitNative(request: ConnectionTrustRequest): PeerAdmission {
     if (this.config.admission !== 'native' || this.stopped || this.bindingFailed) return { rejection: 401 }
-    const origin = authOrigin(this.config.publicOrigin)
-    const supplied = header(request, 'origin')
-    const site = header(request, 'sec-fetch-site')
-    if (header(request, 'host') !== origin.host || (supplied !== undefined && supplied !== origin.origin)
-      || (site !== undefined && site !== 'same-origin' && site !== 'none')) return { rejection: 403 }
-    const token = sessionCookie(request, this.cookieName)
+    const origin = this.webOrigin(request)
+    if (origin === undefined) return { rejection: 403 }
+    try { assertOrigin(request, origin, 'method' in request && request.method === 'POST') }
+    catch { return { rejection: 403 } }
+    const token = sessionCookie(request, cookieNameForOrigin(origin))
     if (token === undefined) return { rejection: 401 }
     try {
       const identity = this.core.resolveSession(token)
@@ -470,7 +475,11 @@ async function bootstrapGateway(core: AuthCore): Promise<void> {
 
 /** Mount the account service and its public endpoints. */
 export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
-  const origin = authOrigin(config.publicOrigin)
+  const proxySecret = config.admission === 'native' ? process.env.DSH_AUTH_PROXY_SECRET?.trim() || undefined : undefined
+  if (proxySecret !== undefined && !/^[a-zA-Z0-9_-]{32,256}$/.test(proxySecret)) {
+    throw new Error('DSH_AUTH_PROXY_SECRET must contain 32 to 256 URL-safe characters')
+  }
+  if (config.admission !== 'native') authOrigin(config.publicOrigin)
   credentialRef(config.claimCodeRef)
   if (['local', 'json'].includes(config.backend)) throw new Error('Configure a durable DSH_AUTH_BACKEND for gateway authentication')
   const enterprise = config.admission === 'native' || process.env.DSH_ENTERPRISE_WEB === '1'
@@ -512,7 +521,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
       if (config.admission !== 'native') bindingUnit = await facet.open({ name: 'dsh_auth_binding', version: 1, tables: [], hasGlobal: true })
     }
     catch (error) { await core.close(); throw error }
-    service = new UserAuthentication(active, core, bindingUnit, config)
+    service = new UserAuthentication(active, core, bindingUnit, config, proxySecret)
     active.effect(() => () => service!.close(), 'authentication: durable units and admitted Peers')
     await service.initialize()
     const lifecycle: AccountLifecycleV1 = {
@@ -531,6 +540,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
       ['/auth/login', '../public/login.html', 'text/html; charset=utf-8'],
       ['/auth/account', '../public/login.html', 'text/html; charset=utf-8'],
       ['/auth/auth.js', '../public/auth.js', 'text/javascript; charset=utf-8'],
+      ['/auth/account-interactions.js', '../public/account-interactions.js', 'text/javascript; charset=utf-8'],
       ['/auth/auth.css', './auth.css', 'text/css; charset=utf-8'],
     ]) assets.set(path!, { type: type!, body: await readFile(new URL(file!, import.meta.url)) })
     for (const file of ['renderer.js', 'code-fill.js', 'artwork.js', 'atlas.webp']) {
@@ -538,10 +548,13 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
     }
     const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
       try {
+        const origin = auth.webOrigin(request)
+        if (origin === undefined) throw new HttpError('FORBIDDEN', 403)
+        const cookieName = cookieNameForOrigin(origin)
         const mutation = request.method === 'POST'
         const path = new URL(request.url ?? '/', origin).pathname
         if (path === '/auth/profile/v1' || path.startsWith('/auth/profile/v1/')) {
-          await auth.handleProfile(request, response, { origin: origin.origin, cookieName: auth.cookieName, resolve: () => auth.resolveRequest(request) })
+          await auth.handleProfile(request, response, { origin: origin.origin, cookieName, resolve: () => auth.resolveRequest(request) })
           return
         }
         assertOrigin(request, origin, mutation, path === '/auth/account' || request.url === '/auth/login')
@@ -562,7 +575,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
           response.end(request.method === 'HEAD' ? undefined : asset.body)
           return
         }
-        const token = sessionCookie(request, auth.cookieName)
+        const token = sessionCookie(request, cookieName)
         const identity = token === undefined ? undefined : core.resolveSession(token)
         if (path.startsWith('/auth/manage/v1/')) {
           if (!identity) throw new AuthError('UNAUTHENTICATED', 401)
@@ -613,7 +626,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
             const result = await core.login(input)
             // Rotate an existing browser credential instead of retaining an old login session.
             if (token !== undefined) await core.logout(token)
-            json(response, 200, await auth.status(result), { 'set-cookie': cookieValue(auth.cookieName, result.token, Math.floor(config.sessionMaxAgeMs / 1000), origin.protocol === 'https:') }); return
+            json(response, 200, await auth.status(result), { 'set-cookie': cookieValue(cookieName, result.token, Math.floor(config.sessionMaxAgeMs / 1000), origin.protocol === 'https:') }); return
           }
           if (identity === undefined || token === undefined) throw new AuthError('UNAUTHENTICATED', 401)
           if (path === '/auth/claim') {
@@ -626,7 +639,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
             await core.changePassword(token, { currentPassword: values.currentPassword!, newPassword: values.newPassword! })
             await auth.drainRevocations()
           } else { fields(body, []); await core.logout(token) }
-          json(response, 200, { ok: true }, { 'set-cookie': cookieValue(auth.cookieName, '', 0, origin.protocol === 'https:') })
+          json(response, 200, { ok: true }, { 'set-cookie': cookieValue(cookieName, '', 0, origin.protocol === 'https:') })
         })
       } catch (error) {
         if (response.destroyed || response.headersSent) return

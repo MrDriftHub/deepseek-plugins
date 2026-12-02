@@ -1,6 +1,6 @@
 # Supply these variables to the private DSH Host that serves the authentication gateway.
-# The origin is the browser-facing address. Off loopback it must use HTTPS.
-# $env:DSH_AUTH_PUBLIC_ORIGIN = 'http://127.0.0.1:3080'
+# Optional for a trusted HTTPS gateway. Use a 32–256 character URL-safe secret.
+# $env:DSH_AUTH_PROXY_SECRET = 'YOUR_GATEWAY_SHARED_SECRET'
 # $env:DSH_AUTH_BACKEND = 'postgres'
 # $env:DSH_AUTH_REGISTRATION_ENABLED = 'true'
 # Passwords allow 6 to 128 characters by default. Set a higher minimum if needed.

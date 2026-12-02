@@ -1,0 +1,4 @@
+- insert:
+    - id: data-management
+      name: 'dsh-plugin-ui-data-management'
+      config: {}

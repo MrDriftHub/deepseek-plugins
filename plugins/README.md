@@ -6,6 +6,7 @@
 
 | 包 | 职责 |
 |---|---|
+| [ui-brand](packages/ui-brand/README.md) | 方序侧栏标识和空白会话首页问候语 |
 | user-auth | 注册、登录、授权状态、管理员用户管理和设置内的账号操作 |
 | user-environment | 个人 Linux 身份、工作区归属、会话的 SSH 执行范围，以及按会话归属投递的审批 |
 | persistence-postgres / persistence-mongodb | 中央数据、工作区元数据和会话事件 |
@@ -14,7 +15,10 @@
 | ui-plugin-manager | 中央插件清单、安装、启停和升级 |
 | ui-trajectory | 默认工作台轨迹界面，替换官方旧轨迹UI |
 | ui-skills | 技能发布、预览、安装和运行时加载 |
-| prompt-enhancer | 输入框悬停按上下文生成建议问题，按 Tab 把草稿改写为更清晰的提示词 |
+| ui-data-management | 归档和恢复个人会话，在已启用删除能力的 PostgreSQL Profile 永久删除已归档会话 |
+| tool_databases | 管理 PostgreSQL 连接、浏览数据库对象和查询数据 |
+| [chart-image](packages/chart-image/README.md) | 生成 PNG 或 SVG 图表并保存到当前会话的工作区 |
+| utils_prompt-enhancer | 输入框悬停按上下文生成建议问题，按 Tab 把草稿改写为更清晰的提示词 |
 
 中央服务统一加载企业插件、管理模型和数据库。个人 Linux 账号保存工作区文件，按其会话归属执行 SSH 操作。Harness 与插件、插件与插件之间使用有版本和作用域的公开状态契约。 [插件开发规则](../openwiki/project/plugin-development-rules.md#2-harness-与插件独立协作只通过公开状态)
 

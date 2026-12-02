@@ -1,19 +1,16 @@
+/docker/*
+!/docker/.dockerignore
+!/docker/.env.example
+!/docker/Dockerfile
 .tools/
 .logs/
 .iterate-*.tmp
 ~$iterate.xlsx
-/deploy/*
-!/deploy/.env.example
-!/deploy/*.md
-!/deploy/docker/
-/deploy/docker/*
-!/deploy/docker/.dockerignore
-!/deploy/docker/Dockerfile
-!/deploy/docker/Docker启动部署.md
 
 # Local tools, dependencies, runtime data, and credentials.
 .cache/
 .idea/
+/.pnpm-store/
 node_modules/
 .env
 .env.*
@@ -27,6 +24,9 @@ node_modules/
 # The official source keeps its own independent repository.
 /harness/
 
-# OpenWiki pages and Claims belong to the project; active-run state is local.
-/openwiki/.run.json
-/openwiki/.logs/
+# Local workspace instructions and OpenWiki files.
+/AGENTS.md
+/.openwikiignore
+/openwiki/
+
+.DS_Store

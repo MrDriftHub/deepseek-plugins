@@ -33,7 +33,7 @@ function isWorkspacePlugin(name) {
 
 const root = new URL('../', import.meta.url)
 const selected = new Set(process.argv.slice(2))
-for (const directory of selected) assert.match(directory,/^[a-z0-9][a-z0-9-]*$/,'Expected a plugin directory name.')
+for (const directory of selected) assert.match(directory,/^[a-z0-9][a-z0-9_-]*$/,'Expected a plugin directory name.')
 const checked = new Set()
 let count = 0
 const packagePaths = [
@@ -54,7 +54,7 @@ for (const entry of packagePaths) {
   assert.equal(packed.name,manifest.name)
   assert.equal(packed.version,manifest.version)
   assert.equal(read('package/version').trim(),manifest.version)
-  assert.match(packed.name, /^dsh-plugin-[a-z0-9-]+$/u)
+  assert.match(packed.name, /^dsh-plugin-[a-z0-9_-]+$/u)
   for (const dependencyType of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {
     for (const [name, version] of Object.entries(packed[dependencyType] ?? {})) {
       const alias = version.startsWith('npm:') ? version.slice(4) : ''

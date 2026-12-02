@@ -51,6 +51,12 @@ interface SessionOwner {
   readonly cwd: string
   readonly ready: boolean
 }
+export interface SessionDeletionReceipt {
+  readonly accountId: string
+  readonly deletion: 'deleting' | 'deleted'
+  readonly owner?: SessionOwner
+}
+
 type StoredShutdownQueue = { queue: ShutdownQueue; readonly keys: string[] }
 
 const table = 'sessions'
@@ -63,6 +69,17 @@ function persistedOwner(value: unknown): SessionOwner {
   if (typeof accountId !== 'string' || typeof workspaceId !== 'string' || workspaceId === ''
     || typeof cwd !== 'string' || !cwd.startsWith('/') || typeof ready !== 'boolean') throw unavailable()
   return { accountId: assertAccountId(accountId), workspaceId, cwd, ready }
+}
+
+function persistedDeletion(value: unknown): SessionDeletionReceipt | undefined {
+  if (value === null || typeof value !== 'object' || !('deletion' in value)) return
+  const { accountId, deletion, owner } = value as Record<string, unknown>
+  if (typeof accountId !== 'string' || (deletion !== 'deleting' && deletion !== 'deleted')) throw unavailable()
+  const account = assertAccountId(accountId)
+  if (deletion === 'deleted' && owner === undefined) return { accountId: account, deletion }
+  const previous = persistedOwner(owner)
+  if (deletion !== 'deleting' || !previous.ready || previous.accountId !== account) throw unavailable()
+  return { accountId: account, deletion, owner: previous }
 }
 
 function unavailable(): EnvironmentError {
@@ -81,10 +98,12 @@ export class CentralSessionDirectory {
   private closing?: Promise<void>
   private producing = false
   private readonly shutdownWrites = new Set<Promise<void>>()
+  private readonly lifecycle = new Map<string, Promise<void>>()
 
   private constructor(
     private readonly unit: KvUnit,
     private readonly owners: Map<string, SessionOwner>,
+    private readonly deletions: Map<string, SessionDeletionReceipt>,
     private readonly changed: () => void,
     private readonly providerAvailable: () => boolean,
     private readonly shutdownQueues: Map<string, StoredShutdownQueue>,
@@ -99,7 +118,13 @@ export class CentralSessionDirectory {
     try {
       const { tables } = await unit.loadAll()
       const owners = new Map<string, SessionOwner>()
+      const deletions = new Map<string, SessionDeletionReceipt>()
       for (const [sessionId, record] of Object.entries(tables[table] ?? {})) {
+        const deletion = persistedDeletion(record)
+        if (deletion !== undefined) {
+          deletions.set(sessionId, deletion)
+          continue
+        }
         const owner = persistedOwner(record)
         if (owner.ready) {
           owners.set(sessionId, owner)
@@ -126,7 +151,7 @@ export class CentralSessionDirectory {
           if (existing.queue.offset < queue.offset) existing.queue = queue
         }
       }
-      return new CentralSessionDirectory(unit, owners, changed, providerAvailable, shutdownQueues)
+      return new CentralSessionDirectory(unit, owners, deletions, changed, providerAvailable, shutdownQueues)
     } catch (error) {
       try { await unit.close() }
       catch (cleanup) { throw new AggregateError([error, cleanup], 'Central session storage setup and cleanup failed') }
@@ -178,7 +203,7 @@ export class CentralSessionDirectory {
   reserve(sessionId: string, accountId: string, workspaceId: string, cwd: string): Promise<void> {
     assertAccountId(accountId)
     return this.mutate(async () => {
-      if (this.owners.has(sessionId)) throw unavailable()
+      if (this.owners.has(sessionId) || this.deletions.has(sessionId)) throw unavailable()
       await this.persist(sessionId, { accountId, workspaceId, cwd, ready: false })
     })
   }
@@ -199,6 +224,66 @@ export class CentralSessionDirectory {
       catch (error) { this.fail(); throw error }
       this.owners.delete(sessionId)
     })
+  }
+
+  /** Serialize account archive/restore and permanent deletion of this exact session. */
+  withLifecycle<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+    const pending = (this.lifecycle.get(sessionId) ?? Promise.resolve()).then(operation)
+    const settled = pending.then(() => {}, () => {})
+    this.lifecycle.set(sessionId, settled)
+    void settled.then(() => {
+      if (this.lifecycle.get(sessionId) === settled) this.lifecycle.delete(sessionId)
+    })
+    return pending
+  }
+
+  isDeletedOrDeleting(sessionId: string): boolean { return this.deletions.has(sessionId) }
+
+  deletionOf(accountId: string, sessionId: string): SessionDeletionReceipt | undefined {
+    this.assertReadable()
+    const receipt = this.deletions.get(sessionId)
+    return receipt?.accountId === accountId ? receipt : undefined
+  }
+
+  pendingDeletions(): readonly [string, string][] {
+    if (!this.readable) return []
+    return [...this.deletions].flatMap(([id, row]): [string, string][] =>
+      row.deletion === 'deleting' ? [[row.accountId, id]] : [])
+  }
+
+  beginDeletion(accountId: string, sessionId: string, allowed: () => boolean): Promise<boolean> {
+    return this.mutate(async () => {
+      const owner = this.record(accountId, sessionId)
+      if (!owner || !allowed()) return false
+      await this.persistDeletion(sessionId, { accountId, deletion: 'deleting', owner })
+      this.owners.delete(sessionId)
+      this.accounts.get(accountId)?.delete(sessionId)
+      this.changed()
+      return true
+    })
+  }
+
+  restoreDeletion(accountId: string, sessionId: string): Promise<void> {
+    return this.mutate(async () => {
+      const receipt = this.deletionOf(accountId, sessionId)
+      if (receipt?.deletion !== 'deleting' || !receipt.owner) throw unavailable()
+      await this.persist(sessionId, receipt.owner)
+      this.deletions.delete(sessionId)
+      this.changed()
+    })
+  }
+
+  finishDeletion(accountId: string, sessionId: string): Promise<void> {
+    return this.mutate(async () => {
+      if (this.deletionOf(accountId, sessionId)?.deletion !== 'deleting') throw unavailable()
+      await this.persistDeletion(sessionId, { accountId, deletion: 'deleted' })
+    })
+  }
+
+  private async persistDeletion(sessionId: string, receipt: SessionDeletionReceipt): Promise<void> {
+    try { await this.unit.putRecord(table, sessionId, receipt) }
+    catch (error) { this.fail(); throw error }
+    this.deletions.set(sessionId, receipt)
   }
 
   shutdownQueue(sessionId: string): ShutdownQueue | undefined { return this.shutdownQueues.get(sessionId)?.queue }
