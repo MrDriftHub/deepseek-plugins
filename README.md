@@ -64,6 +64,8 @@ Windows 测试包需要 `apps/desktop/.env.windows` 或通过 `DSH_PACKAGING_CON
 
 ## 修改记录和升级
 
+在 Codex 桌面端打开「代码审查」，粘贴 GitHub Pull Request 链接后，选择「更改」查看代码差异。
+
 官方升级以纯净发行版本为基线，按 [需求功能清单](openwiki/project/requirements.md) 核对公开扩展点、独立插件与部署装配。版本验收覆盖实际功能、运行位置和数据隔离。参见 [工作空间协作规则](AGENTS.md)。
 
 
