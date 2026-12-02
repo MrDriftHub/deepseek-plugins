@@ -1,62 +1,57 @@
-# DSH 多插件开发工作区
+# Web 插件开发
 
-`plugins` 是自研插件的 pnpm 工作区，负责独立开发、构建、测试和打包。当前重整以原版 DSH 的公开扩展点与官方 Profile 为验收入口。本版本的归档见下方「分发和数据」。
+从项目根目录进入 `plugins/` 即可使用同一份 pnpm 工作区。中央 Web 在 3080 提供浏览器界面和共享服务，每个账号的工作区文件与命令由其 SSH 执行环境处理。[部署步骤](../README.md)
 
-## 当前能力
+## 按功能定位插件
 
-| 包 | 职责 |
-|---|---|
-| [ui-brand](packages/ui-brand/README.md) | 方序侧栏标识和空白会话首页问候语 |
-| user-auth | 注册、登录、授权状态、管理员用户管理和设置内的账号操作 |
-| user-environment | 个人 Linux 身份、工作区归属、会话的 SSH 执行范围，以及按会话归属投递的审批 |
-| persistence-postgres / persistence-mongodb | 中央数据、工作区元数据和会话事件 |
-| fs-postgres / fs-mongodb / fs-s3 | 中央聊天附件和文件存储适配 |
-| ui-model | 可复用的模型管理界面与全局模型配置（替代官方 Models 页） |
-| ui-plugin-manager | 中央插件清单、安装、启停和升级 |
-| ui-trajectory | 默认工作台轨迹界面，替换官方旧轨迹UI |
-| ui-skills | 技能发布、预览、安装和运行时加载 |
-| ui-data-management | 归档和恢复个人会话，在已启用删除能力的 PostgreSQL Profile 永久删除已归档会话 |
-| tool_databases | 管理 PostgreSQL 连接、浏览数据库对象和查询数据 |
-| [chart-image](packages/chart-image/README.md) | 生成 PNG 或 SVG 图表并保存到当前会话的工作区 |
-| utils_prompt-enhancer | 输入框悬停按上下文生成建议问题，按 Tab 把草稿改写为更清晰的提示词 |
+| 插件源码和使用说明 | 负责的能力 | 分发 |
+|---|---|---|
+| [user-auth](packages/user-auth/README.md) | 注册登录、角色与功能权限、会话鉴权及原生交互接入 | PostgreSQL 预装 |
+| [user-environment](packages/user-environment/README.md) | 会话与工作区归属、个人 Linux 身份、SSH 文件与执行环境 | PostgreSQL 预装 |
+| [persistence-postgres](packages/persistence-postgres/README.md) | PostgreSQL 应用状态与会话持久化 | PostgreSQL 预装 |
+| [fs-postgres](packages/fs-postgres/README.md) | PostgreSQL 文件与附件供应商 | PostgreSQL 预装 |
+| [ui-model](packages/ui-model/README.md) | 全站模型配置及凭据管理、Web 模型设置表单 | PostgreSQL 预装 |
+| [ui-plugin-manager](packages/ui-plugin-manager/README.md) | 中央插件清单与管理员安装、配置、启停入口 | PostgreSQL 预装 |
+| [harness-patches](packages/harness-patches/README.md) | 独立补丁装配，含右侧 HTML 预览的相对路径图片 | PostgreSQL 预装 |
+| [persistence-mongodb](packages/persistence-mongodb/README.md) | MongoDB 应用状态与会话持久化 | 基础候选 |
+| [fs-mongodb](packages/fs-mongodb/README.md) | MongoDB GridFS 文件与附件供应商 | 基础候选 |
+| [fs-s3](packages/fs-s3/README.md) | S3 兼容文件与附件供应商 | 基础候选 |
+| [ui-brand](packages/ui-brand/README.md) | 侧栏与新会话首页品牌 | 基础候选 |
+| [ui-data-management](packages/ui-data-management/README.md) | 归档和恢复个人会话，使用已安装后端支持的永久删除能力 | 可选 |
+| [ui-skills](packages/ui-skills/README.md) | 技能目录、发布、账户内安装与加载 | 可选 |
+| [tool_databases](packages/tool_databases/README.md) | PostgreSQL 连接、对象浏览、查询和图表 | 可选 |
+| [chart-image](packages/chart-image/README.md) | 在中央 Host 渲染 PNG/SVG，将文件写入当前会话的工作区 | 可选 |
+| [ui-trajectory](packages/ui-trajectory/README.md) | 会话轨迹页面、搜索与事件详情 | 可选 |
+| [utils_prompt-enhancer](packages/utils_prompt-enhancer/README.md) | 输入框建议、草稿改写 | 可选 |
 
-中央服务统一加载企业插件、管理模型和数据库。个人 Linux 账号保存工作区文件，按其会话归属执行 SSH 操作。Harness 与插件、插件与插件之间使用有版本和作用域的公开状态契约。
+## 选择接口
 
-以各包的`version`和已验证分发清单为准，文档不复制具体小版本。每个包必须有纯文本version，与package.json.version一致，格式为完整DSH版本加插件三段版本。已冻结归档不可同版本覆盖；接口或输出变化应升小版本。构建输出和缓存不登记到修改台账。
+先确定数据属于平台、账号还是会话，再选择操作接口。平台模型凭据和插件清单由中央服务持有。个人会话、工作区文件与附件分别通过对应的授权服务读写。服务端复核账号与目标资源归属。仅在交互层消费数据时，优先使用官方页面槽位和已有服务。
 
-## 目录与命令
+例如，HTML 图片补丁在 `sidebar.right.tab.document` 注册 HTML 渲染器，从当前文件地址提取会话及报告路径，将其作为 `workspaceFiles.readBytes` 的 `sessionId` 与 `baseFile` 读取相对路径。在同目录创建页面与图片即可测试。切换账号后用各自会话验证隔离。[补丁源码](packages/harness-patches/src/client/workspace-reader.ts)
 
-```text
-plugins/
-  packages/<插件>/        独立插件或公开SDK
-  scripts/                共用开发工具
-  tgz/                    每个插件的最终交付包
-    base/                 基础插件的最终交付包
-  .cache/packages/        暂存构建归档
-  pnpm-lock.yaml          唯一工作区依赖锁
+## 构建、测试和打包
+
+在项目根目录运行下列命令。使用 Node.js 24.9 或以上和 pnpm 11，`--filter` 的参数取自目标包的 `package.json.name`。
+
+```bash
+pnpm --dir plugins install --frozen-lockfile
+node plugins/scripts/check-versions.mjs
+pnpm --dir plugins --filter dsh-plugin-harness-patches run check
+pnpm --dir plugins --filter dsh-plugin-harness-patches run test
+pnpm --dir plugins --filter dsh-plugin-harness-patches run pack
+node plugins/scripts/check-packages.mjs harness-patches
 ```
 
-从工作空间根目录运行：
+`pack` 构建客户端并写入 `plugins/.cache/packages/`。替换其他包时按其清单运行已有的构建、类型检查和测试脚本。`version`、`package.json.version` 和归档内版本须一致。提示词插件的源码筛选名为 `dsh-plugin-utils_prompt-enhancer`，当前交付归档内登记的安装名为 `dsh-plugin-prompt-enhancer`。
 
-```powershell
-.\plugins\dev.ps1 -Action install
-.\plugins\dev.ps1 -Action build -Plugin persistence-postgres
-.\plugins\dev.ps1 -Action check
-.\plugins\dev.ps1 -Action test
-.\plugins\dev.ps1 -Action pack
-```
+## 验收和交付
 
-共享依赖安装、公共构建、插件安装和服务启停由主服务协调方排队。记录各包版本、摘要、验收步骤和真实运行结果。隔离测试使用短生命周期的 Profile、数据库资源和测试服务，结束后回收。交付验收核对实际装入的归档、权限和功能。
+1. 用干净的官方 Web Profile 安装候选归档，核对插件名、版本、激活状态和公开接口。在正常入口验证主要操作。涉及个人数据时用不同账号分别验证，最后重启并重新读取。
+2. 协调中央 3080 的安装与重启。在 Safari 从实际工作区验证本次改动。补丁类功能还要单独停用再启用，观察官方行为和补丁行为。
+3. 将验收通过的基础包放入 `plugins/tgz/base/`，其他包放入 `plugins/tgz/`。每个包名保留一份当前归档。首次部署按 Web Profile 的预装清单复制归档、登记依赖并启用 Bundle。[基础包清单](tgz/base/README.md)
 
-## 配置方式
-
-插件用官方 `Config` 和 Profile 中的 Cordis patch 声明配置，通过官方设置能力或插件自有配置入口保存并应用。企业 Profile 显式加载账号认证、工作区控制器和 SSH 执行组件。首登创建所需的 SSH 配置见 [用户环境](packages/user-environment/README.md#中央-agent-的-ssh-执行作用域)。
-
-自研插件的操作反馈统一使用视口顶部居中的 Toast。各插件在构建时嵌入 [公共样式](shared/client/toast.css)，继续独立安装。Toast 显示时保留当前页面、弹窗和表单内容。
-
-## 分发和数据
-
-本版本包含 [11 个基础插件归档](tgz/base/README.md) 和以下 6 个可选归档。核对安装结果时，以归档内 `package.json` 的 `name` 和 `version` 为准。
+## 可选插件交付包
 
 | 可选插件 | 归档 |
 | --- | --- |
@@ -66,7 +61,3 @@ plugins/
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz](tgz/dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz) |
 | `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.3-0.0.29.tgz](tgz/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.29.tgz) |
 | `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz](tgz/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz) |
-
-提示词插件交付归档使用旧包名 `dsh-plugin-prompt-enhancer`。当前 [源码](packages/utils_prompt-enhancer/package.json) 声明的包名为 `dsh-plugin-utils_prompt-enhancer`，两者版本均为 `0.2.2-rc.3-0.2.26`。本次迁移保留旧归档的原名和内容。
-
-真实连接信息由服务端配置和凭据提供方保存。开发与验收使用当前官方基线、当前插件版本和空白测试数据。

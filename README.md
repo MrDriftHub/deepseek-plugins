@@ -1,5 +1,7 @@
 # DeepSeek Harness Docker 部署
 
+[自研插件源码](plugins/packages/) · [harness-patches 源码](plugins/packages/harness-patches/src/client/) · [插件安装包](plugins/tgz/)
+
 ## SSH 执行环境
 
 > 中央 DSH 和 Debian 执行机都使用 Docker 默认 bridge。以下命令在 Mac 终端执行，`docker exec` 会在容器内执行指定命令。已有 `debian` 容器时，可直接检查 SSH 和中央服务的配置。

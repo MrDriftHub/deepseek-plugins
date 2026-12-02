@@ -10,19 +10,14 @@
 | --- | --- |
 | `DSH_PERSISTENCE_POSTGRES_URL` | 启用所需的 `postgresql://` 连接串 |
 | `DSH_PERSISTENCE_POSTGRES_SCHEMA` | 缺省为 `dsh_persistence` |
-| `DSH_PERSISTENCE_POSTGRES_NAMESPACE` | 缺省为当前 DSH profile 名称，如 `desktop` |
+| `DSH_PERSISTENCE_POSTGRES_NAMESPACE` | 缺省为当前 DSH profile 名称，如 `web` |
 | `DSH_PERSISTENCE_POSTGRES_MAX_CONNECTIONS` | 缺省为 `10` |
 | `DSH_PERSISTENCE_POSTGRES_MAX_SESSION_CONNECTIONS` | 缺省为 `32` |
 | `DSH_PERSISTENCE_POSTGRES_CONNECTION_TIMEOUT_MS` | 缺省为 `10000` |
 | `DSH_PERSISTENCE_POSTGRES_STATEMENT_TIMEOUT_MS` | 缺省为 `30000` |
 | `DSH_PERSISTENCE_POSTGRES_IDLE_TIMEOUT_MS` | 缺省为 `30000` |
 
-Windows 桌面端可以把 [desktop-env.example.ps1](desktop-env.example.ps1) 复制到本机配置目录，填入连接串，在同一个 PowerShell 窗口执行配置文件并启动桌面端。先正常退出已打开的 DSH。官方 DSH 的项目和 DSH Home `.env` 会拒绝 `DSH_` 变量。部署为服务时，把相同变量交给启动 DSH Host 的服务进程。[官方启动环境规则](https://github.com/deepseek-ai/deepseek-harness/blob/38a6a5c965aa99ab525161efb7cc5cf1fe62fced/packages/boot/app-boot/src/index.ts#L158)
-
-```powershell
-. 'C:\DSH-Config\persistence-postgres.ps1'
-Start-Process -FilePath "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe"
-```
+将本表中的变量写入宿主机 `$DSH_DEPLOY_DIR/.env`。首次选择该供应商时装配对应的 Bundle。变更部署变量后使用相同的数据、插件及 SSH 挂载重新创建中央 Web 容器，让 Docker 注入新值。[部署配置](../../../README.md)
 
 同一个数据库和 Schema 可以承载多个 namespace。每个并发运行的 profile 应配置各自的 namespace。同一 namespace 只允许一个写入实例。需要在数据库权限层限制应用身份时，应为实例配置各自的数据库角色和 Schema 授权。
 

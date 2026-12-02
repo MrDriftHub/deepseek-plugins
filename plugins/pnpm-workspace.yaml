@@ -12,4 +12,7 @@ allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': false
   koffi: false
   node-pty: false
+  # The plugin development workspace uses ssh2's JavaScript fallback.
+  cpu-features: false
+  ssh2: false
 

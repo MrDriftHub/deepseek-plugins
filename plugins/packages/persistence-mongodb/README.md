@@ -11,19 +11,14 @@
 | `DSH_PERSISTENCE_BACKEND` | 可选 `local`、`postgres`、`mongodb`。无连接地址时默认 `local`。 |
 | `DSH_PERSISTENCE_MONGODB_URL` | 启用 MongoDB 所需的 `mongodb://` 或 `mongodb+srv://` 连接串。 |
 | `DSH_PERSISTENCE_MONGODB_DATABASE` | 默认 `dsh_persistence`。 |
-| `DSH_PERSISTENCE_MONGODB_NAMESPACE` | 默认为当前 DSH profile 名称，如 `desktop`。 |
+| `DSH_PERSISTENCE_MONGODB_NAMESPACE` | 默认为当前 DSH profile 名称，如 `web`。 |
 | `DSH_PERSISTENCE_MONGODB_TLS_CA_FILE` | 可选。服务器使用私有 CA 时，填写 DSH Host 可以读取的 CA 证书路径。 |
 | `DSH_PERSISTENCE_MONGODB_MAX_CONNECTIONS` | 默认 `10`。 |
 | `DSH_PERSISTENCE_MONGODB_CONNECTION_TIMEOUT_MS` | 默认 `10000`。 |
 | `DSH_PERSISTENCE_MONGODB_OPERATION_TIMEOUT_MS` | 默认 `30000`。 |
 | `DSH_PERSISTENCE_MONGODB_LEASE_DURATION_MS` | 默认 `120000`。 |
 
-在 Windows 桌面端，先退出已打开的 DSH，复制 [PowerShell 配置示例](desktop-env.example.ps1) 并填入连接串。在同一个 PowerShell 窗口加载配置，然后启动 DSH。官方 DSH 将 `DSH_` 变量从启动进程继承，工作目录或 DSH Home 的 `.env` 会拒绝这些变量。[官方启动环境规则](https://github.com/deepseek-ai/deepseek-harness/blob/38a6a5c965aa99ab525161efb7cc5cf1fe62fced/packages/boot/app-boot/src/index.ts#L158)
-
-```powershell
-. 'C:\DSH-Config\persistence-mongodb.ps1'
-Start-Process -FilePath "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe"
-```
+将本表中的变量写入宿主机 `$DSH_DEPLOY_DIR/.env`。首次选择该供应商时装配对应的 Bundle。变更部署变量后使用相同的数据、插件及 SSH 挂载重新创建中央 Web 容器，让 Docker 注入新值。[部署配置](../../../README.md)
 
 并发启动多个实例时，为每个实例选择独立 namespace。同一个 namespace 同时只能有一个写入实例。数据库账号授权可以进一步将不同租户隔离到各自的数据库。使用本地持久化时，设置 `DSH_PERSISTENCE_BACKEND=local` 后重启。
 

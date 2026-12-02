@@ -507,6 +507,15 @@ importers:
         specifier: ^24.0.0
         version: 24.19.2
 
+  packages/harness-patches:
+    devDependencies:
+      '@deepseek-ai/dsh-client-ui-sidebar-documentpreview':
+        specifier: 0.2.2-rc.3
+        version: 0.2.2-rc.3(@deepseek-ai/cordis@4.1.0)
+      harness-workspace-path:
+        specifier: npm:@deepseek-ai/dsh-util-workspace-path@0.2.2-rc.3
+        version: '@deepseek-ai/dsh-util-workspace-path@0.2.2-rc.3(@deepseek-ai/cordis@4.1.0)'
+
   packages/persistence-mongodb:
     dependencies:
       mongodb:

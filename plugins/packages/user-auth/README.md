@@ -8,7 +8,7 @@
 
 Web 直连允许本机回环地址。服务器网关部署由网关验证浏览器访问的 Host 并通过 HTTPS 转发，同时覆盖 `X-Forwarded-Proto` 和 `X-DSH-Ingress-Key`，其中密钥与中央服务的 `DSH_AUTH_PROXY_SECRET` 一致。`DSH_AUTH_BACKEND` 可指定已启用的持久化后端，缺省时沿用中央持久化选择。`DSH_AUTH_REGISTRATION_ENABLED=false` 可关闭公开注册。部署管理员通过 `DSH_AUTH_BOOTSTRAP_USERNAME`、`DSH_AUTH_BOOTSTRAP_PASSWORD`、`DSH_AUTH_DEPLOYMENT_ADMIN_ID` 配置。个人 SSH 连接在工作区执行时建立。
 
-首页经官方 WebServer 资源接口渲染发布版页面，将本次已认证的 Peer 交给原生首屏状态渲染，返回 `Cache-Control: no-store`。普通成员无需等待个人 SSH 或再次加载页面才能获得自己的工作区权限。
+首页经官方 WebServer 资源接口渲染发布版页面，将已认证的 Peer 交给原生首屏状态渲染，返回 `Cache-Control: no-store`。普通成员无需等待个人 SSH 或再次加载页面才能获得自己的工作区权限。
 
 企业 Bundle 通过官方 Cordis 服务隔离保留原 WebServer 监听器，并由账号服务代理公开路由注册。标准插件注册到 `/plugins` 的 HTTP 路由和匹配的升级连接，执行前均重新校验中央账号会话、Host、Origin 与 Fetch-Site；认证服务尚未就绪时拒绝业务请求，退出后关闭该会话仍打开的响应和升级连接。其他官方路由、登录资源和受信调用方的 `readResource(request, peer)` 保持原约定。此入口只负责登录准入；第三方插件自身仍负责业务权限和账号数据隔离，安装到同一 Host 不会自动让其共享目录或连接配置按账号隔离。未加载企业 Bundle 的原版单机 WebServer 不受影响。
 
@@ -54,7 +54,7 @@ Host 消费者通过 `userAuth.authorizeSession(sessionId, capability)` 或可�
 
 密码使用随机盐 scrypt，数据库只保存派生值；浏览器不透明 Cookie 为 HttpOnly、SameSite=Strict，HTTPS 带 Secure 和 `__Host-`。会话只保存令牌 SHA-256，公开 HTTP 正文不返回密码、哈希或浏览器令牌。Native 的 PKCE/一次性设备批准与浏览器会话交换保留，每个授权入口及异步持久化后都重新检查业务能力。
 
-配置由导出的 `Config` 校验，数据库连接与凭据归对应供应商和凭据服务。`bootstrapUsernameRef`、`bootstrapPasswordRef` 默认仅为上述环境引用名；实际值不写入插件 patch、分发、日志或台账。非回环部署要求 HTTPS；现阶段不信任任意转发协议/IP 头。
+配置由导出的 `Config` 校验，数据库连接与凭据归对应供应商和凭据服务。`bootstrapUsernameRef`、`bootstrapPasswordRef` 默认仅为上述环境引用名；实际值不写入插件 patch、交付归档或日志。非回环部署要求 HTTPS；任意转发协议和 IP 头均不作为身份依据。
 
 ## 验证与限制
 

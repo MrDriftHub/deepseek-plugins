@@ -2,7 +2,7 @@
 
 This package contains code copied from DeepSeek Harness under its MIT license. The complete `Copyright (c) 2026 DeepSeek` notice is retained in `LICENSE`. The package and navigation artwork are original to this extension; licenses for bundled third-party runtime code are emitted to `lib/THIRD_PARTY_NOTICES.txt`.
 
-The checkout baseline is `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159` (`0.2.2-rc.1`), copied on 2026-11-10. The table below records SHA-256 of the actual workspace input bytes, including any existing uncommitted primitive artwork changes. A commit id alone does not describe those inputs. These copied inputs are new extension files; this task does not claim authorship of earlier official-workspace edits.
+The imported UI baseline is `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159` (`0.2.2-rc.1`). The source checksums below identify the inputs used for this port. Runtime compatibility is declared by `engines.dsh` in `package.json`.
 
 ## Local changes
 
@@ -17,7 +17,7 @@ The checkout baseline is `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159` (`0.2.2-rc.1
 
 Compare a future official release against the exact inputs below, merge official fixes into this package, then reapply the small assembly, reference-lifecycle and composer adaptations. Do not overwrite a future official package with this fork. Recheck event-definition kinds/targets, generated Remote descriptors, `SessionReference` ownership, access endpoints, slot scopes and image Factory integration before updating `engines.dsh` and the version file.
 
-Run the package build, Host/Client type checks, complete focused regression suite and distribution checks; then verify the built package in the intended Web/Desktop profile. Keep official `ui-trajectory` disabled only while this replacement bundle is enabled. No active profile is modified by development or testing.
+Run the package build, Host/Client type checks, complete focused regression suite and distribution checks; then verify the built package in the official Web Profile. Keep official `ui-trajectory` disabled only while this replacement bundle is enabled. No active profile is modified by development or testing.
 
 ## Actual copied inputs
 

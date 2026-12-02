@@ -1,6 +1,6 @@
 # Skills
 
-Skills is an optional central plugin for the official DSH 0.2.2-rc.3 Profile. Build it with the plugin package's `npm run pack`, then install its archive through DSH's native plugin manager or add the package to the Profile and mount the published Cordis entry:
+Skills is an optional central plugin for the official DSH 0.2.2-rc.3 Profile. Build it from the project root with `pnpm --dir plugins --filter dsh-plugin-ui-skills run pack`, then install its archive through DSH's native plugin manager or add the package to the Profile and mount the published Cordis entry:
 
 ```yaml
 - insert:
