@@ -46,12 +46,18 @@ for (const entry of packagePaths) {
   const manifest=JSON.parse(await readFile(new URL(entry.path + 'package.json',root),'utf8'))
   if (typeof manifest.scripts?.pack !== 'string') continue
   const filename=manifest.name.replace(/^@/,'').replaceAll('/','-')+'-'+manifest.version+'.tgz'
-  const archive = await resolvePackageArchive(filename)
+  // This release was published before the prompt enhancer's workspace package was renamed.
+  const legacyName = manifest.name === 'dsh-plugin-utils_prompt-enhancer' && manifest.version === '0.2.2-rc.3-0.2.26'
+    ? 'dsh-plugin-prompt-enhancer'
+    : undefined
+  const legacyFilename = legacyName && `${legacyName}-${manifest.version}.tgz`
+  const archive = await resolvePackageArchive(filename, legacyFilename)
   const tar = fileURLToPath(archive)
   const files=new Set(execFileSync('tar',['-tzf',tar],{encoding:'utf8'}).trim().split(/\r?\n/))
   const read=path=>execFileSync('tar',['-xOf',tar,path],{encoding:'utf8',maxBuffer:128*1024*1024})
   const packed=JSON.parse(read('package/package.json'))
-  assert.equal(packed.name,manifest.name)
+  const expectedName = posix.basename(archive.pathname) === legacyFilename ? legacyName : manifest.name
+  assert.equal(packed.name,expectedName)
   assert.equal(packed.version,manifest.version)
   assert.equal(read('package/version').trim(),manifest.version)
   assert.match(packed.name, /^dsh-plugin-[a-z0-9_-]+$/u)
@@ -108,7 +114,7 @@ for (const entry of packagePaths) {
       assert.ok(files.has(target),`${entry.name}: ${file} imports missing ${target}`)
     }
   }
-  console.log(JSON.stringify({plugin:manifest.name,version:manifest.version,files:files.size,packedResources:true,relativeRuntimeImports:true,independentDependencies:true}))
+  console.log(JSON.stringify({plugin:packed.name,version:manifest.version,files:files.size,packedResources:true,relativeRuntimeImports:true,independentDependencies:true}))
   checked.add(entry.name)
   count++
 }

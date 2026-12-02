@@ -26,4 +26,4 @@ A row has `id`, `name` (the plugin package specifier; inserted relative paths ar
 
 ## Installable plugin packages
 
-`references/packages.md` lists every workspace package that exports a Cordis plugin, grouped by package group, with whether its row takes `config`. Search it with `grep -n <keyword>` rather than reading it whole. Plugins outside this list come from installed bundles; `plugin_manager` `list_bundles` names them.
+`references/packages.md` lists every workspace package that exports a Cordis plugin, grouped by package group, with whether its row takes `config`. Search it with `grep -n <keyword>` rather than reading it whole. Plugins outside this list come from installed bundles; `plugin_manager` `list_bundles` names them. For this repository's custom plugins, select the target version from the [version index](../../../README.md) and read that version's `plugins/README.md`.

@@ -6,8 +6,11 @@
 
 .tools/
 .logs/
-.iterate-*.tmp
-~$iterate.xlsx
+
+# Publish archives only from the version's delivery directory.
+*.tgz
+!/tgz/*.tgz
+!/tgz/base/*.tgz
 
 # Local tools, dependencies, runtime data, and credentials.
 .cache/

@@ -32,4 +32,4 @@
 
 ## 构建和发布
 
-从工作区根目录运行 `npm --prefix plugins/packages/ui-data-management run check`、`npm --prefix plugins/packages/ui-data-management test` 与 `pnpm --dir plugins/packages/ui-data-management run pack`。独立归档在隔离 Profile 验证后放入 `plugins/tgz`。中央 3080 按 [工作区发布流程](../../../README.md#离线更新插件) 由主服务协调方安装。
+从本版本目录运行 `npm --prefix plugins/packages/ui-data-management run check`、`npm --prefix plugins/packages/ui-data-management test` 与 `pnpm --dir plugins/packages/ui-data-management run pack`。独立归档在隔离 Profile 验证后放入 `tgz/`。中央 3080 按 [工作区发布流程](../../../README.md#离线更新插件) 由主服务协调方安装。

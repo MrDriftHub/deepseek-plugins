@@ -1,6 +1,6 @@
 # DeepSeek Harness Docker 部署
 
-[自研插件源码](plugins/packages/) · [harness-patches 源码](plugins/packages/harness-patches/src/client/) · [插件安装包](plugins/tgz/)
+[自研插件源码](plugins/packages/) · [harness-patches 源码](plugins/packages/harness-patches/src/client/) · [插件安装包](tgz/)
 
 ## SSH 执行环境
 
@@ -139,7 +139,7 @@ Host dsh-local-execution
 EOF
 ```
 
-将下列命令输出的项目填到 `$DSH_DEPLOY_DIR/.env`。创建该文件时参考 [环境变量模板](docker/.env.example)。中央 Web Profile 需启用用户环境插件，部署管理员 UUID 填入 `DSH_AUTH_DEPLOYMENT_ADMIN_ID`。
+将下列命令输出的项目填到 `$DSH_DEPLOY_DIR/.env`。创建该文件时参考 [环境变量模板](docker/.env.example)。中央 Web Profile 需启用用户环境插件，部署管理员 UUID 填入 `DSH_AUTH_DEPLOYMENT_ADMIN_ID`。首次部署可用 `uuidgen` 生成该 UUID，后续沿用同一值。
 
 ```bash
 helper=/opt/dsh/ssh-runtime/node_modules/@deepseek-ai/dsh-ssh/lib/helper.js
@@ -318,14 +318,14 @@ docker buildx build --load --ssh default \
 
 ```bash
 DSH_DEPLOY_DIR="$HOME/docker-data/deepseek-harness"
-DSH_PLUGIN_SOURCE_DIR="$PWD/plugins/tgz/base"
+DSH_PLUGIN_SOURCE_DIR="$PWD/tgz/base"
 ```
 
 - `$DSH_DEPLOY_DIR/.env` 保存部署参数，参考 [环境变量模板](docker/.env.example)。
 - `$DSH_DEPLOY_DIR/data/` 保存 DSH 数据。预装插件在 `data/profiles/web/package.json` 中引用并启用。
 - `$DSH_DEPLOY_DIR/ssh/` 存放 SSH 客户端配置、私钥和 `known_hosts`。
 
-从现有交付目录复制以下六个 PostgreSQL 插件归档到部署目录。
+从本版本的[基础包清单](tgz/base/README.md)复制以下七个 PostgreSQL Web 插件归档到部署目录。
 
 ```bash
 mkdir -p "$DSH_DEPLOY_DIR/plugins"
@@ -336,6 +336,7 @@ cp \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz" \
   "$DSH_DEPLOY_DIR/plugins/"
 ```
 
@@ -353,7 +354,8 @@ cp \
     "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz",
     "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz",
     "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz",
-    "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz"
+    "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz",
+    "dsh-plugin-harness-patches": "file:./bundles/dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz"
   },
   "dsh": {
     "profile": {
@@ -365,7 +367,8 @@ cp \
         "dsh-plugin-ui-model",
         "dsh-plugin-user-auth",
         "dsh-plugin-user-environment",
-        "dsh-plugin-ui-plugin-manager"
+        "dsh-plugin-ui-plugin-manager",
+        "dsh-plugin-harness-patches"
       ]
     }
   }
@@ -402,7 +405,7 @@ docker run -d --name deepseek-harness --init \
 
 ## 离线更新插件
 
-以下以轨迹插件为例。先在联网的 `deepseek-harness` 网页上传并安装目标版本。联网端与离线端使用相同的镜像、容器架构和现有 Web Profile 依赖。安装完成后再复制缓存。
+以下以轨迹插件为例。先在联网的 `deepseek-harness` 网页上传并安装目标版本。联网端与离线端使用相同的镜像、容器架构和现有 Web Profile 依赖。安装完成后再复制缓存。更新已部署的插件前，在部署环境保留可用于回退的旧归档和对应 Profile 依赖清单。
 
 ### 1. 复制 `.pnpm-store` 和 `pnpm-cache` 目录
 
@@ -410,7 +413,7 @@ docker run -d --name deepseek-harness --init \
 
 ```bash
 DSH_DEPLOY_DIR="$HOME/docker-data/deepseek-harness"
-DSH_PLUGIN_TGZ="$PWD/plugins/tgz/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz"
+DSH_PLUGIN_TGZ="$PWD/tgz/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz"
 DSH_OFFLINE_DIR="$(mktemp -d)"
 
 cp -R "$DSH_DEPLOY_DIR/data/.pnpm-store" "$DSH_OFFLINE_DIR/"

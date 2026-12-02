@@ -17,7 +17,7 @@
 .\plugins\dev.ps1 -Action pack -Plugin ui-trajectory
 ```
 
-构建与测试只使用 `plugins` 工作区的官方 npm 依赖。`typescript` 编译 Host/Client，`rolldown` 生成 CJS loader 客户端和语法分块，`lightningcss` 内联 CSS Modules，`vitest` 与 `jsdom` 跑回归。`pack` 把候选归档写入 `plugins/.cache/packages`，验证后的归档放入 `plugins/tgz`。企业 Web 更新通过同一个中央管理入口进行。
+构建与测试只使用 `plugins` 工作区的官方 npm 依赖。`typescript` 编译 Host/Client，`rolldown` 生成 CJS loader 客户端和语法分块，`lightningcss` 内联 CSS Modules，`vitest` 与 `jsdom` 跑回归。`pack` 把候选归档写入 `plugins/.cache/packages`，验证后的归档放入 `tgz/`。企业 Web 更新通过同一个中央管理入口进行。
 
 ## 启停与配置
 

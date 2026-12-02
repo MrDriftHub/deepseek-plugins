@@ -6,7 +6,7 @@ DSH PostgreSQL 插件：原生侧栏菜单、持久连接管理、多 Schema 表
 
 适配版本见 [version](version)。本包为私有包，来源与使用权说明见 [LICENSE](LICENSE)。
 
-安装工作区依赖后，从项目根目录运行以下命令。打包时使用 `plugins/.cache/packages` 暂存，核验后的交付包移入 `plugins/tgz`，并清理同名旧包及过期缓存。
+安装工作区依赖后，从本版本目录运行以下命令。打包时使用 `plugins/.cache/packages` 暂存，核验后的交付包移入 `tgz/`，并清理同名旧包及过期缓存。
 
 ```sh
 pnpm --dir plugins --filter dsh-plugin-tool_databases run build
