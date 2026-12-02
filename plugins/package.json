@@ -1,7 +1,7 @@
 {
     "name": "@dsh-workspace/plugins",
     "version": "0.1.0",
-    "description": "Workspace for independent DSH Web and Desktop plugin packages",
+    "description": "Workspace for independent DSH Web plugin packages",
     "private": true,
     "type": "module",
     "license": "MIT",

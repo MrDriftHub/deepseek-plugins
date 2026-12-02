@@ -94,8 +94,8 @@ node scripts/build.mjs --test   # 类型检查 + 浏览器组件测试 + Host �
 产物：`lib/index.js`（Host）与 `lib/client.js`（浏览器工厂）。安装包：
 
 ```sh
-pnpm run pack        # 在 plugins/ 下执行，产出 .cache/packages/*.tgz
-node scripts/check-packages.mjs utils_prompt-enhancer
+pnpm --dir plugins --filter dsh-plugin-utils_prompt-enhancer run pack
+node plugins/scripts/check-packages.mjs utils_prompt-enhancer
 ```
 
 ## 目录

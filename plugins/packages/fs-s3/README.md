@@ -4,12 +4,7 @@
 
 ## 配置与选择
 
-在官方 DSH 的插件管理中安装本插件的 `.tgz`，由启动 DSH Host 的进程传入环境变量。Windows 桌面端可以复制 [PowerShell 配置示例](desktop-env.example.ps1) 到本机私有目录，填写变量，在同一个 PowerShell 窗口执行配置文件并启动桌面端。先正常退出已经打开的 DSH。官方 DSH 的项目及 DSH Home `.env` 会拒绝 `DSH_` 变量。[官方启动环境规则](https://github.com/deepseek-ai/deepseek-harness/blob/38a6a5c965aa99ab525161efb7cc5cf1fe62fced/packages/boot/app-boot/src/index.ts#L158)
-
-```powershell
-. 'C:\DSH-Config\fs-s3.ps1'
-Start-Process -FilePath "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe"
-```
+将本表中的变量写入宿主机 `$DSH_DEPLOY_DIR/.env`。首次选择该供应商时装配对应的 Bundle。变更部署变量后使用相同的数据、插件及 SSH 挂载重新创建中央 Web 容器，让 Docker 注入新值。[部署配置](../../../README.md)
 
 | 变量 | 用途或默认值 |
 | --- | --- |

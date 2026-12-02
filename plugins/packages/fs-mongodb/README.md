@@ -25,12 +25,7 @@
 | `DSH_FILES_MONGODB_MAX_SYNC_FILE_BYTES` | 默认 `268435456` |
 | `DSH_FILES_MONGODB_MAX_SYNC_ENTRIES` | 默认 `10000` |
 
-Windows 桌面端可以将 [desktop-env.example.ps1](desktop-env.example.ps1) 复制到本机配置目录，设置连接串并正常退出已打开的 DSH，再从设置了变量的同一个 PowerShell 窗口启动桌面应用。部署为服务时，通过服务进程传入相同的启动变量。官方 DSH 的项目和 DSH Home `.env` 会拒绝 `DSH_` 变量。[官方启动环境规则](https://github.com/deepseek-ai/deepseek-harness/blob/38a6a5c965aa99ab525161efb7cc5cf1fe62fced/packages/boot/app-boot/src/index.ts#L158)
-
-```powershell
-. 'C:\DSH-Config\fs-mongodb.ps1'
-Start-Process -FilePath "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe"
-```
+将本表中的变量写入宿主机 `$DSH_DEPLOY_DIR/.env`。首次选择该供应商时装配对应的 Bundle。变更部署变量后使用相同的数据、插件及 SSH 挂载重新创建中央 Web 容器，让 Docker 注入新值。[部署配置](../../../README.md)
 
 不同命名空间应使用独立的本机工作目录。命名空间用于应用层隔离，MongoDB 的数据库角色负责底层权限。Profile 中的显式覆盖优先于包内的选择规则。
 
