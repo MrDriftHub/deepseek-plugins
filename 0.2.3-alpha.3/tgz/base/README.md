@@ -1,8 +1,8 @@
 # 基础插件归档
 
-## PostgreSQL Web 预装清单
+## PostgreSQL Web 核心插件
 
-中央 Web 的 PostgreSQL 部署使用下列七个 Bundle。表中的归档都要登记到 Web Profile 的 `dependencies` 和 `dsh.profile.bundles`。[部署命令和配置示例](../../README.md)
+下表列出 PostgreSQL Web 的七个核心插件。标准部署安装本目录的 11 个归档和上一级的 6 个归档。完整的安装清单、启用顺序和部署步骤见 [Web Profile](../../docker/profile/package.json) 和 [部署说明](../../README.md#部署)。
 
 | 能力与配置 | 交付归档 |
 |---|---|
@@ -29,8 +29,8 @@
 
 | 位置 | 用途 |
 |---|---|
-| `$DSH_PLUGIN_SOURCE_DIR` | 宿主机交付来源。使用本目录的归档时，从本版本目录设为 `$PWD/tgz/base`。 |
-| `$DSH_DEPLOY_DIR/plugins/` | 宿主机部署副本。只复制本次 Profile 选用的归档。 |
+| `$DSH_PLUGIN_SOURCE_DIR` | 手动调试本目录的基础包时，来源可设为本版本目录下的 `$PWD/tgz/base`。 |
+| `$DSH_DEPLOY_DIR/plugins/` | 宿主机部署副本。标准部署在这里放置本版本全部 17 个归档。 |
 | `/var/lib/dsh/profiles/web/bundles/` | 容器中只读的归档挂载位置。Profile 依赖用 `file:./bundles/文件名.tgz` 引用。 |
 
 宿主机的 `$DSH_DEPLOY_DIR/data/profiles/web/package.json` 保存 Web Profile。容器从 `/var/lib/dsh/profiles/web` 装配 Bundle 与依赖。中央服务通过 Docker 的 `--env-file "$DSH_DEPLOY_DIR/.env"` 读取部署变量。

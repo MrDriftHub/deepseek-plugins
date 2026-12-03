@@ -49,7 +49,7 @@ node plugins/scripts/check-packages.mjs harness-patches
 
 1. 用干净的官方 Web Profile 安装候选归档，核对插件名、版本、激活状态和公开接口。在正常入口验证主要操作。涉及个人数据时用不同账号分别验证，最后重启并重新读取。
 2. 协调中央 3080 的安装与重启。在 Safari 从实际工作区验证本次改动。补丁类功能还要单独停用再启用，观察官方行为和补丁行为。
-3. 将验收通过的基础包放入版本目录的 `tgz/base/`，其他包放入 `tgz/`。每个包名保留一份当前归档。首次部署按 Web Profile 的预装清单复制归档、登记依赖并启用 Bundle。[基础包清单](../tgz/base/README.md)
+3. 将验收通过的基础包放入版本目录的 `tgz/base/`，其他包放入 `tgz/`。每个包名保留一份当前归档。默认部署按 Web Profile 安装本版本全部 17 个归档。更新归档后，同步更新模板中对应的依赖路径，启动顺序由 `dsh.profile.bundles` 指定。[Web Profile 清单](../docker/profile/package.json)
 
 ## 可选插件交付包
 

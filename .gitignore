@@ -2,6 +2,17 @@
 /.pnpm-store/
 /node_modules/
 
+# Local deployments created by the README and the platform scripts.
+/dsh-deploy/
+/data/
+/ssh/
+.env
+**/ssh/id_*
+.dsh-images/
+.dsh-ssh.lock/
+.dsh-start-*/
+.dsh-update.*/
+
 # Keep local tests and fixtures out of version directories and shared skills.
 test/
 tests/

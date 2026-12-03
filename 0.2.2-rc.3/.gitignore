@@ -2,7 +2,15 @@
 !/docker/.dockerignore
 !/docker/.env.example
 !/docker/Dockerfile
-!/docker/install-production.mjs
+!/docker/install.sh
+!/docker/install.ps1
+!/docker/prepare-ssh.sh
+!/docker/prepare-ssh.ps1
+!/docker/start.sh
+!/docker/start.ps1
+!/docker/profile/
+/docker/profile/*
+!/docker/profile/package.json
 
 .tools/
 .logs/
