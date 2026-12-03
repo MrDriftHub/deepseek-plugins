@@ -1,0 +1,81 @@
+{
+  "name": "dsh-plugin-ui-trajectory",
+  "version": "0.2.3-alpha.3-0.1.9",
+  "description": "Independent trajectory page for the most recently opened conversation",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./types": {
+      "types": "./lib/types/types.d.ts"
+    },
+    "./typert": "./lib/typert.host.js",
+    "./remote": "./lib/typert.remote-client.js",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client*.js",
+    "lib/client*.js.map",
+    "lib/types/**/*.d.ts",
+    "lib/typert.*.js",
+    "lib/THIRD_PARTY_NOTICES.txt",
+    "lib/build-manifest.json",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "UPSTREAM.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "featureNavigation": [
+      {
+        "id": "trajectory",
+        "labels": {
+          "en": "Trajectory",
+          "zh": "轨迹跟踪"
+        }
+      }
+    ],
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node ../../scripts/check-versions.mjs && node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "test": "node scripts/build.mjs && node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts && node --test tests/bundle.test.mjs",
+    "test:host": "node scripts/build.mjs && node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts --project host",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL 文件存储服务",
+    "description": "连接 PostgreSQL，保存带版本的文本和二进制文件。"
+  }
+}

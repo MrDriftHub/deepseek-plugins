@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL workspace files",
+    "description": "Expose the selected PostgreSQL file store to workspace file operations."
+  }
+}

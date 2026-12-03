@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="referrer" content="no-referrer">
+    <title>DSH 账号</title>
+    <link rel="stylesheet" href="/auth/auth.css">
+    <script src="/auth/auth.js" defer></script>
+  </head>
+  <body>
+    <div id="auth-toast" class="dsh-plugin-toast" role="alert" aria-atomic="true" hidden></div>
+    <main class="dsh-auth-card">
+      <section id="auth-app" class="dsh-auth" aria-busy="true" aria-label="DSH account">
+        <header><h1>登录</h1></header>
+      </section>
+      <aside id="auth-visual" class="auth-visual" aria-hidden="true">
+        <canvas id="auth-whale" class="auth-whale" aria-hidden="true"></canvas>
+      </aside>
+    </main>
+    <noscript>请启用 JavaScript 以登录或注册账号。 / Enable JavaScript to sign in or register.</noscript>
+  </body>
+</html>

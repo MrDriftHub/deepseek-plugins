@@ -1,0 +1,48 @@
+- insert:
+    - id: file-storage-mongodb
+      name: 'dsh-plugin-fs-mongodb'
+      disabled: !!js "__DSH_BACKEND__ !== 'mongodb'"
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const account = env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim() ? undefined : env.DSH_ACCOUNT_ID?.trim();
+          const safeAccount = value => [...value]
+            .map(character => /[a-zA-Z0-9_-]/.test(character) ? character : '-' + character.codePointAt(0).toString(16).padStart(4, '0'))
+            .join('').slice(0, 96) || 'account';
+          const profile = ctx.profileContext?.name ?? 'default';
+          const namespace = env.DSH_FILES_MONGODB_NAMESPACE?.trim() || (account ? safeAccount(profile) + '-' + safeAccount(account) : profile);
+          return {
+            connectionRef: 'DSH_FILES_MONGODB_URL',
+            database: env.DSH_FILES_MONGODB_DATABASE?.trim() || 'dsh_files',
+            namespace,
+            collectionPrefix: env.DSH_FILES_MONGODB_COLLECTION_PREFIX?.trim() || undefined,
+            tlsCAFile: env.DSH_FILES_MONGODB_TLS_CA_FILE?.trim() || undefined,
+            workspaceRoot: env.DSH_FILES_MONGODB_WORKSPACE_ROOT?.trim() || dshHomePath('workspaces', 'mongodb', namespace),
+            workspaceId: env.DSH_FILES_MONGODB_WORKSPACE_ID?.trim() || undefined,
+            maxPoolSize: integer(env.DSH_FILES_MONGODB_MAX_POOL_SIZE),
+            connectTimeoutMs: integer(env.DSH_FILES_MONGODB_CONNECT_TIMEOUT_MS),
+            operationTimeoutMs: integer(env.DSH_FILES_MONGODB_OPERATION_TIMEOUT_MS),
+            maxFileBytes: integer(env.DSH_FILES_MONGODB_MAX_FILE_BYTES),
+            chunkSizeBytes: integer(env.DSH_FILES_MONGODB_CHUNK_SIZE_BYTES),
+            maxPublicationAttempts: integer(env.DSH_FILES_MONGODB_MAX_PUBLICATION_ATTEMPTS),
+            syncIntervalMs: integer(env.DSH_FILES_MONGODB_SYNC_INTERVAL_MS),
+            maxSyncFileBytes: integer(env.DSH_FILES_MONGODB_MAX_SYNC_FILE_BYTES),
+            maxSyncEntries: integer(env.DSH_FILES_MONGODB_MAX_SYNC_ENTRIES),
+          };
+        })()
+    - id: fs-mongodb
+      name: 'dsh-plugin-fs-mongodb/fs'
+      disabled: !!js "__DSH_BACKEND__ !== 'mongodb' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+    - id: attachment-mongodb
+      name: 'dsh-plugin-fs-mongodb/attachments'
+      disabled: !!js "__DSH_BACKEND__ !== 'mongodb' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+      config: {}
+    - id: account-attachment-mongodb
+      name: 'dsh-plugin-fs-mongodb/account-attachments'
+      disabled: !!js "__DSH_BACKEND__ !== 'mongodb' || !process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+      config: {}
+- id: fs-sandbox
+  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+- id: attachment-local
+  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"

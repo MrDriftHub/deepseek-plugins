@@ -1,0 +1,80 @@
+{
+    "name":  "dsh-plugin-fs-postgres",
+    "version":  "0.2.3-alpha.3-0.0.31",
+    "description":  "PostgreSQL binary file storage and optional virtual file adapter for DSH",
+    "private":  true,
+    "type":  "module",
+    "license":  "MIT",
+    "engines":  {
+                    "node":  "^24.22.3 || >=26.13.1",
+                    "dsh":  "0.2.3-alpha.3"
+                },
+    "exports":  {
+                    "./managed":  {
+                                      "types":  "./lib/fs-postgres/shared/file-storage/materialized.d.ts",
+                                      "default":  "./lib/fs-postgres/shared/file-storage/materialized.js"
+                                  },
+                    ".":  {
+                              "types":  "./lib/fs-postgres/src/index.d.ts",
+                              "default":  "./lib/fs-postgres/src/index.js"
+                          },
+                    "./fs":  {
+                                 "types":  "./lib/fs-postgres/src/fs.d.ts",
+                                 "default":  "./lib/fs-postgres/src/fs.js"
+                             },
+                    "./package.json":  "./package.json",
+                    "./version":  "./version",
+                    "./cordis.patch.yml":  "./lib/cordis.patch.yml",
+                    "./desktop-env.example.ps1":  "./desktop-env.example.ps1",
+                    "./locale/*.json":  "./locale/*.json",
+                    "./icon":  "./icon.svg",
+                    "./fs/locale/*.json":  "./locale/fs/*.json",
+                    "./fs/icon":  "./icon.svg",
+                    "./attachments":  {
+                                          "types":  "./lib/fs-postgres/src/attachments.d.ts",
+                                          "default":  "./lib/fs-postgres/src/attachments.js"
+                                      },
+                    "./account-attachments": {
+                                                  "types": "./lib/fs-postgres/src/account-attachments.d.ts",
+                                                  "default": "./lib/fs-postgres/src/account-attachments.js"
+                                              },
+                    "./attachments/locale/*.json":  "./locale/attachments/*.json",
+                    "./attachments/icon":  "./icon.svg"
+                },
+    "files":  [
+                  "lib/fs-postgres",
+                  "lib/fs-postgres/shared/file-storage/store.*",
+                  "lib/fs-postgres/shared/file-storage/materialized.*",
+                  "lib/fs-postgres/shared/file-storage/lazy.*",
+                  "lib/fs-postgres/shared/file-storage/filesystem.*",
+                  "lib/fs-postgres/shared/file-storage/attachments.*",
+                  "version",
+                  "lib/cordis.patch.yml",
+                  "desktop-env.example.ps1",
+                  "locale",
+                  "icon.svg",
+                  "README.md",
+                  "LICENSE"
+              ],
+    "dsh":  {
+                "bundle":  {
+                               "patch":  "./lib/cordis.patch.yml"
+                           }
+            },
+    "scripts":  {
+                    "build":  "node scripts/build.mjs",
+                    "prepack":  "node scripts/build.mjs",
+                    "check":  "node scripts/build.mjs --check",
+                    "test":  "node scripts/build.mjs \u0026\u0026 node --test tests/*.test.mjs",
+                    "test:host":  "node scripts/build.mjs \u0026\u0026 node --test tests/host.test.mjs",
+                    "pack":  "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+                },
+    "dependencies":  {
+                         "pg":  "8.23.1",
+                         "chokidar":  "5.0.0"
+                     },
+    "devDependencies":  {
+                            "@types/node":  "^24.0.0",
+                            "@types/pg":  "8.23.1"
+                        }
+}

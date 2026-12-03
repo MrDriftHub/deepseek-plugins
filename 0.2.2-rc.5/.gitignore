@@ -1,0 +1,40 @@
+/docker/*
+!/docker/.dockerignore
+!/docker/.env.example
+!/docker/Dockerfile
+!/docker/install-production.mjs
+
+.tools/
+.logs/
+
+# Publish archives only from the version's delivery directory.
+*.tgz
+!/tgz/*.tgz
+!/tgz/base/*.tgz
+
+# Local tools, dependencies, runtime data, and credentials.
+.cache/
+.idea/
+/.pnpm-store/
+node_modules/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+
+# The official source keeps its own independent repository.
+/harness/
+
+# Local workspace instructions and OpenWiki files.
+/AGENTS.md
+/.openwikiignore
+/openwiki/
+
+.DS_Store
+
+# Retired chart QA report.
+/plugins/packages/chart-image/docs/ACCEPTANCE.md

@@ -1,0 +1,3 @@
+- insert:
+    - id: utils_prompt-enhancer
+      name: dsh-plugin-utils_prompt-enhancer

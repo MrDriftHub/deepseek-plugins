@@ -1,0 +1,73 @@
+.dsh-account-actions {
+  --dsh-account-accent: var(--dsw-alias-state-success-primary);
+  --dsh-account-line: var(--dsw-alias-border-l4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 12px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-account-actions button { min-height: 33px; padding: 4px 12px; border: 1px solid var(--dsh-account-line); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-2); color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.dsh-account-actions button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-account-actions button:disabled { opacity: .6; cursor: default; }
+.dsh-account-actions :is(button, input):focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+
+/* The public slot anchor places this action next to the preceding version row. */
+[data-slot="settings.general.item"]:has(> .dsh-account-version-action) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+[data-slot="settings.general.item"]:has(> .dsh-account-version-action) > * { grid-column: 1 / -1; }
+[data-slot="settings.general.item"] > :has(+ .dsh-account-version-action) { grid-column: 1; }
+[data-slot="settings.general.item"] > .dsh-account-version-action {
+  grid-column: 2;
+  align-self: center;
+  justify-content: flex-end;
+  padding-block: 0;
+}
+
+:is(.dsh-account-settings-trigger, .dsh-account-sign-out) {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: var(--dsh-sidebar-row-padding, 12px);
+  gap: var(--dsh-sidebar-label-gap, 8px);
+  border: 0;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+:is(.dsh-account-settings-trigger, .dsh-account-sign-out)[data-compact="true"] {
+  flex: none;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+:is(.dsh-account-settings-trigger, .dsh-account-sign-out):hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+:is(.dsh-account-settings-trigger, .dsh-account-sign-out):focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+:is(.dsh-account-settings-trigger, .dsh-account-sign-out) > svg { flex: none; }
+:is(.dsh-account-settings-trigger, .dsh-account-sign-out) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-account-sign-out:disabled { opacity: .6; cursor: default; }
+
+.dsh-account-dialog, .dsh-account-dialog * { box-sizing: border-box; }
+.dsh-account-dialog :is(h2, p) { margin: 0; }
+.dsh-account-dialog { width: min(calc(100% - 32px), 380px); max-height: calc(100dvh - 32px); padding: 22px; border: 1px solid var(--dsh-account-line); border-radius: var(--dsw-radius-lg, 12px); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+.dsh-account-dialog::backdrop { background: var(--dsw-alias-bg-mask-1, rgb(0 0 0 / .35)); }
+.dsh-account-dialog h2 { font-size: 17px; font-weight: 650; }
+.dsh-account-dialog fieldset { display: grid; gap: 16px; min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.dsh-account-password-fields { display: grid; gap: 12px; }
+.dsh-account-password-fields label { display: grid; gap: 5px; font-size: 13px; }
+.dsh-account-password-fields input { width: 100%; min-height: 36px; min-width: 0; padding: 6px 10px; border: 1px solid var(--dsh-account-line); border-radius: var(--dsw-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
+.dsh-account-dialog .dsh-account-error { color: var(--dsw-alias-state-error-primary); }
+.dsh-account-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.dsh-account-dialog .dsh-account-primary { color: var(--dsw-alias-label-primary-foreground); border-color: var(--dsh-account-accent); background: var(--dsh-account-accent); }
+.dsh-account-dialog .dsh-account-primary:hover:not(:disabled) { filter: brightness(.92); background: var(--dsh-account-accent); }

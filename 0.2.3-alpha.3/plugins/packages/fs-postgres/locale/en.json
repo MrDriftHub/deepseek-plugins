@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL file storage service",
+    "description": "Connect to PostgreSQL for versioned text and binary file storage."
+  }
+}

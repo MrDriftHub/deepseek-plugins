@@ -1,0 +1,49 @@
+{
+  "name": "dsh-plugin-chart-image",
+  "version": "0.2.2-rc.5-1.0.5",
+  "description": "静态图表图片：把调用方传入的数据渲染为 PNG/SVG 并落盘，覆盖柱/线/饼/热力/箱线/桑基等 30 余种图表与多子图组合。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./docs/DETAIL.md": "./docs/DETAIL.md",
+    "./version": "./version"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "docs/preview.svg",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "version",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.5"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "echarts": "^6.1.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').cpSync('src','lib',{recursive:true})\"",
+    "prepack": "node ../../scripts/check-versions.mjs && npm run build",
+    "check": "node --check src/index.js && node --check src/render.js && node --check src/workspace-output.js",
+    "test": "node --test tests/*.test.mjs",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "private": true,
+  "license": "MIT"
+}

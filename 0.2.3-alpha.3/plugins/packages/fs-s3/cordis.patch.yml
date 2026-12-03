@@ -1,0 +1,51 @@
+- insert:
+    - id: file-storage-s3
+      name: 'dsh-plugin-fs-s3'
+      disabled: !!js "__DSH_BACKEND__ !== 's3'"
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const endpoint = env.DSH_FILES_S3_ENDPOINT?.trim() || undefined;
+          const bucket = env.DSH_FILES_S3_BUCKET?.trim();
+          const account = env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim() ? undefined : env.DSH_ACCOUNT_ID?.trim();
+          const safeAccount = value => [...value]
+            .map(character => /[a-zA-Z0-9_-]/.test(character) ? character : '-' + character.codePointAt(0).toString(16).padStart(4, '0'))
+            .join('').slice(0, 96) || 'account';
+          const profile = ctx.profileContext?.name ?? 'default';
+          const namespace = env.DSH_FILES_S3_NAMESPACE?.trim() || (account ? safeAccount(profile) + '-' + safeAccount(account) : profile);
+          const forcePathStyle = env.DSH_FILES_S3_FORCE_PATH_STYLE?.trim().toLowerCase();
+          if (!bucket) throw new Error('Set DSH_FILES_S3_BUCKET when the S3 file provider is selected.');
+          if (forcePathStyle && !['1', '0', 'true', 'false'].includes(forcePathStyle)) {
+            throw new Error('DSH_FILES_S3_FORCE_PATH_STYLE must be true, false, 1 or 0.');
+          }
+          return {
+            fromEnvironment: true,
+            endpoint,
+            region: env.DSH_FILES_S3_REGION?.trim() || 'us-east-1',
+            bucket,
+            prefix: env.DSH_FILES_S3_PREFIX?.trim() || 'dsh',
+            namespace,
+            forcePathStyle: forcePathStyle ? ['1', 'true'].includes(forcePathStyle) : Boolean(endpoint),
+            workspaceRoot: env.DSH_FILES_S3_WORKSPACE_ROOT?.trim() || dshHomePath('workspaces', 's3', namespace),
+            workspaceId: env.DSH_FILES_S3_WORKSPACE_ID?.trim() || undefined,
+            syncIntervalMs: integer(env.DSH_FILES_S3_SYNC_INTERVAL_MS),
+            maxSyncFileBytes: integer(env.DSH_FILES_S3_MAX_SYNC_FILE_BYTES),
+            maxSyncEntries: integer(env.DSH_FILES_S3_MAX_SYNC_ENTRIES),
+          };
+        })()
+    - id: fs-s3
+      name: 'dsh-plugin-fs-s3/fs'
+      disabled: !!js "__DSH_BACKEND__ !== 's3' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+    - id: attachment-s3
+      name: 'dsh-plugin-fs-s3/attachments'
+      disabled: !!js "__DSH_BACKEND__ !== 's3' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+      config: {}
+    - id: account-attachment-s3
+      name: 'dsh-plugin-fs-s3/account-attachments'
+      disabled: !!js "__DSH_BACKEND__ !== 's3' || !process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+      config: {}
+- id: fs-sandbox
+  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"
+- id: attachment-local
+  disabled: !!js "__DSH_BACKEND__ !== 'local' || !!process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID?.trim()"

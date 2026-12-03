@@ -1,0 +1,11 @@
+- id: ui-settings-models
+  disabled: true
+- id: llm-deepseek
+  disabled: !!js "['postgres', 'mongodb'].includes(process.env.DSH_PERSISTENCE_BACKEND)"
+- id: llm-pi-ai
+  disabled: !!js "['postgres', 'mongodb'].includes(process.env.DSH_PERSISTENCE_BACKEND)"
+- insert:
+    - id: ui-model
+      name: 'dsh-plugin-ui-model'
+      config:
+        backend: !!js "process.env.DSH_PERSISTENCE_BACKEND || undefined"

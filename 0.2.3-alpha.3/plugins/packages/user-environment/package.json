@@ -1,0 +1,156 @@
+{
+  "name": "dsh-plugin-user-environment",
+  "version": "0.2.3-alpha.3-0.0.49",
+  "description": "Account-scoped SSH workspaces, sessions and approvals for the central DSH Profile",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./central-execution": {
+      "types": "./lib/central-execution.d.ts",
+      "default": "./lib/central-execution.js"
+    },
+    "./debian-web-presets": {
+      "types": "./lib/debian-web-presets.d.ts",
+      "default": "./lib/debian-web-presets.js"
+    },
+    "./central-workspace-controller": {
+      "types": "./lib/central-workspace-controller.d.ts",
+      "default": "./lib/central-workspace-controller.js"
+    },
+    "./workspace-execution": {
+      "types": "./lib/workspace-execution.d.ts",
+      "default": "./lib/workspace-execution.js"
+    },
+    "./central-session-state": {
+      "types": "./lib/central-session-state.d.ts",
+      "default": "./lib/central-session-state.js"
+    },
+    "./central-session-controller": {
+      "types": "./lib/central-session-controller.d.ts",
+      "default": "./lib/central-session-controller.js"
+    },
+    "./session-projection-retirement": {
+      "types": "./lib/session-projection-retirement.d.ts",
+      "default": "./lib/session-projection-retirement.js"
+    },
+    "./account-workspace-files": {
+      "types": "./lib/account-workspace-files.d.ts",
+      "default": "./lib/account-workspace-files.js"
+    },
+    "./office-preview-engine": {
+      "types": "./lib/office-preview-engine.d.ts",
+      "default": "./lib/office-preview-engine.js"
+    },
+    "./account-office-preview": {
+      "types": "./lib/account-office-preview.d.ts",
+      "default": "./lib/account-office-preview.js"
+    },
+    "./central-schedule": {
+      "types": "./lib/central-schedule.d.ts",
+      "default": "./lib/central-schedule.js"
+    },
+    "./account-approvals": {
+      "types": "./lib/account-approvals.d.ts",
+      "default": "./lib/account-approvals.js"
+    },
+    "./account-lifecycle": {
+      "types": "./lib/account-lifecycle.d.ts",
+      "default": "./lib/account-lifecycle.js"
+    },
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./attachment-scope": {
+      "types": "./lib/attachment-scope.d.ts",
+      "default": "./lib/attachment-scope.js"
+    },
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "lib",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@deepseek-ai/dsh-agent": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-api-session-controller": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-api-workspace-controller": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-attachment": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-bash-local": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-bash-sandbox": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-compaction-image-offload": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-fs": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-fs-ssh": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-host-directory-picker": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-sandbox": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-sandbox-ssh": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-schedule": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session-projection-cache": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session-query": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-shell": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-ssh": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-storage": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-storage-domain": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-subprocess": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-subprocess-ssh": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-util-time": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-workspace": "0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2",
+    "ssh2": "1.17.0",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-api-workspace-files": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-app-boot": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-util-ripgrep": "0.2.3-alpha.3"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-session-title": "0.2.3-alpha.3",
+    "@types/ssh2": "^1.15.5"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-approval"
+      ]
+    }
+  },
+  "icon": "./icon.svg",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ../../scripts/build-client-plugin.mjs",
+    "check": "tsc -p tsconfig.json --noEmit && node ../../scripts/build-client-plugin.mjs --check",
+    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs && node ../../scripts/build-client-plugin.mjs --check",
+    "prepack": "node ../../scripts/check-versions.mjs && pnpm run build",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  }
+}

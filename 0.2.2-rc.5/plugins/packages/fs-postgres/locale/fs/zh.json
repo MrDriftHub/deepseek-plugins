@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL 工作区文件适配",
+    "description": "将选定的 PostgreSQL 文件存储接入工作区文件操作。"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "name": "dsh-plugin-tool_databases",
+  "version": "0.2.2-rc.5-0.8.37",
+  "description": "PostgreSQL 数据库插件：持久连接管理、多 Schema 表/视图/函数浏览、数据预览与 ECharts 图表渲染、结构化 SQL 查询",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.5"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "typecheck": "npm run check",
+    "prepack": "node ../../scripts/check-versions.mjs && node scripts/build.mjs",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "echarts": "6.1.0",
+    "pg": "8.23.1"
+  }
+}

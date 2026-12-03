@@ -1,0 +1,74 @@
+{
+  "name": "dsh-plugin-ui-plugin-manager",
+  "version": "0.2.3-alpha.3-0.0.23",
+  "description": "Administrator panel for platform-wide DSH plugin management",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./native": "./native.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "native.js",
+    "archive.js",
+    "lib/client.js",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    },
+    "featureNavigation": [
+      {
+        "id": "plugins",
+        "labels": {
+          "en": "Plugin management",
+          "zh": "插件管理"
+        },
+        "administratorOnly": true
+      }
+    ]
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-app-boot": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-plugin-manager": "0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-client-plugin.mjs",
+    "check": "node ../../scripts/build-client-plugin.mjs --check",
+    "test": "node ../../scripts/build-client-plugin.mjs --test",
+    "test:native": "node --test tests/native-protection.test.mjs tests/native-hot-archives.mjs",
+    "prepack": "node ../../scripts/build-client-plugin.mjs",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  }
+}

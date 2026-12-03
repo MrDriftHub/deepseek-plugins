@@ -1,0 +1,18 @@
+﻿packages:
+  - packages/*
+
+# DSH supplies these peers at runtime. Do not install a second runtime here.
+autoInstallPeers: false
+
+# The official Harness also denies these unnecessary lifecycle scripts.
+allowBuilds:
+  '@google/genai': false
+  protobufjs: false
+  esbuild: true
+  '@deepseek-ai/dsh-subprocess-local': false
+  koffi: false
+  node-pty: false
+  # The plugin development workspace uses ssh2's JavaScript fallback.
+  cpu-features: false
+  ssh2: false
+

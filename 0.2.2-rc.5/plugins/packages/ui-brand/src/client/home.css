@@ -1,0 +1,29 @@
+.fangxu-home-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+  text-align: center;
+}
+
+/* Keep the native heading when the host structure changes or :has is unavailable. */
+.fangxu-home-greeting {
+  display: none;
+}
+
+/* rc.3 places a two-span title/badge group beside the brand slot's wrapper. */
+span:has(> [data-slot="conversation.hero.brand.mark"] > .fangxu-home-brand):has(+ span > span:first-child + span:last-child) {
+  min-width: 0;
+  max-width: 100%;
+
+  & + span {
+    display: none;
+  }
+
+  & .fangxu-home-greeting {
+    display: inline;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

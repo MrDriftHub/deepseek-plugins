@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MongoDB conversation history",
+    "description": "Persist conversation headers, branches and events in MongoDB."
+  }
+}

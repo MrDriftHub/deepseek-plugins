@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MongoDB file storage">
+  <rect width="64" height="64" rx="15" fill="#17764c"/>
+  <g fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round">
+    <ellipse cx="25" cy="20" rx="13" ry="6"/>
+    <path d="M12 20v22c0 3 6 6 13 6m13-28v8M12 31c0 3 6 6 13 6M35 29h12l7 7v16H35zM47 29v8h7M40 43h9M40 47h9"/>
+  </g>
+</svg>

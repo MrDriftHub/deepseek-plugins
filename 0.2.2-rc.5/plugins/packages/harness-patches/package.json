@@ -1,0 +1,49 @@
+{
+  "name": "dsh-plugin-harness-patches",
+  "version": "0.2.2-rc.5-0.0.3",
+  "description": "Independently switchable patches for Harness Web.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.5"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./lib/client.js",
+    "./html-relative-images": "./html-relative-images.js",
+    "./html-relative-images/icon": "./icon.svg",
+    "./html-relative-images/locale/*.json": "./locale/html-relative-images/*.json",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "html-relative-images.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-workspace-files",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-client-plugin.mjs",
+    "check": "node ../../scripts/build-client-plugin.mjs --check",
+    "test": "node --test tests/*.test.mjs",
+    "prepack": "npm run build",
+    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-sidebar-documentpreview": "0.2.2-rc.5",
+    "harness-workspace-path": "npm:@deepseek-ai/dsh-util-workspace-path@0.2.2-rc.5"
+  }
+}

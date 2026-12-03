@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Chart image",
+    "description": "Render supplied data as a static PNG or SVG chart file and return its path. It queries nothing and shows nothing on screen: bar, line, pie, scatter, box, heatmap, sankey, 2×2 panels and 30 more types save under the session workspace.",
+    "detail": "docs/DETAIL.md"
+  }
+}

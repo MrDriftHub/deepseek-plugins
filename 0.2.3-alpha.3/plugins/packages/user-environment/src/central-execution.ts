@@ -1,0 +1,319 @@
+/** Account-scoped Cordis execution providers for a centrally owned Agent. */
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { posix } from 'node:path'
+import type { Context, Plugin } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import z from '@deepseek-ai/schemastery'
+import { mountExecutionAdapters, providerForScope } from './execution-adapter.js'
+import { assertAccountId, assertAccountUsername, usernameFor } from './policy.js'
+import { EnvironmentError } from './types.js'
+
+export interface ExecutionAccount {
+  readonly accountId: string
+  /** Stable server-authorized login name; never supplied by the browser. */
+  readonly username: string
+  /** Comes from the fixed deployment administrator UUID binding, never from a platform role. */
+  readonly kind: 'member' | 'deployment-administrator'
+}
+
+/** Deployment-owned OpenSSH settings for an approved execution account. */
+export interface SshExecutionTarget {
+  readonly accountId: string
+  /** Deployment-owned OpenSSH alias without a username. */
+  readonly host: string
+  readonly launch: { readonly kind: 'executable' } | { readonly kind: 'node-script'; readonly node: string }
+  readonly helper: string
+  readonly helperHash: string
+}
+
+/** The composing profile supplies the compatible official provider entries. */
+export interface SshExecutionProviders {
+  readonly ssh: Plugin<Omit<SshExecutionTarget, 'accountId'> & { readonly workspace: string }>
+  readonly fs: Plugin
+  readonly subprocess: Plugin
+  readonly sandbox: Plugin
+  readonly shell: Plugin
+}
+
+export interface SshExecutionScope {
+  readonly context: Context
+  readonly home: string
+  readonly workspace: string
+  readonly connectionSignal?: AbortSignal
+  dispose(): Promise<void>
+}
+
+const executionProviders = ['fs', 'subprocess', 'sandbox', 'shell'] as const
+const serviceKeys = ['ssh', ...executionProviders] as const
+const ownedScopes = new WeakMap<SshExecutionScope, { accountId: string; closed: boolean; workload: boolean }>()
+const platformTools = new Set(['plugin_manager', 'plugin_market', 'cordis_inspect_list', 'cordis_inspect_query'])
+export const agentPresetsKey = 'platform.agent-presets.v1'
+
+/** Mount only execution providers under the caller's central account lifetime. */
+export async function openSshExecutionScope(
+  owner: Context, account: ExecutionAccount, target: SshExecutionTarget, providers: SshExecutionProviders,
+): Promise<SshExecutionScope> {
+  const accountId = assertAccountId(account.accountId)
+  const username = assertAccountUsername(account.username)
+  const administrator = account.kind === 'deployment-administrator'
+  if (!administrator && username === 'root') throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'The root home belongs only to the deployment identity')
+  return openExecutionScope(owner, accountId, target, providers, {
+    username: administrator ? 'root' : usernameFor(accountId), home: administrator ? '/root' : '/home/' + username, workload: true,
+  })
+}
+
+/** Same-package maintenance path. This scope can never be bound to a workload Agent. */
+export async function openPrivilegedSshExecutionScope(
+  owner: Context, account: ExecutionAccount, target: SshExecutionTarget, providers: SshExecutionProviders,
+): Promise<SshExecutionScope> {
+  if (account.kind !== 'deployment-administrator') {
+    throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Only the deployment provisioner may open a privileged SSH scope')
+  }
+  return openExecutionScope(owner, assertAccountId(account.accountId), target, providers, {
+    username: 'root', home: '/root', workload: false,
+  })
+}
+
+async function openExecutionScope(
+  owner: Context, accountId: string, target: SshExecutionTarget, providers: SshExecutionProviders,
+  identity: { readonly username: string; readonly home: string; readonly workload: boolean },
+): Promise<SshExecutionScope> {
+  if (target.accountId !== accountId) {
+    throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'SSH execution target belongs to another account')
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(target.host)) {
+    throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'SSH execution targets require an approved alias without a username')
+  }
+  const { home } = identity
+  const workspace = identity.workload ? home + '/default' : home
+  const scope = serviceKeys.reduce((context, key) => context.isolate(key), owner)
+  const { host, launch, helper, helperHash } = target
+  const lifetime = { accountId, closed: false, workload: identity.workload }
+  const fiber = scope.plugin(async active => {
+    for (const key of serviceKeys) {
+      const mounted = key === 'ssh'
+        ? active.plugin(providers.ssh, { host: identity.username + '@' + host, launch, helper, helperHash, workspace })
+        : active.plugin(providers[key])
+      await mounted.await()
+      if (active.get(key) === undefined) {
+        throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', `SSH execution provider ${key} is unavailable`)
+      }
+    }
+    active.effect(() => () => { lifetime.closed = true })
+  })
+  try {
+    await fiber.await()
+  } catch (error) {
+    try { await fiber.dispose() }
+    catch (cleanup) { throw new AggregateError([error, cleanup], 'SSH execution scope setup and cleanup failed') }
+    throw error
+  }
+  const transport = fiber.ctx.get('ssh') as { readonly connectionSignal?: AbortSignal } | undefined
+  const execution = Object.freeze({ context: fiber.ctx, home, workspace, connectionSignal: transport?.connectionSignal, async dispose() {
+    lifetime.closed = true
+    await fiber.dispose()
+  } })
+  ownedScopes.set(execution, lifetime)
+  return execution
+}
+
+export type ExecutionProvider = typeof executionProviders[number]
+
+export interface UserExecutionService {
+  /** Bind once in the Agent's setup callback using its authenticated account id. */
+  bind(agent: Agent, accountId: string, scope: SshExecutionScope): void
+  /** Keep a stopped Agent and its inbox while replacing a disconnected transport. */
+  replaceDisconnected(agent: Agent, accountId: string, previous: SshExecutionScope, scope: SshExecutionScope): void
+  /** Resolve during tool execution, or supply an independently authorized Agent for a direct operation. */
+  provider<Key extends ExecutionProvider>(key: Key, agent?: Agent): Context[Key]
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    userExecution: UserExecutionService
+    /** Enterprise Agent preset admission is protected by the platform tool guard. */
+    [agentPresetsKey]: { readonly version: 1 }
+  }
+}
+
+interface AgentExecution {
+  readonly agent: Agent
+  readonly scope: SshExecutionScope
+}
+
+interface AgentExecutionContext {
+  readonly binding: AgentExecution
+  readonly bash?: { readonly workdir: string; directory?: string }
+}
+
+function requireReadyScope(scope: SshExecutionScope) {
+  const lifetime = ownedScopes.get(scope)
+  if (!lifetime || !lifetime.workload || lifetime.closed || scope.connectionSignal?.aborted
+    || serviceKeys.some(key => scope.context.get(key) === undefined)) {
+    throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The account SSH execution scope is unavailable')
+  }
+  return lifetime
+}
+
+class UserExecution implements UserExecutionService {
+  private readonly bindings = new WeakMap<Agent, AgentExecution>()
+  private readonly callers = new WeakMap<Context['fiber'], Agent>()
+  private readonly current = new AsyncLocalStorage<AgentExecutionContext>()
+  private closed = false
+
+  constructor(private readonly adapterMode?: () => SandboxMode) {}
+
+  bind(agent: Agent, accountId: string, scope: SshExecutionScope): void {
+    this.assertOpen()
+    this.validateScope(accountId, scope)
+    agent.ctx.fiber.assertActive()
+    const agents = agent.ctx.get('agents')
+    const caller = agent.ctx.fiber
+    if (this.bindings.has(agent) || this.callers.has(caller) || agents === undefined || agents.get(agent.id) !== undefined) {
+      throw new EnvironmentError('EXECUTION_AGENT_ALREADY_BOUND', 'Bind the execution scope once before publishing the Agent')
+    }
+    agent.ctx.effect(() => () => {
+      this.bindings.delete(agent)
+      this.callers.delete(caller)
+    }, 'user-execution: agent binding')
+    this.bindings.set(agent, { agent, scope })
+    this.callers.set(caller, agent)
+  }
+
+  replaceDisconnected(agent: Agent, accountId: string, previous: SshExecutionScope, scope: SshExecutionScope): void {
+    this.assertOpen()
+    const binding = this.bindings.get(agent)
+    if (binding?.scope !== previous || previous.connectionSignal?.aborted !== true
+      || agent.status !== 'idle' || agent.ctx.get('agents')?.get(agent.id) !== agent) {
+      throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'Only the stopped Agent with this disconnected SSH scope can reconnect')
+    }
+    agent.ctx.fiber.assertActive()
+    if (ownedScopes.get(previous)?.accountId !== accountId || scope.home !== previous.home || scope.workspace !== previous.workspace) {
+      throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'The replacement SSH scope must belong to the same account and workspace')
+    }
+    this.validateScope(accountId, scope)
+    // A tool retaining the old AsyncLocalStorage route fails the binding identity check.
+    this.bindings.set(agent, { agent, scope })
+  }
+
+  private validateScope(accountId: string, scope: SshExecutionScope): void {
+    if (requireReadyScope(scope).accountId !== assertAccountId(accountId)) {
+      throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Agent and SSH execution accounts do not match')
+    }
+    const mode = this.adapterMode?.()
+    if (mode !== undefined && (
+      providerForScope(scope, 'shell').sandboxMode !== mode || providerForScope(scope, 'fs').sandboxMode !== mode
+    )) {
+      throw new EnvironmentError('EXECUTION_PROVIDER_MODE_MISMATCH', 'The SSH providers do not match the advertised sandbox modes')
+    }
+  }
+
+  provider<Key extends ExecutionProvider>(key: Key, agent?: Agent): Context[Key] {
+    if (!executionProviders.includes(key)) {
+      throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', 'The requested execution provider is unavailable')
+    }
+    return providerForScope(this.requireBinding(agent).scope, key)
+  }
+
+  dispatch<T>(agent: Agent, next: () => Promise<T>): Promise<T> {
+    const binding = this.requireBinding(agent)
+    return this.current.run(this.current.getStore() ?? { binding }, next)
+  }
+
+  dispatchTool<T>(exec: ToolDispatchExecution, next: () => Promise<T>): Promise<T> {
+    if (exec.agent === undefined) return next()
+    const binding = this.requireBinding(exec.agent)
+    const args = exec.arguments as { workdir?: unknown } | undefined | null
+    const workdir = this.adapterMode !== undefined && process.platform === 'win32' && exec.name === 'bash' ? args?.workdir : undefined
+    return this.current.run({ binding, ...(typeof workdir === 'string' ? { bash: { workdir } } : {}) }, next)
+  }
+
+  async accessWorkingDirectory(agent: Agent, path: string | null, next: () => Promise<string>): Promise<string> {
+    const directory = await this.dispatch(agent, next)
+    const bash = this.current.getStore()?.bash
+    if (path === null && bash !== undefined) bash.directory = directory
+    return directory
+  }
+
+  bashWorkdir(): string | undefined {
+    const bash = this.current.getStore()?.bash
+    if (bash === undefined) return undefined
+    // The Bash tool joins relative paths with the Host separator. Use the exact
+    // directory that its official validation returned for this invocation.
+    if (posix.isAbsolute(bash.workdir)) return bash.workdir
+    if (bash.directory === undefined || !posix.isAbsolute(bash.directory)) {
+      throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The Bash working directory is unavailable')
+    }
+    return posix.resolve(bash.directory, bash.workdir)
+  }
+
+  scopeFor(caller: Context): SshExecutionScope {
+    // Cordis preserves the consumer fiber when the official terminal controller reads agent.ctx providers.
+    return this.requireBinding(this.callers.get(caller.fiber)).scope
+  }
+
+  close(): void { this.closed = true }
+
+  private assertOpen(): void {
+    if (this.closed) throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The central execution service is unavailable')
+  }
+
+  private requireBinding(agent?: Agent): AgentExecution {
+    this.assertOpen()
+    const current = this.current.getStore()?.binding
+    if (current !== undefined && agent !== undefined && current.agent !== agent) {
+      throw new EnvironmentError('EXECUTION_AGENT_MISMATCH', 'The active tool cannot use another Agent execution scope')
+    }
+    const binding = current ?? (agent === undefined ? undefined : this.bindings.get(agent))
+    if (binding === undefined || this.bindings.get(binding.agent) !== binding) {
+      throw new EnvironmentError('EXECUTION_AGENT_UNBOUND', 'The Agent has no active SSH execution binding')
+    }
+    requireReadyScope(binding.scope)
+    return binding
+  }
+}
+
+export const name = 'central-execution'
+export const inject = ['agents', 'tools']
+
+export interface Config {
+  /** Replaces the stock local execution providers in this enterprise composition. */
+  officialProviders?: boolean
+}
+
+export const Config: z<Config> = z.object({ officialProviders: z.boolean().default(false) })
+
+function defaultSandboxMode(ctx: Context): SandboxMode {
+  const mode: SandboxMode | undefined = ctx.get('sandboxPolicy')?.defaultMode
+  if (mode === undefined) {
+    throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', 'The deployment sandbox policy is unavailable')
+  }
+  return mode
+}
+
+/** Mount the enterprise Agent execution dispatch with its native tool lifecycle. */
+export async function apply(ctx: Context, config: Config = {}): Promise<void> {
+  const mode = config.officialProviders === true ? () => defaultSandboxMode(ctx) : undefined
+  const execution = new UserExecution(mode)
+  if (mode !== undefined) {
+    const adapters = ctx.inject(['sandboxPolicy'], providerContext => {
+      mountExecutionAdapters(providerContext, mode, caller => execution.scopeFor(caller), () => execution.bashWorkdir())
+    })
+    await adapters.await()
+    // These tools operate on the central platform, including calls with no account Agent.
+    // Browser administration uses its separately authorized API.
+    ctx.tools.guard(exec => platformTools.has(exec.name)
+      ? 'Platform management tools are unavailable in account execution.' : undefined)
+    ctx.provide(agentPresetsKey, Object.freeze({ version: 1 as const }))
+    // The prompt builder and browser terminal validate the working directory outside of tool execution.
+    ctx.on('working-directory/access', ({ agent, path }, next) => execution.accessWorkingDirectory(agent, path, next), { prepend: true })
+    // Workspace instructions and skill discovery run during pre-step, before tool invocation.
+    ctx.on('agent/pre-step', ({ agent }, next) => execution.dispatch(agent, next), { prepend: true })
+  }
+  ctx.provide('userExecution', execution)
+  ctx.on('tools/execute', (exec, next) => execution.dispatchTool(exec, next))
+  ctx.effect(() => () => execution.close(), 'user-execution: dispatch lifetime')
+}

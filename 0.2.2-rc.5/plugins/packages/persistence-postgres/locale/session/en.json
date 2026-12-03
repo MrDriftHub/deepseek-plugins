@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL conversation history",
+    "description": "Persist conversation headers, branches and events in PostgreSQL."
+  }
+}

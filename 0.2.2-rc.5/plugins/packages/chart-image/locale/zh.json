@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "静态图表图片",
+    "description": "把传入的数据画成 PNG/SVG 静态图表文件并返回路径，不查库、不上屏：柱/线/饼/散点/箱线/热力/桑基与 2×2 组合图等 38 种类型，默认落到会话工作区的 .cache/charts/。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

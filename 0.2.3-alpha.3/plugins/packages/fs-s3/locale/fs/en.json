@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "S3 filesystem adapter",
+    "description": "Opt-in DSH filesystem over the configured S3 file store; replaces the realm's current filesystem."
+  }
+}

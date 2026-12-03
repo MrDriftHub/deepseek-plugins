@@ -1,0 +1,12 @@
+/** Plugin-owned subset of DeepSeek MIT UI primitives; see UPSTREAM.md. */
+export { extractMarkdownPlainText } from './markdown/plain-text.ts'
+export { CodeBlock } from './markdown/CodeBlock.tsx'
+export { FileTypeIcon, fileExtension } from './FileTypeIcon.tsx'
+export { fileSizeText } from './file-size.ts'
+export { IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconWrapLinesOutlineRegular, IconCopyOutlineRegular, IconSettingsOutlineRegular, IconSparkleRegular, IconUserOutlineRegular, IconSearchOutlineRegular } from './icons/index.tsx'
+export { JsonTree, type JsonTreeLabels, type JsonTreeProps } from './JsonTree.tsx'
+export { MarkdownText, type MarkdownLabels } from './markdown/MarkdownText.tsx'
+export { StateDot } from './StateDot.tsx'
+export { Tooltip } from './Tooltip.tsx'
+export { writeClipboard } from './clipboard.ts'
+export { installInputModality } from './input-modality.ts'

@@ -1,0 +1,20 @@
+# Use a MongoDB account with access to the selected file database.
+# $env:DSH_FILES_BACKEND = 'mongodb'
+# $env:DSH_FILES_MONGODB_URL = 'mongodb://dsh_files:YOUR_PASSWORD@127.0.0.1:27017/dsh_files?authSource=dsh_files'
+$env:DSH_FILES_MONGODB_DATABASE = 'dsh_files'
+$env:DSH_FILES_MONGODB_NAMESPACE = 'desktop'
+# $env:DSH_FILES_MONGODB_COLLECTION_PREFIX = 'dsh_file_storage'
+# $env:DSH_FILES_MONGODB_TLS_CA_FILE = 'C:\DSH-Config\mongodb-ca.pem'
+# $env:DSH_FILES_MONGODB_WORKSPACE_ROOT = 'D:\DSH-Workspaces\mongodb-files'
+
+# Optional connection, GridFS and workspace limits.
+# $env:DSH_FILES_MONGODB_WORKSPACE_ID = 'workspace'
+# $env:DSH_FILES_MONGODB_MAX_POOL_SIZE = '10'
+# $env:DSH_FILES_MONGODB_CONNECT_TIMEOUT_MS = '10000'
+# $env:DSH_FILES_MONGODB_OPERATION_TIMEOUT_MS = '60000'
+# $env:DSH_FILES_MONGODB_MAX_FILE_BYTES = '1073741824'
+# $env:DSH_FILES_MONGODB_CHUNK_SIZE_BYTES = '261120'
+# $env:DSH_FILES_MONGODB_MAX_PUBLICATION_ATTEMPTS = '16'
+# $env:DSH_FILES_MONGODB_SYNC_INTERVAL_MS = '2000'
+# $env:DSH_FILES_MONGODB_MAX_SYNC_FILE_BYTES = '268435456'
+# $env:DSH_FILES_MONGODB_MAX_SYNC_ENTRIES = '10000'
