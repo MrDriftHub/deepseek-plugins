@@ -17,6 +17,10 @@ node plugins/scripts/check-packages.mjs tool_databases
 
 客户端注册入口为 [`src/ui/client/index.tsx`](src/ui/client/index.tsx)，主面板为 [`src/ui/client/DbPanel.tsx`](src/ui/client/DbPanel.tsx)，界面样式为 [`src/ui/client/styles.ts`](src/ui/client/styles.ts)。管理员从侧栏「更多 → 数据库查询」进入连接卡片页。菜单和 `main` 面板根据当前会话授权一起挂载和卸载。
 
+### 连接本机 PostgreSQL
+
+当 Harness 和 PostgreSQL 运行在同一台 Docker Desktop 上时，在「连接设置」中把主机填写为 `host.docker.internal`，端口填写为 PostgreSQL 已发布的宿主机端口，例如 `5432`。Docker 重启时可能重新分配容器 IP。若「表与视图」和「函数与存储过程」同时加载失败，先检查这条连接的主机和端口。修改连接目标后，重新填写该数据库的密码，点击「测试」，通过后保存。[Docker Desktop 网络说明](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host)
+
 ### 数据、权限与运行边界
 
 - 连接配置和模型提示词由插件 Host 持有，默认保存在 `DSH_HOME/storages`，未设置 `DSH_HOME` 时使用 `~/.dsh/storages`。列表响应过滤密码字段。表、视图、函数和查询结果以 PostgreSQL 为准。

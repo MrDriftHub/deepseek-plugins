@@ -1,20 +1,53 @@
-# DeepSeek Harness 部署与插件
+# DeepSeek Harness 插件与 Docker 部署
 
-在本机用 Docker 构建并运行 DeepSeek Harness。以下以 `0.2.3-alpha.3` 为例。部署其他版本时，修改下载命令里的版本号即可。
+一套面向多账号使用的 DeepSeek Harness Web 插件与部署脚本。成员登录后可在自己的 SSH 工作区读写文件、运行命令，也可以安装技能并管理个人会话。管理员可统一配置模型、管理账号和上传插件包。
 
-| 版本 | 部署 | 开发 |
-| --- | --- | --- |
-| `0.2.3-alpha.3` | [部署](0.2.3-alpha.3/README.md#部署) | [开发](0.2.3-alpha.3/README.md#开发) |
-| `0.2.2-rc.5` | [部署](0.2.2-rc.5/README.md#部署) | [开发](0.2.2-rc.5/README.md#开发) |
-| `0.2.2-rc.3` | [部署](0.2.2-rc.3/README.md#部署) | [开发](0.2.2-rc.3/README.md#开发) |
+[界面预览](#界面预览) · [部署](#运行) · [首次登录与模型配置](#首次登录与模型配置) · [插件一览](#插件一览)
 
-## 1. 下载部署文件
+## 界面预览
 
-先启动 Docker（含 Buildx）。Windows 的 Docker Desktop 请选择 **Linux containers**。安装 GitHub CLI，用 `gh auth login` 登录有权读取 `MrDriftHub/deepseek-harness` 和 `MrDriftHub/deepseek-plugins` 的账号。Windows 使用 PowerShell 5.1 或更高版本和系统自带的 `tar.exe`。macOS / Linux 需要 Bash、curl、jq 和 tar。
+工作区首页集中显示会话和工具入口。管理员可以在插件页面上传 `.tgz` 构建包。
 
-选择你的系统，运行下面一组命令。两个系统都会下载三对脚本、Dockerfile 和 `.env.example`。示例创建 `dsh-deploy` 目录。更新已有部署时，将示例中的 `./dsh-deploy` 改为原目录。
+<p>
+  <img src="static/首页.png" width="49%" alt="工作区首页与侧栏入口" />
+  <img src="static/上传插件.png" width="49%" alt="插件管理页中的构建包上传窗口" />
+</p>
 
-**Windows · PowerShell**
+<details>
+<summary>查看更多界面：登录、用户、技能和数据管理</summary>
+
+<p>
+  <img src="static/登录.png" width="49%" alt="账户登录页面" />
+  <img src="static/用户管理.png" width="49%" alt="管理员查看用户角色、审核和使用状态" />
+</p>
+<p>
+  <img src="static/技能商店.png" width="49%" alt="在技能商店浏览和安装技能" />
+  <img src="static/技能管理.png" width="49%" alt="在技能管理页查看和启停已安装技能" />
+</p>
+<p>
+  <img src="static/数据管理.png" width="49%" alt="在数据管理页恢复或删除已归档会话" />
+</p>
+
+</details>
+
+## 版本
+
+[`0.2.3-alpha.3`](0.2.3-alpha.3/README.md) · [`0.2.2-rc.5`](0.2.2-rc.5/README.md) · [`0.2.2-rc.3`](0.2.2-rc.3/README.md)
+
+Docker 镜像在本机用对应版本的官方源码构建。Harness 仍处于开发者预览阶段，部署时请配套使用同一版本的 Dockerfile、插件和 Web Profile。[官方文档](https://deepseek-harness.github.io/deepseek-harness/) · [源码镜像](https://github.com/MrDriftHub/deepseek-harness) · [上游安全说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/SAFETY.zh.md)
+
+## 运行
+
+准备 Docker（含 Buildx）、一个容器可访问的 PostgreSQL 实例和 GitHub CLI，先运行 `gh auth login`。Windows 使用 Docker Desktop 的 **Linux containers** 模式、PowerShell 5.1+ 和 `tar.exe`。macOS / Linux 需要 Bash、curl、jq 和 tar。
+
+如果 PostgreSQL 也运行在同一台 Docker Desktop 上，使用 `host.docker.internal` 和 PostgreSQL 已发布的宿主机端口。数据库查询插件的连接在页面中单独配置。[数据库连接说明](0.2.3-alpha.3/plugins/packages/tool_databases/README.md#连接本机-postgresql)
+
+### 1. 下载部署文件
+
+以下命令会将三对脚本、Dockerfile 和 `.env.example` 下载到 `./dsh-deploy`。部署其他版本时修改版本号，升级时将下载路径改为原脚本目录。
+
+<details>
+<summary>Windows · PowerShell 下载命令</summary>
 
 ```powershell
 $version = '0.2.3-alpha.3'
@@ -32,13 +65,15 @@ foreach ($file in $files) {
 }
 ```
 
-**macOS / Linux · Shell**
+</details>
+
+<details>
+<summary>macOS / Linux · Shell 下载命令</summary>
 
 ```bash
 version=0.2.3-alpha.3
 repo=repos/MrDriftHub/deepseek-plugins
-mkdir -p ./dsh-deploy && cd ./dsh-deploy
-(
+mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
   set -e
   rev=$(gh api "$repo/commits/main" --jq .sha)
   for file in install.sh install.ps1 prepare-ssh.sh prepare-ssh.ps1 start.sh start.ps1 Dockerfile .env.example; do
@@ -49,50 +84,59 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy
 )
 ```
 
-## 2. 构建本地镜像
+</details>
 
-| Windows PowerShell | macOS / Linux |
-| --- | --- |
-| `./install.ps1` | `bash ./install.sh` |
+### 构建与启动
 
-如果 Windows 提示当前会话禁止运行脚本，可先运行 `Set-ExecutionPolicy -Scope Process RemoteSigned`。
+2. **构建镜像**。Windows 执行 `./install.ps1`，macOS / Linux 执行 `bash ./install.sh`。首次构建直接载入本地镜像，升级时留到启动步骤切换。PowerShell 如提示禁止执行脚本，可先运行 `Set-ExecutionPolicy -Scope Process RemoteSigned`。
+3. **准备 SSH**。Windows 执行 `./prepare-ssh.ps1`，macOS / Linux 执行 `bash ./prepare-ssh.sh`。脚本准备执行容器、密钥和对应版本的 helper，完成后复制输出的 `DSH_EXECUTION_*` 配置。
+4. **配置 `.env`**。首次部署将 `.env.example` 复制为挂载根目录中的 `.env`，填写管理员密码、固定 UUID、数据库连接和上一步输出的 SSH 配置。UUID 可用 `[guid]::NewGuid()` 或 `uuidgen` 生成，升级时沿用原 `.env`。
+5. **启动**。Windows 执行 `./start.ps1`，macOS / Linux 执行 `bash ./start.sh`。脚本检查 `.env`、安装 17 个插件并启动服务。[打开 Web 界面](http://127.0.0.1:3080)
 
-脚本使用同目录的 Dockerfile，从私有源码仓拉取该版本的官方提交，在本机构建 `deepseek-harness:<版本>`。首次安装直接载入镜像；已有部署时先保存候选镜像，等到启动步骤再切换。
+`prepare-ssh` 和 `start` 默认挂载当前目录，使用其中的 `.env`、`ssh/`、`plugins/` 和 `data/`。自定义目录时，给两个脚本传入同一个路径，例如 `'D:\DSH Data'` 或 `"/srv/dsh data"`，并把 `.env` 放在该目录。
 
-## 3. 准备 SSH
+### 首次登录与模型配置
 
-| Windows PowerShell | macOS / Linux |
-| --- | --- |
-| `./prepare-ssh.ps1` | `bash ./prepare-ssh.sh` |
+1. 使用部署管理员账号登录。用户名默认是 `root`，可通过 `DSH_AUTH_BOOTSTRAP_USERNAME` 修改。密码填写在 `DSH_AUTH_BOOTSTRAP_PASSWORD`，固定 UUID 填写在 `DSH_AUTH_DEPLOYMENT_ADMIN_ID`。
+2. 首次对话前，管理员需在左下角的 **设置 → 模型** 填写 DeepSeek 官方供应商的 API 密钥，或通过 **添加供应商** 配置其他服务，然后点击 **保存**。
+3. 保存并验证成功后，在对话输入区选择模型即可开始使用。[模型管理说明](0.2.3-alpha.3/plugins/packages/ui-model/README.md)
 
-脚本准备或复用本机的 SSH 执行容器、密钥、已核验的主机公钥和对应版本的 helper。完成后复制终端输出的 `DSH_EXECUTION_*` 配置，下一步填入 `.env`。
+## 插件一览
 
-## 4. 配置 .env
+默认安装 17 个插件。会话和文件存储后端分别在 `.env` 中选择。RC.3 的提示词优化包名为 `dsh-plugin-prompt-enhancer`。[Web Profile 清单](0.2.3-alpha.3/docker/profile/package.json)
 
-在挂载根目录创建 `.env`。已有部署沿用原文件。
+| 插件名称 | 中文 | 说明 |
+| --- | --- | --- |
+| `dsh-plugin-user-auth` | 用户认证 | 注册、登录、会话鉴权和角色权限管理。 |
+| `dsh-plugin-user-environment` | 用户环境 | 按账号隔离会话和工作区，通过 SSH 读写文件、执行命令。 |
+| `dsh-plugin-persistence-postgres` | PostgreSQL 持久化 | 保存会话和应用状态。 |
+| `dsh-plugin-persistence-mongodb` | MongoDB 持久化 | 保存会话事件和应用数据。 |
+| `dsh-plugin-fs-postgres` | PostgreSQL 文件存储 | 保存文件和聊天附件。 |
+| `dsh-plugin-fs-mongodb` | MongoDB 文件存储 | 通过 GridFS 保存文件和聊天附件。 |
+| `dsh-plugin-fs-s3` | S3 文件存储 | 把文件和聊天附件存入 S3 兼容对象存储。 |
+| `dsh-plugin-ui-model` | 模型管理 | 管理员统一配置模型供应商和 API 凭据。 |
+| `dsh-plugin-ui-plugin-manager` | 插件管理 | 安装、更新和配置插件，控制组件启停。 |
+| `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和新对话首页的品牌图形与文案。 |
+| `dsh-plugin-ui-data-management` | 数据管理 | 归档和恢复个人会话，配置允许时可永久删除。 |
+| `dsh-plugin-ui-skills` | 技能管理 | 浏览、发布和安装技能，按账号加载。 |
+| `dsh-plugin-ui-trajectory` | 轨迹跟踪 | 搜索会话事件，查看工具运行结果和耗时。 |
+| `dsh-plugin-harness-patches` | Harness 补丁 | 在 HTML 预览中显示报告的相对路径图片。 |
+| `dsh-plugin-tool_databases` | 数据库工具 | 管理 PostgreSQL 连接、浏览表和字段、执行 SQL 查询和生成交互图表。 |
+| `dsh-plugin-chart-image` | 图表图片 | 将数据渲染为 PNG 或 SVG，保存到会话工作区。 |
+| `dsh-plugin-utils_prompt-enhancer` | 提示词优化 | 在输入框提供提示词建议和草稿改写。 |
 
-| Windows PowerShell | macOS / Linux |
-| --- | --- |
-| `if (!(Test-Path .env)) { Copy-Item .env.example .env }` | `(umask 077; test -f .env || cp .env.example .env)` |
+## 开发与贡献
 
-打开 `.env`，填写部署管理员账号、密码、固定 UUID 和数据库连接，再用上一步的 SSH 配置替换对应项。默认使用 PostgreSQL，需要提供容器可访问的数据库地址。管理员 UUID 首次可用 PowerShell 的 `[guid]::NewGuid()` 或 Shell 的 `uuidgen` 生成，升级时沿用原值。
+每个版本目录内，`plugins/packages/` 存放源码，`docker/` 存放构建和部署配置，`tgz/base/` 与 `tgz/` 分别存放基础和可选插件归档。开发时按项目约定在目标版本上验证改动。[项目约定](AGENTS.md)
 
-## 5. 启动
+各版本的插件说明包含依赖要求、构建及打包命令。[Alpha.3](0.2.3-alpha.3/plugins/README.md) · [RC.5](0.2.2-rc.5/plugins/README.md) · [RC.3](0.2.2-rc.3/plugins/README.md)
 
-| Windows PowerShell | macOS / Linux |
-| --- | --- |
-| `./start.ps1` | `bash ./start.sh` |
+## 引用
 
-默认把当前终端目录作为挂载根，使用其中的 `.env`、`ssh/`、`plugins/` 和 `data/`。如需指定其他根目录，在 **准备 SSH** 和 **启动** 时传入同一路径，并把 `.env` 放在那里。下面以独立挂载目录为例。
+引用 DeepSeek Harness 框架时，使用上游提供的 BibTeX。[官方引用](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/README.zh.md#引用)
 
-```powershell
-./prepare-ssh.ps1 'D:\DSH Data'
-./start.ps1 'D:\DSH Data'
-```
+## 许可证
 
-```bash
-bash ./prepare-ssh.sh "/srv/dsh data"
-bash ./start.sh "/srv/dsh data"
-```
+插件工作区的 MIT 许可证位于各版本目录。具体插件的许可和来源以包内声明为准。`tool_databases` 的包清单标记为 `UNLICENSED`。[Alpha.3](0.2.3-alpha.3/plugins/LICENSE) · [RC.5](0.2.2-rc.5/plugins/LICENSE) · [RC.3](0.2.2-rc.3/plugins/LICENSE) · [数据库工具来源说明](0.2.3-alpha.3/plugins/packages/tool_databases/LICENSE)
 
-启动脚本检查 `.env`，安装本版本全部 17 个插件，并启动 `deepseek-harness`。终端提示就绪后打开 [http://127.0.0.1:3080](http://127.0.0.1:3080)，使用部署管理员账号登录。
+DeepSeek Harness 及其第三方依赖的许可见上游对应版本的说明。[Harness 许可证](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/LICENSE) · [第三方许可](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/THIRD_PARTY_NOTICES.md)
