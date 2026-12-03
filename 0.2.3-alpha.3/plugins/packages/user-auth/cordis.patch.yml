@@ -2,6 +2,9 @@
   isolate: { connection: account-carrier, connection.authentication: true, webServer: true }
 - id: authentication-token
   disabled: true
+# Owner pairing and token links are replaced by central account sign-in.
+- id: remote-connection
+  disabled: true
 - id: entry-customization
   disabled: true
 - insert:

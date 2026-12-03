@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-user-auth",
-  "version": "0.2.3-alpha.3-0.0.73",
+  "version": "0.2.3-alpha.3-0.0.74",
   "description": "User registration, password authentication and reusable user identity for DSH",
   "private": true,
   "type": "module",

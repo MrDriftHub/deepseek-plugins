@@ -4,7 +4,7 @@
 
 ## 官方 Host 接入
 
-在官方 Web Profile 安装本包、用户环境及所选的中央持久化提供方。发布包的 Cordis patch 保留官方浏览器连接模块，用中央账号身份处理 HTTP 和 WebSocket。
+在官方 Web Profile 安装本包、用户环境及所选的中央持久化提供方。发布包的 Cordis patch 保留官方浏览器连接模块，用中央账号身份处理 HTTP 和 WebSocket。中央账号通过平台登录页登录，原版宿主所有者的远程配对和登录链接随中央认证组合停用。
 
 Web 直连允许本机回环地址。服务器网关部署由网关验证浏览器访问的 Host 并通过 HTTPS 转发，同时覆盖 `X-Forwarded-Proto` 和 `X-DSH-Ingress-Key`，其中密钥与中央服务的 `DSH_AUTH_PROXY_SECRET` 一致。`DSH_AUTH_BACKEND` 可指定已启用的持久化后端，缺省时沿用中央持久化选择。`DSH_AUTH_REGISTRATION_ENABLED=false` 可关闭公开注册。部署管理员通过 `DSH_AUTH_BOOTSTRAP_USERNAME`、`DSH_AUTH_BOOTSTRAP_PASSWORD`、`DSH_AUTH_DEPLOYMENT_ADMIN_ID` 配置。个人 SSH 连接在工作区执行时建立。
 

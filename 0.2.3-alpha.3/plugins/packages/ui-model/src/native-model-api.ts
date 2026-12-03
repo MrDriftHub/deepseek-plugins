@@ -1,6 +1,7 @@
-/** Native same-origin settings API backed by the authenticated DSH Connection. */
+/** Native same-origin settings API backed by the authenticated WebServer Peer. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import { ConfigurationError, object } from './contracts.js'
 import type { GlobalModelSettings } from './global-model-settings.js'
@@ -17,13 +18,6 @@ interface ModelIdentity {
 
 interface AccountAuthority {
   identityOf(peer: PeerScope): ModelIdentity | undefined
-}
-
-type Admission = { readonly rejection: 401 | 403 }
-  | { readonly peer: PeerScope; release(): Promise<void> }
-
-interface AccountConnection {
-  admitConnection(request: IncomingMessage): Admission
 }
 
 function fault(code: string, status = 400) {
@@ -61,11 +55,10 @@ async function readBody(request: IncomingMessage, signal: AbortSignal): Promise<
 
 export function registerNativeModelApi(ctx: Context, settings: GlobalModelSettings): void {
   const lifetime = new AbortController()
-  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+  const handle: WebRoute['handler'] = async (request, response, peer) => {
     const disconnect = new AbortController()
     const onClose = () => { if (!response.writableEnded) disconnect.abort() }
     response.once('close', onClose)
-    let release: (() => Promise<void>) | undefined
     try {
       const url = request.url
       const read = request.method === 'GET' && url === settingsPath
@@ -73,11 +66,7 @@ export function registerNativeModelApi(ctx: Context, settings: GlobalModelSettin
       const action = request.method === 'POST' && url === actionPath
       if (!read && !save && !action) throw fault('METHOD_NOT_ALLOWED', 405)
       if (!read && request.headersDistinct.origin?.length !== 1) throw fault('FORBIDDEN', 403)
-      const connection = ctx.get('connection') as AccountConnection
-      const admission = connection.admitConnection(request)
-      if ('rejection' in admission) throw fault(admission.rejection === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', admission.rejection)
-      const { peer } = admission
-      release = () => admission.release()
+      if (peer === undefined) throw fault('UNAUTHENTICATED', 401)
       const authorize = () => {
         const auth = ctx.get('userAuth') as AccountAuthority
         const identity = auth.identityOf(peer)
@@ -126,12 +115,11 @@ export function registerNativeModelApi(ctx: Context, settings: GlobalModelSettin
       } else send(response, 503, { error: { code: 'MODEL_SETTINGS_UNAVAILABLE' } })
     } finally {
       response.off('close', onClose)
-      await release?.()
     }
   }
   ctx.effect(function* () {
     yield () => lifetime.abort()
-    yield ctx.webServer.register({ kind: 'exact', path: settingsPath, handler: handle })
-    yield ctx.webServer.register({ kind: 'exact', path: actionPath, handler: handle })
+    yield ctx.webServer.register({ kind: 'exact', path: settingsPath, auth: 'required', handler: handle })
+    yield ctx.webServer.register({ kind: 'exact', path: actionPath, auth: 'required', handler: handle })
   }, 'models: native authenticated configuration requests')
 }
