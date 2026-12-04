@@ -20,6 +20,17 @@
   disabled: true
 - id: pwsh-sandbox
   disabled: true
+- id: ptc-runtime
+  config: !!js >-
+    (() => {
+      const executable = process.env.DSH_EXECUTION_NODE?.trim();
+      const bootstrapPath = process.env.DSH_EXECUTION_PTC_BOOTSTRAP?.trim();
+      const bootstrapHash = process.env.DSH_EXECUTION_PTC_BOOTSTRAP_SHA256?.trim();
+      const helper = process.env.DSH_EXECUTION_HELPER?.trim();
+      if (executable && bootstrapPath && bootstrapHash) return { launch: { kind: 'node-script', executable, bootstrapPath } };
+      if (helper && !executable && !bootstrapPath && !bootstrapHash) return { launch: { kind: 'embedded', executable: helper } };
+      return {};
+    })()
 - id: schedule
   disabled: true
 - id: preset-standard
@@ -72,7 +83,9 @@
             administratorHost: env.DSH_EXECUTION_ADMINISTRATOR_HOST?.trim(),
             helper: env.DSH_EXECUTION_HELPER?.trim(),
             helperHash: env.DSH_EXECUTION_HELPER_SHA256?.trim(),
-            nodeExecutable: env.DSH_EXECUTION_NODE?.trim(),
+            nodeExecutable: env.DSH_EXECUTION_NODE?.trim() || undefined,
+            ptcBootstrapPath: env.DSH_EXECUTION_PTC_BOOTSTRAP?.trim() || undefined,
+            ptcBootstrapHash: env.DSH_EXECUTION_PTC_BOOTSTRAP_SHA256?.trim() || undefined,
             windowsSshConfig: env.DSH_EXECUTION_WINDOWS_SSH_CONFIG?.trim() || undefined,
             archiveDirectory: env.DSH_EXECUTION_ARCHIVE_DIRECTORY?.trim() || undefined,
             memberProvisioning: authorizedKeysSource || authorizedKeysDirectory

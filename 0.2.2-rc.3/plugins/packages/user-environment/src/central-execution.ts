@@ -1,9 +1,11 @@
 /** Account-scoped Cordis execution providers for a centrally owned Agent. */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { addAbortListener } from 'node:events'
 import { posix } from 'node:path'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import type { HelperLaunch } from '@deepseek-ai/dsh-ssh'
 import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
@@ -24,7 +26,7 @@ export interface SshExecutionTarget {
   readonly accountId: string
   /** Deployment-owned OpenSSH alias without a username. */
   readonly host: string
-  readonly launch: { readonly kind: 'executable' } | { readonly kind: 'node-script'; readonly node: string }
+  readonly launch: Readonly<HelperLaunch>
   readonly helper: string
   readonly helperHash: string
 }
@@ -127,8 +129,26 @@ export interface UserExecutionService {
   bind(agent: Agent, accountId: string, scope: SshExecutionScope): void
   /** Keep a stopped Agent and its inbox while replacing a disconnected transport. */
   replaceDisconnected(agent: Agent, accountId: string, previous: SshExecutionScope, scope: SshExecutionScope): void
+  /** Return the exact live root of a verified delegation for account-side approvals. */
+  delegationRoot(agent: Agent): Agent | undefined
   /** Resolve during tool execution, or supply an independently authorized Agent for a direct operation. */
   provider<Key extends ExecutionProvider>(key: Key, agent?: Agent): Context[Key]
+}
+
+const subagentExecutionKey = 'platform.subagentExecution.v1'
+
+interface SubagentSetup {
+  readonly child: Agent
+  readonly root: Agent
+  readonly parent: Agent | undefined
+  readonly cwd: string | undefined
+  readonly signal: AbortSignal
+}
+
+interface SubagentExecution {
+  readonly version: 1
+  setup(request: SubagentSetup, next: () => Promise<void>): Promise<void>
+  deliver(request: Pick<SubagentSetup, 'child' | 'root'>, next: () => void): void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -136,12 +156,14 @@ declare module '@deepseek-ai/cordis' {
     userExecution: UserExecutionService
     /** Enterprise Agent preset admission is protected by the platform tool guard. */
     [agentPresetsKey]: { readonly version: 1 }
+    [subagentExecutionKey]: SubagentExecution
   }
 }
 
 interface AgentExecution {
   readonly agent: Agent
   readonly scope: SshExecutionScope
+  readonly root?: AgentExecution
 }
 
 interface AgentExecutionContext {
@@ -169,6 +191,11 @@ class UserExecution implements UserExecutionService {
   bind(agent: Agent, accountId: string, scope: SshExecutionScope): void {
     this.assertOpen()
     this.validateScope(accountId, scope)
+    this.installBinding({ agent, scope })
+  }
+
+  private installBinding(binding: AgentExecution): void {
+    const { agent } = binding
     agent.ctx.fiber.assertActive()
     const agents = agent.ctx.get('agents')
     const caller = agent.ctx.fiber
@@ -179,8 +206,102 @@ class UserExecution implements UserExecutionService {
       this.bindings.delete(agent)
       this.callers.delete(caller)
     }, 'user-execution: agent binding')
-    this.bindings.set(agent, { agent, scope })
+    this.bindings.set(agent, binding)
     this.callers.set(caller, agent)
+  }
+
+  delegationRoot(agent: Agent): Agent | undefined {
+    const binding = this.bindings.get(agent)
+    if (binding?.root === undefined || this.closed || !this.isCurrent(binding)
+      || agent.ctx.get('agents')?.get(agent.id) !== agent) return
+    try { requireReadyScope(binding.scope) }
+    catch { return }
+    return binding.root.agent
+  }
+
+  async setupSubagent({ child, root, parent, cwd, signal }: SubagentSetup, next: () => Promise<void>): Promise<void> {
+    const binding = this.liveRootBinding(root)
+    const parentBinding = parent === undefined ? undefined : this.bindings.get(parent)
+    if (child.session.header.origin !== 'subagent' || (parent !== undefined && (
+      parent.ctx.get('agents')?.get(parent.id) !== parent || child.session.header.parentSession !== parent.id
+      || parentBinding === undefined || (parentBinding.root ?? parentBinding) !== binding
+    ))) {
+      throw new EnvironmentError('EXECUTION_AGENT_MISMATCH', 'The delegated Agent does not belong to this execution scope')
+    }
+
+    const workingDirectory = child.ctx.get('workingDirectory')
+    const directory = cwd ?? workingDirectory?.get(child.session)
+    const workspace = root.session.header.cwd
+    if (directory === undefined || workspace === undefined || !posix.isAbsolute(directory)
+      || posix.normalize(directory) !== directory || /[\\\0\r\n]/.test(directory)) {
+      throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The delegated Agent directory is unavailable')
+    }
+    const fs = providerForScope(binding.scope, 'fs')
+    const workspaceTarget = await fs.resolve(workspace, { signal })
+    const directoryTarget = await fs.resolve(directory, { signal })
+    if (fs.processPath(workspaceTarget) !== workspace || !fs.contains(workspaceTarget, directoryTarget)
+      || (await fs.stat(directoryTarget, signal))?.type !== 'directory') {
+      throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The delegated Agent directory is outside its account workspace or unavailable')
+    }
+    signal.throwIfAborted()
+    if (this.liveRootBinding(root) !== binding) {
+      throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The account execution scope changed during delegated Agent setup')
+    }
+    const delegated = { agent: child, scope: binding.scope, root: binding }
+    this.installBinding(delegated)
+    this.observeDelegatedScope(delegated)
+    return this.current.run({ binding: delegated }, next)
+  }
+
+  deliverSubagent({ child, root }: Pick<SubagentSetup, 'child' | 'root'>, next: () => void): void {
+    const rootBinding = this.liveRootBinding(root)
+    if (child === root) {
+      this.current.run({ binding: rootBinding }, next)
+      return
+    }
+    let delegated = this.bindings.get(child)
+    if (delegated?.root?.agent !== root || child.ctx.get('agents')?.get(child.id) !== child) {
+      throw new EnvironmentError('EXECUTION_AGENT_MISMATCH', 'The delegated Agent does not belong to this execution scope')
+    }
+    if (delegated.root !== rootBinding) {
+      if (child.status !== 'idle' || delegated.scope.connectionSignal?.aborted !== true) {
+        throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'The delegated Agent has a stale execution scope')
+      }
+      // A reconnect can rebind an idle child to the same verified root and account.
+      delegated = { agent: child, scope: rootBinding.scope, root: rootBinding }
+      this.bindings.set(child, delegated)
+      this.observeDelegatedScope(delegated)
+    }
+    this.current.run({ binding: delegated }, next)
+  }
+
+  private observeDelegatedScope(binding: AgentExecution): void {
+    const { agent, scope } = binding
+    if (scope.connectionSignal === undefined) return
+    const listener = addAbortListener(scope.connectionSignal, () => {
+      if (this.bindings.get(agent) === binding && agent.status === 'running') {
+        try { agent.cancel({ kind: 'hook', reason: 'Account SSH connection lost' }, { keepInbox: true }) }
+        catch { agent.ctx.logger.warn('Could not interrupt the delegated Agent after its account SSH connection closed') }
+      }
+    })
+    agent.ctx.effect(() => () => listener[Symbol.dispose](), 'user-execution: delegated SSH lifetime')
+  }
+
+  private liveRootBinding(root: Agent): AgentExecution {
+    this.assertOpen()
+    const binding = this.bindings.get(root)
+    if (binding === undefined || binding.root !== undefined || root.ctx.get('agents')?.get(root.id) !== root) {
+      throw new EnvironmentError('EXECUTION_AGENT_UNBOUND', 'The delegation root has no active account execution scope')
+    }
+    requireReadyScope(binding.scope)
+    return binding
+  }
+
+  private isCurrent(binding: AgentExecution): boolean {
+    return this.bindings.get(binding.agent) === binding && (binding.root === undefined || (
+      this.bindings.get(binding.root.agent) === binding.root
+      && binding.root.agent.ctx.get('agents')?.get(binding.root.agent.id) === binding.root.agent
+    ))
   }
 
   replaceDisconnected(agent: Agent, accountId: string, previous: SshExecutionScope, scope: SshExecutionScope): void {
@@ -268,7 +389,7 @@ class UserExecution implements UserExecutionService {
       throw new EnvironmentError('EXECUTION_AGENT_MISMATCH', 'The active tool cannot use another Agent execution scope')
     }
     const binding = current ?? (agent === undefined ? undefined : this.bindings.get(agent))
-    if (binding === undefined || this.bindings.get(binding.agent) !== binding) {
+    if (binding === undefined || !this.isCurrent(binding)) {
       throw new EnvironmentError('EXECUTION_AGENT_UNBOUND', 'The Agent has no active SSH execution binding')
     }
     requireReadyScope(binding.scope)
@@ -308,6 +429,11 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     ctx.tools.guard(exec => platformTools.has(exec.name)
       ? 'Platform management tools are unavailable in account execution.' : undefined)
     ctx.provide(agentPresetsKey, Object.freeze({ version: 1 as const }))
+    ctx.provide(subagentExecutionKey, Object.freeze<SubagentExecution>({
+      version: 1,
+      setup: (request, next) => execution.setupSubagent(request, next),
+      deliver: (request, next) => execution.deliverSubagent(request, next),
+    }))
     // The prompt builder and browser terminal validate the working directory outside of tool execution.
     ctx.on('working-directory/access', ({ agent, path }, next) => execution.accessWorkingDirectory(agent, path, next), { prepend: true })
     // Workspace instructions and skill discovery run during pre-step, before tool invocation.

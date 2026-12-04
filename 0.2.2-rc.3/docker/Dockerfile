@@ -28,15 +28,108 @@ ENV PATH=/opt/pnpm/node_modules/.bin:${PATH}
 
 RUN --mount=type=cache,id=dsh-rc3-pnpm,target=/root/.local/share/pnpm/store,sharing=locked \
     pnpm install --frozen-lockfile
+
+# Wrap local subagent setup and input in the enterprise execution service when it is mounted.
+# The compatibility patch is tied to this release's official source and applies only in the build stage.
+RUN <<'APPLY_SUBAGENT_COMPAT'
+set -eu
+test "$DSH_COMMIT" = '38a6a5c965aa99ab525161efb7cc5cf1fe62fced'
+patch_path=$(mktemp)
+trap 'rm -f "$patch_path"' EXIT
+cat > "$patch_path" <<'PATCH'
+--- a/packages/subagent/subagent/src/manager.ts
++++ b/packages/subagent/subagent/src/manager.ts
+@@ -69,6 +69,21 @@
+   readonly emitLifecycle: LifecycleEmitter
+ }
+
++/** Optional host integration for deployment-owned execution bindings. */
++interface SubagentExecutionV1 {
++  readonly version: 1
++  setup(request: {
++    readonly child: Agent
++    readonly root: Agent
++    readonly parent: Agent | undefined
++    readonly cwd: string | undefined
++    readonly signal: AbortSignal
++  }, next: () => Promise<void>): Promise<void>
++  deliver(request: { readonly child: Agent; readonly root: Agent }, next: () => void): void
++}
++
++const subagentExecutionKey = 'platform.subagentExecution.v1'
++
+ /** Inputs shared by fresh and resumed Activation materialization. */
+ interface MaterializeBase {
+   provider: string
+@@ -652,8 +667,18 @@
+     if (local.structured?.acceptsInput() === false) {
+       throw new SubagentError('subagent is submitting or has submitted its structured result; the message was not accepted', 'INPUT_CLOSED')
+     }
+-    if (delivery === 'steer') local.handle.agent.steer(message)
+-    else local.handle.agent.followup(message)
++    this.deliverBound(local.handle.agent, activation.root, message, delivery)
++  }
++
++  /** Keep any driver started by input admission in the receiver's binding. */
++  private deliverBound(agent: Agent, root: Agent, message: UserMessage, delivery: SubagentDelivery): void {
++    const deliver = (): void => {
++      if (delivery === 'steer') agent.steer(message)
++      else agent.followup(message)
++    }
++    const execution = this.ownerCtx.get(subagentExecutionKey) as SubagentExecutionV1 | undefined
++    if (execution?.version === 1) execution.deliver({ child: agent, root }, deliver)
++    else deliver()
+   }
+
+   /**
+@@ -682,8 +707,7 @@
+       }
+       return
+     }
+-    if (delivery === 'steer') parent.steer(message)
+-    else parent.followup(message)
++    this.deliverBound(parent, parent, message, delivery)
+   }
+
+   /**
+@@ -823,7 +847,7 @@
+     } else {
+       const { create, childId } = inputs
+       let structured: StructuredAttachment | undefined
+-      const setup = async (childCtx: Context, child: Agent): Promise<void> => {
++      const compose = async (childCtx: Context, child: Agent): Promise<void> => {
+         // Only fresh creation appends the descriptor and delegated policy after
+         // the inherited marker; a cold resume replays those persisted events.
+         if (inputs.composition.agentPreset !== undefined) {
+@@ -846,6 +870,12 @@
+             && child.inbox.nextTurn.length === 0,
+           )
+         }
++      }
++      const setup = (childCtx: Context, child: Agent): Promise<void> => {
++        const execution = this.ownerCtx.get(subagentExecutionKey) as SubagentExecutionV1 | undefined
++        const next = () => compose(childCtx, child)
++        if (execution?.version !== 1) return next()
++        return execution.setup({ child, root, parent: create?.parent, cwd: create?.cwd, signal: inputs.signal }, next)
+       }
+       const handle = create === undefined
+         ? await this.ownerCtx.agents.resume({
+PATCH
+git apply --check "$patch_path"
+git apply "$patch_path"
+APPLY_SUBAGENT_COMPAT
+
 RUN pnpm run build:official --scope artifacts --serial
 
 # Install the CLI and Web build from this checkout with their declared runtime dependencies.
 RUN pnpm pack --recursive --filter @deepseek-ai/dsh --filter @deepseek-ai/dsh-web-app \
-      --filter @deepseek-ai/dsh-web-frontend --pack-destination /tmp/dsh-release \
+      --filter @deepseek-ai/dsh-web-frontend --filter @deepseek-ai/dsh-subagent \
+      --pack-destination /tmp/dsh-release \
  && npm install --prefix /opt/dsh --omit=dev --include=optional --no-audit --no-fund \
       --package-lock=false /tmp/dsh-release/*.tgz
 
 RUN test "$(/opt/dsh/node_modules/.bin/dsh --version)" = "${DSH_TAG#dsh-v}" \
+ && grep -Fq 'platform.subagentExecution.v1' /opt/dsh/node_modules/@deepseek-ai/dsh-subagent/lib/index.js \
  && install -d /opt/dsh/licenses \
  && cp LICENSE THIRD_PARTY_NOTICES.md /opt/dsh/licenses/
 

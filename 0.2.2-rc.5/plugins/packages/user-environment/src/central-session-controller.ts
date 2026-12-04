@@ -88,7 +88,7 @@ function deny(reason: string, action: SessionAction = 'session/create'): never {
 
 class AccountSessionController extends SessionController {
   private readonly lifetime = new AbortController()
-  private readonly executions = new AccountExecutions()
+  private readonly executions: AccountExecutions
   private readonly managed = new WeakMap<Agent, string>()
   private readonly managedHandles = new WeakMap<Agent, AgentHandle>()
   private readonly agentScopes = new WeakMap<Agent, AgentScope>()
@@ -100,6 +100,7 @@ class AccountSessionController extends SessionController {
   constructor(private readonly owner: Context, private readonly directory: CentralSessionDirectory, nativeScope: Context,
     private readonly stopping: AbortController) {
     super(nativeScope, { nativeOpen: false })
+    this.executions = new AccountExecutions(roots => this.drainDescendants(roots))
     this.installNativeAgentLookups(nativeScope)
     this.promptCheckpoints = new PromptCheckpoints(owner)
     owner.effect(() => async () => {
@@ -802,7 +803,13 @@ class AccountSessionController extends SessionController {
     const handle = this.managedHandles.get(agent)
     if (!handle || this.managed.get(agent) !== accountId) throw new Error('Session writer is not managed by the deleting account')
     await this.inputOperations.get(agent)?.catch(() => {})
+    await this.drainDescendants([agent])
     await handle.dispose()
+  }
+
+  private async drainDescendants(roots: readonly Agent[]): Promise<void> {
+    const subagents = this.owner.get('subagents') as { drainDescendants(agents: readonly Agent[]): Promise<void> } | undefined
+    await subagents?.drainDescendants(roots)
   }
 
   private async openVerifiedScope(accountId: string, cwd: string, signal: AbortSignal, action: SessionAction): Promise<SshExecutionScope> {

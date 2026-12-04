@@ -216,6 +216,11 @@ foreach ($key in @('DSH_AUTH_BOOTSTRAP_USERNAME','DSH_AUTH_BOOTSTRAP_PASSWORD','
     if ([string]::IsNullOrWhiteSpace($config[$key])) { throw "Fill $key in $EnvFile." }
 }
 if ($config.DSH_EXECUTION_HELPER -notmatch '^/' -or $config.DSH_EXECUTION_HELPER_SHA256 -cnotmatch '^[a-f0-9]{64}$') { throw '请在 .env 填写远端 SSH helper 的绝对路径和 SHA-256。' }
+if ($config.DSH_EXECUTION_PTC_BOOTSTRAP -or $config.DSH_EXECUTION_PTC_BOOTSTRAP_SHA256) {
+    if ($config.DSH_EXECUTION_NODE -notmatch '^/' -or $config.DSH_EXECUTION_PTC_BOOTSTRAP -notmatch '^/' -or $config.DSH_EXECUTION_PTC_BOOTSTRAP_SHA256 -cnotmatch '^[a-f0-9]{64}$') {
+        throw '请一起填写远端 Node、PTC 启动文件的绝对路径和 PTC 启动文件的 SHA-256。'
+    }
+}
 if ($config.DSH_PERSISTENCE_BACKEND -notin @('postgres','mongodb') -or $config.DSH_FILES_BACKEND -notin @('postgres','mongodb','s3')) { throw 'Select the database and file backends in .env.' }
 $required = @('DSH_PERSISTENCE_' + $config.DSH_PERSISTENCE_BACKEND.ToUpperInvariant() + '_URL')
 if ($config.DSH_FILES_BACKEND -eq 's3') { $required += @('DSH_FILES_S3_BUCKET','DSH_FILES_S3_ACCESS_KEY_ID','DSH_FILES_S3_SECRET_ACCESS_KEY') }

@@ -18,7 +18,7 @@
     "dsh-plugin-ui-skills": "file:./bundles/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.29.tgz",
     "dsh-plugin-ui-trajectory": "file:./bundles/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz",
     "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz",
-    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz"
+    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.50.tgz"
   },
   "dsh": {
     "profile": {

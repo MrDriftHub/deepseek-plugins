@@ -55,6 +55,7 @@ require_env() {
 }
 
 check_env() {
+  local node bootstrap bootstrap_hash
   require_env DSH_AUTH_BOOTSTRAP_USERNAME DSH_AUTH_BOOTSTRAP_PASSWORD DSH_AUTH_DEPLOYMENT_ADMIN_ID \
     DSH_PERSISTENCE_BACKEND DSH_FILES_BACKEND DSH_EXECUTION_MEMBER_HOST \
     DSH_EXECUTION_ADMINISTRATOR_HOST DSH_EXECUTION_HELPER DSH_EXECUTION_HELPER_SHA256
@@ -71,6 +72,13 @@ check_env() {
   esac
   [[ $(env_value DSH_EXECUTION_HELPER) == /* ]] || fail 'DSH_EXECUTION_HELPER 请填写远端绝对路径'
   [[ $(env_value DSH_EXECUTION_HELPER_SHA256) =~ ^[a-f0-9]{64}$ ]] || fail 'DSH_EXECUTION_HELPER_SHA256 应为 64 位小写十六进制摘要'
+  node=$(env_value DSH_EXECUTION_NODE)
+  bootstrap=$(env_value DSH_EXECUTION_PTC_BOOTSTRAP)
+  bootstrap_hash=$(env_value DSH_EXECUTION_PTC_BOOTSTRAP_SHA256)
+  if [[ -n "$bootstrap" || -n "$bootstrap_hash" ]]; then
+    [[ "$node" == /* && "$bootstrap" == /* && "$bootstrap_hash" =~ ^[a-f0-9]{64}$ ]] ||
+      fail '请一起填写远端 Node、PTC 启动文件的绝对路径和 PTC 启动文件的 SHA-256'
+  fi
   [[ -s "$root/ssh/known_hosts" && ! -L "$root/ssh/known_hosts" ]] || fail "请在 $root/ssh 准备已核验的 known_hosts 和对应私钥"
   [[ ! -L "$root/ssh/config" && ( ! -e "$root/ssh/config" || -f "$root/ssh/config" ) ]] || fail 'SSH config 必须是普通文件'
 }

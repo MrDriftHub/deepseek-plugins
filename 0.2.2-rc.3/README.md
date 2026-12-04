@@ -13,6 +13,8 @@
 
 在第 3 步填写管理员账号、固定 UUID、数据库连接和第 2 步输出的 SSH 配置。默认挂载当前目录；使用其他目录时，把同一个路径传给 `prepare-ssh` 和 `start`，并将 `.env` 放在该目录。[环境变量模板](docker/.env.example)
 
+已有部署可重新运行 `prepare-ssh`，将输出中的 `DSH_EXECUTION_NODE`、`DSH_EXECUTION_PTC_BOOTSTRAP` 和 `DSH_EXECUTION_PTC_BOOTSTRAP_SHA256` 填入 `.env`，使 `workflow` 和 PTC 模式的 `run_code` 在账号的 SSH 环境执行。自管的两个 SSH 目标需使用相同的远端 Node 路径和匹配本版本的 PTC 启动文件，工作账号只读。
+
 启动后打开 [http://127.0.0.1:3080](http://127.0.0.1:3080)。执行 `docker exec deepseek-harness dsh --version` 应输出 `0.2.2-rc.3`。本版本默认安装全部 17 个自研插件，存储供应商由 `.env` 选择。[插件清单](docker/profile/package.json)
 
 ## 开发
@@ -376,7 +378,7 @@ cp \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz" \
-  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-environment-0.2.2-rc.3-0.0.50.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz" \
   "$DSH_DEPLOY_DIR/plugins/"
@@ -395,7 +397,7 @@ cp \
     "dsh-plugin-persistence-postgres": "file:./bundles/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz",
     "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz",
     "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz",
-    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.49.tgz",
+    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.50.tgz",
     "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz",
     "dsh-plugin-harness-patches": "file:./bundles/dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz"
   },

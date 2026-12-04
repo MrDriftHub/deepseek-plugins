@@ -10,6 +10,7 @@
 | `DSH_EXECUTION_ADMINISTRATOR_HOST` | 固定部署管理员的 root 执行机别名，不带用户名。也用于首次建号和账号生命周期的独立维护连接。 |
 | `DSH_EXECUTION_HELPER`、`DSH_EXECUTION_HELPER_SHA256` | 执行机上的官方 SSH helper 绝对路径和校验值。 |
 | `DSH_EXECUTION_NODE` | helper 是 Node 脚本时使用的执行机 Node 路径。 |
+| `DSH_EXECUTION_PTC_BOOTSTRAP`、`DSH_EXECUTION_PTC_BOOTSTRAP_SHA256` | helper 是 Node 脚本时远端 PTC 启动文件的绝对路径和 SHA-256 摘要。两项一起填写，两个 SSH 目标使用相同的路径和文件。 |
 | `DSH_EXECUTION_AUTHORIZED_KEYS_SOURCE`、`DSH_EXECUTION_AUTHORIZED_KEYS_DIRECTORY` | 启用首登自动建号时，指定执行机上的受管公钥及其按成员分配的目录。两项一起配置。 |
 | `DSH_EXECUTION_ARCHIVE_DIRECTORY` | 执行机上保存已删除成员 home 的专用绝对目录，由 root 拥有，权限为 `0700`。启用后处理已提交的账号删除归档。 |
 
@@ -22,6 +23,8 @@
 归档的 `central-execution` 组件提供 `ctx.userExecution`。会话创建或恢复入口先核对已认证账号和会话归属，再在官方 `Agent.setup` 回调中调用 `bind(agent, accountId, scope)`。绑定会在 Agent 销毁时释放。
 
 原生工具策略通过后，`tools/execute` 将已绑定的账号作用域传入工具执行过程。工具适配器用 `provider('fs')`、`provider('subprocess')`、`provider('sandbox')` 或 `provider('shell')` 取得对应提供方。直接操作可在校验账号与目标 Agent 后调用 `provider(key, agent)`。缺少绑定、已销毁的作用域和工具内跨 Agent 调用都会被拒绝。
+
+交付镜像通过 `platform.subagentExecution.v1` 接入官方子 Agent 的创建、恢复和唤醒。子 Agent 使用各自的执行绑定，共用已验证主会话的账户 SSH 连接，初始目录须在该会话的工作区内。子 Agent 的工具审批显示在所属主会话。撤销账号时先排空派生运行，再关闭主会话的连接。升级已有部署时需同时更新本版镜像与插件归档。
 
 企业 Profile 为此入口设置 `officialProviders: true` 时，原生 Bash、文件工具、工作目录和交互终端可以沿用官方实现。Profile 在这些消费者所在的配置作用域内停用本地 `fs`、`shell`、`subprocess`、`sandbox` 提供方，由适配器提供同名服务。适配器沿用 `sandboxPolicy` 的默认模式。工具调用和原生目录校验携带绑定的 Agent，终端控制器从已经授权的 Agent 上下文选取提供方。缺少账号作用域的独立 HTTP 文件请求需要自己的授权和文件入口。
 

@@ -29,6 +29,7 @@ interface ApprovalEvents {
 interface PendingApproval {
   readonly account: string
   readonly view: ApprovalView
+  readonly delegation?: { readonly agent: Agent; readonly root: Agent }
   finish(outcome: ApprovalOutcome): void
 }
 
@@ -82,20 +83,22 @@ class AccountApprovalFeed extends TypertRemoteService {
 }
 
 export const name = 'account-approvals'
-export const inject = ['webServer', 'connection', 'approval', 'userAuth', sessionOwnershipKey]
+export const inject = ['webServer', 'connection', 'approval', 'userAuth', 'userExecution', sessionOwnershipKey]
 
 /** Keep account-owned one-shot decisions separate from the stock owner-only event transport. */
 export function apply(ctx: Context): void {
   const authority = ctx.get('userAuth') as Authority
+  const execution = ctx.userExecution
   const ownership = ctx.get(sessionOwnershipKey) as SessionOwnershipV1
   const lifetime = new AbortController()
   const pending = new Map<string, PendingApproval>()
   const watchers = new Map<string, Set<() => void>>()
 
   const wake = (account: string) => { for (const listener of watchers.get(account) ?? []) listener() }
-  const active = (record: PendingApproval) => !lifetime.signal.aborted
-    && ownership.ownsSession(record.account, record.view.sessionId)
-    && authority.authorizeUser(record.account, 'system.self.access') !== undefined
+  const active = ({ account, view, delegation }: PendingApproval) => !lifetime.signal.aborted
+    && ownership.ownsSession(account, view.sessionId)
+    && authority.authorizeUser(account, 'system.self.access') !== undefined
+    && (delegation === undefined || execution.delegationRoot(delegation.agent) === delegation.root)
   const caller = (peer?: PeerScope) => {
     if (peer === undefined || String(peer.principal.kind) !== 'dshAccount' || peer.signal.aborted || lifetime.signal.aborted) return undefined
     const identity = authority.identityOf(peer)
@@ -133,7 +136,9 @@ export function apply(ctx: Context): void {
 
   const approvals = ctx as unknown as ApprovalEvents
   approvals.on('approval/request', async (request, next) => {
-    const sessionId = request.agent.id
+    // The child keeps the one-shot decision. The browser renders it in the owned root session.
+    const root = execution.delegationRoot(request.agent)
+    const sessionId = root?.id ?? request.agent.id
     const account = ownership.accountOfSession(sessionId)
     if (account === undefined) return next()
     if (authority.authorizeUser(account, 'system.self.access') === undefined) return 'unavailable'
@@ -150,7 +155,10 @@ export function apply(ctx: Context): void {
         resolve(outcome)
         wake(account)
       }
-      pending.set(id, { account, view: { id, sessionId, toolName, callId, reason, displayReason }, finish })
+      pending.set(id, {
+        account, view: { id, sessionId, toolName, callId, reason, displayReason }, finish,
+        ...(root === undefined ? {} : { delegation: { agent: request.agent, root } }),
+      })
       signal.addEventListener('abort', abort, { once: true })
       wake(account)
     })
@@ -158,6 +166,11 @@ export function apply(ctx: Context): void {
 
   ctx.on(sessionOwnershipChanged, () => {
     for (const record of pending.values()) if (!active(record)) record.finish('cancelled')
+  })
+  ctx.on('agent/disposed', ({ agent }) => {
+    for (const record of pending.values()) {
+      if (record.delegation?.agent === agent || record.delegation?.root === agent) record.finish('cancelled')
+    }
   })
   approvals.on('user-auth/account-changed', ({ userId }) => {
     for (const record of pending.values()) if (record.account === userId && !active(record)) record.finish('cancelled')

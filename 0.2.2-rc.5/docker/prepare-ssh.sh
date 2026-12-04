@@ -140,6 +140,7 @@ case "${1-}" in
       node="$node_dir/bin/node"
     fi
     compatible_node "$("$node" -p process.versions.node)" || die 'Execution Node does not meet this DSH release requirement.'
+    node=$("$node" -p process.execPath)
     export PATH="$(dirname "$node"):$PATH"
     valid_helper() {
       [ -f "$1/node_modules/@deepseek-ai/dsh-ssh/lib/helper.js" ] &&
@@ -160,8 +161,32 @@ case "${1-}" in
     helper=$runtime/node_modules/@deepseek-ai/dsh-ssh/lib/helper.js
     timeout 15 "$node" "$helper" </dev/null >/dev/null || die 'The installed SSH helper could not start.'
     digest=$(sha256sum "$helper"); digest=${digest%% *}
+    # The workload account must be able to read, but cannot replace, the matched bootstrap.
+    ptc_dir=$base/$VERSION-ptc
+    for directory in /opt /opt/dsh "$base" "$ptc_dir"; do
+      [ ! -L "$directory" ] || die "Unexpected PTC runtime directory symlink: $directory"
+      if [ ! -e "$directory" ]; then install -d -m 0755 "$directory"; fi
+      [ -d "$directory" ] && [ "$(stat -c %u "$directory")" = 0 ] || die "PTC runtime directory must be root-owned: $directory"
+      mode=$(stat -c %a "$directory"); [ "$((0$mode & 022))" -eq 0 ] || die "PTC runtime directory must be read-only to workloads: $directory"
+    done
+    bootstrap=$ptc_dir/process.mjs
+    regular "$bootstrap"
+    if [ ! -e "$bootstrap" ]; then
+      work=$(mktemp -d "$ptc_dir/.bootstrap.XXXXXXXX")
+      trap 'rm -rf -- "$work"' EXIT
+      npm pack --ignore-scripts --pack-destination "$work" "@deepseek-ai/dsh-ptc-runtime-node@$VERSION" >&2
+      tar -xOzf "$work/deepseek-ai-dsh-ptc-runtime-node-$VERSION.tgz" package/lib/process.js > "$work/process.mjs"
+      "$node" --check "$work/process.mjs"
+      chmod 0444 "$work/process.mjs"
+      ln -T -- "$work/process.mjs" "$bootstrap" || cmp -s "$work/process.mjs" "$bootstrap"
+      rm -rf -- "$work"; trap - EXIT
+    fi
+    [ ! -L "$bootstrap" ] && [ -s "$bootstrap" ] && [ "$(stat -c %u:%a "$bootstrap")" = 0:444 ] || die "Invalid PTC runtime bootstrap: $bootstrap"
+    "$node" --check "$bootstrap"
+    ptc_digest=$(sha256sum "$bootstrap"); ptc_digest=${ptc_digest%% *}
     printf '%s\n' 'DSH_EXECUTION_MEMBER_HOST=dsh-prepared-member' 'DSH_EXECUTION_ADMINISTRATOR_HOST=dsh-prepared-administrator' \
       "DSH_EXECUTION_HELPER=$helper" "DSH_EXECUTION_HELPER_SHA256=$digest" "DSH_EXECUTION_NODE=$node" \
+      "DSH_EXECUTION_PTC_BOOTSTRAP=$bootstrap" "DSH_EXECUTION_PTC_BOOTSTRAP_SHA256=$ptc_digest" \
       'DSH_EXECUTION_AUTHORIZED_KEYS_SOURCE=/etc/dsh/member.pub' 'DSH_EXECUTION_AUTHORIZED_KEYS_DIRECTORY=/etc/ssh/dsh-authorized-keys'
     exit ;;
 esac
@@ -257,5 +282,5 @@ hostkey=$(docker exec -i "$id" sh -s -- --enroll "$admin" "$member" "$mode" < "$
 client_mode --client "$ip" "$hostkey"
 docker exec -i "$id" sh -s -- --runtime "$node_version" < "$self"
 if [ ! -f "$root/.env" ]; then
-  printf 'Before start, copy %s/.env.example to %s/.env, fill it in, and use the seven SSH settings above.\n' "$(dirname "$self")" "$root" >&2
+  printf 'Before start, copy %s/.env.example to %s/.env, fill it in, and use the SSH settings above.\n' "$(dirname "$self")" "$root" >&2
 fi

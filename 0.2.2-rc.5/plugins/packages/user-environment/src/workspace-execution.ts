@@ -30,6 +30,9 @@ export interface Config {
   readonly helperHash: string
   /** Absolute remote Node path when the helper is a script. Omit for an executable helper. */
   readonly nodeExecutable?: string
+  /** Matching official PTC worker installed on both execution targets, and its SHA-256. */
+  readonly ptcBootstrapPath?: string
+  readonly ptcBootstrapHash?: string
   /** Local JSON file containing the trusted SSH targets selected by the Windows deployment. */
   readonly windowsSshConfig?: string
   /** Root-owned directory on the execution machine for deleted member homes. */
@@ -47,6 +50,8 @@ export const Config: z<Config> = z.object({
   helper: z.string().required(),
   helperHash: z.string().required(),
   nodeExecutable: z.string(),
+  ptcBootstrapPath: z.string(),
+  ptcBootstrapHash: z.string(),
   windowsSshConfig: z.string(),
   archiveDirectory: z.string(),
   memberProvisioning: z.union([z.const(null), z.object({
@@ -137,6 +142,13 @@ function validateConfig(config: Config): void {
     || (config.nodeExecutable !== undefined && !absolute(config.nodeExecutable))) {
     throw new EnvironmentError('WORKSPACE_EXECUTION_CONFIG', 'Workspace execution requires approved SSH aliases and a pinned helper')
   }
+  const { ptcBootstrapPath, ptcBootstrapHash } = config
+  if ((ptcBootstrapPath !== undefined || ptcBootstrapHash !== undefined) && (
+    config.nodeExecutable === undefined || ptcBootstrapPath === undefined || !absolute(ptcBootstrapPath)
+    || ptcBootstrapHash === undefined || !/^[a-f0-9]{64}$/u.test(ptcBootstrapHash)
+  )) {
+    throw new EnvironmentError('WORKSPACE_EXECUTION_CONFIG', 'SSH PTC requires a remote Node executable and an absolute bootstrap path with a SHA-256 digest')
+  }
   const keys = config.memberProvisioning ?? undefined
   if (keys !== undefined && (!absolute(keys.authorizedKeysSource) || !absolute(keys.authorizedKeysDirectory)
     || keys.authorizedKeysSource === '/' || keys.authorizedKeysDirectory === '/')) {
@@ -175,10 +187,13 @@ export function createWorkspaceExecution(
 ): WorkspaceExecutionV1 {
   validateConfig(config)
   const adminId = assertAccountId(config.deploymentAdministratorId)
-  const { helper, helperHash, nodeExecutable, memberHost, administratorHost } = config
-  const launch = nodeExecutable === undefined
+  const { helper, helperHash, nodeExecutable, memberHost, administratorHost, ptcBootstrapPath, ptcBootstrapHash } = config
+  const helperLaunch = nodeExecutable === undefined
     ? { kind: 'executable' as const }
     : { kind: 'node-script' as const, node: nodeExecutable }
+  const workloadLaunch = helperLaunch.kind === 'node-script' && ptcBootstrapPath !== undefined && ptcBootstrapHash !== undefined
+    ? { ...helperLaunch, bootstrapPath: ptcBootstrapPath, bootstrapHash: ptcBootstrapHash }
+    : helperLaunch
 
   const accountFor = (id: string): ExecutionAccount => {
     const accountId = assertAccountId(id)
@@ -196,7 +211,7 @@ export function createWorkspaceExecution(
       throw new EnvironmentError('WORKSPACE_PREPARATION_FAILED', 'The account is not authorized for first-use workspace preparation')
     }
     const root = await openPrivilegedSshExecutionScope(owner, accountFor(adminId), {
-      accountId: adminId, host: administratorHost, helper, helperHash, launch,
+      accountId: adminId, host: administratorHost, helper, helperHash, launch: helperLaunch,
     }, providers)
     try {
       signal?.throwIfAborted()
@@ -227,7 +242,9 @@ export function createWorkspaceExecution(
     const username = administrator ? 'root' : usernameFor(account.accountId)
     if (!administrator && request.prepareDefault === true) await prepareAccount(account, username, request.signal)
     const host = administrator ? administratorHost : memberHost
-    const scope = await openSshExecutionScope(owner, account, { accountId: account.accountId, host, helper, helperHash, launch }, providers)
+    const scope = await openSshExecutionScope(owner, account, {
+      accountId: account.accountId, host, helper, helperHash, launch: workloadLaunch,
+    }, providers)
     try {
       await checkExecutionHome(scope, username, request.prepareDefault === true, request.signal)
       permit()

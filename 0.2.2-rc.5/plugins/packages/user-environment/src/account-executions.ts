@@ -18,6 +18,8 @@ interface AccountExecution {
 export class AccountExecutions implements AccountExecutionDrain {
   private readonly accounts = new Map<string, AccountExecution>()
 
+  constructor(private readonly drainDescendants?: (roots: readonly Agent[]) => Promise<void>) {}
+
   activeAccounts(): readonly string[] { return [...this.accounts.keys()] }
 
   snapshotActiveAgents(): readonly Agent[] {
@@ -53,8 +55,15 @@ export class AccountExecutions implements AccountExecutionDrain {
     if (account.draining !== undefined) return account.draining
     const draining = (async () => {
       await Promise.allSettled(account.operations)
-      const stopped = await Promise.allSettled([...account.handles].map(handle => handle.dispose()))
-      const failures = stopped.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+      const handles = [...account.handles]
+      const failures: unknown[] = []
+      try {
+        await this.drainDescendants?.(handles.map(handle => handle.agent))
+      } catch (error) {
+        failures.push(error)
+      }
+      const stopped = await Promise.allSettled(handles.map(handle => handle.dispose()))
+      failures.push(...stopped.flatMap(result => result.status === 'rejected' ? [result.reason] : []))
       if (failures.length > 0) throw new AggregateError(failures, 'Could not stop every Agent for this account')
     })()
     account.draining = draining

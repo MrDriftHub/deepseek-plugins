@@ -125,7 +125,7 @@ try {
     Invoke-Docker -Arguments ($clientArgs + @('--client',$ip,$hostKey)) -WithSource
     Invoke-Docker -Arguments @('exec','-i',$id,'sh','-s','--','--runtime',$nodeVersion) -WithSource
     if (!(Test-Path -LiteralPath (Join-Path $rootPath '.env') -PathType Leaf)) {
-        [Console]::Error.WriteLine("Before start, copy $(Join-Path $PSScriptRoot '.env.example') to $(Join-Path $rootPath '.env'), fill it in, and use the seven SSH settings above.")
+        [Console]::Error.WriteLine("Before start, copy $(Join-Path $PSScriptRoot '.env.example') to $(Join-Path $rootPath '.env'), fill it in, and use the SSH settings above.")
     }
 } finally {
     [IO.Directory]::Delete($lock)
