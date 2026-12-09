@@ -49,6 +49,10 @@ function deny(reason: string): never {
   })
 }
 
+function sessionAbsolutePath(workspaceRoot: string, path: string): string {
+  return path === '' || posix.isAbsolute(path) ? path : workspaceRoot + '/' + path
+}
+
 class AccountWorkspaceFiles extends WorkspaceFiles {
   private readonly lifetime = new AbortController()
   private readonly watches = new Map<string, number>()
@@ -80,7 +84,13 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
   }
 
   override list(scope: WorkspaceFileScope, path: string, signal: AbortSignal) {
-    return this.runRequest(scope, signal, cancellation => super.list(scope, path, cancellation))
+    return this.runRequest(scope, signal, async (cancellation, { execution }) => {
+      // The official directory API also checks containment. Use the verified
+      // home for that check and keep its result relative to the session cwd.
+      const listing = await super.list({ ...scope, workspaceRoot: execution.home },
+        sessionAbsolutePath(scope.workspaceRoot, path), cancellation)
+      return { ...listing, path: posix.relative(scope.workspaceRoot, posix.join(execution.home, listing.path)) }
+    })
   }
 
   override search(scope: WorkspaceFileScope, query: WorkspaceFileSearchRequest, signal: AbortSignal) {
@@ -94,8 +104,7 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
   }
 
   override changes(scope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame> {
-    const invocation = this.ctx.invocation
-    return this.watch(invocation, scope, path, signal, cancellation => super.changes(scope, path, cancellation))
+    return this.watch(this.ctx.invocation, scope, path, signal)
   }
 
   readonly prepareOfficeFile: OfficePreviewFileSource['prepare'] = async (peer, scope, path, signal) => {
@@ -143,7 +152,7 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
   }
 
   private async runRequest<T>(
-    scope: WorkspaceFileScope, signal: AbortSignal, operation: (cancellation: AbortSignal) => Promise<T>,
+    scope: WorkspaceFileScope, signal: AbortSignal, operation: (cancellation: AbortSignal, request: WorkspaceFileRequest) => Promise<T>,
     search?: WorkspaceFileSearchRequest,
   ): Promise<T> {
     const invocation = this.ctx.invocation
@@ -153,11 +162,11 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
 
   private async withAccountFileRequest<T>(
     peer: PeerScope | undefined, scope: WorkspaceFileScope, signal: AbortSignal,
-    operation: (cancellation: AbortSignal) => Promise<T>, search?: WorkspaceFileSearchRequest,
+    operation: (cancellation: AbortSignal, request: WorkspaceFileRequest) => Promise<T>, search?: WorkspaceFileSearchRequest,
   ): Promise<T> {
     const request = await this.openRequest(peer, scope, signal, search)
     try {
-      const result = await this.requests.run(request, () => operation(request.signal))
+      const result = await this.requests.run(request, () => operation(request.signal, request))
       request.check()
       return result
     } finally {
@@ -167,7 +176,6 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
 
   private async *watch(
     invocation: RemoteInvocation | undefined, scope: WorkspaceFileScope, path: string, signal: AbortSignal,
-    start: (cancellation: AbortSignal) => AsyncIterable<WorkspaceFileWatchFrame>,
   ): AsyncIterable<WorkspaceFileWatchFrame> {
     const { accountId } = this.authorize(invocation?.peer, scope)
     const active = this.watches.get(accountId) ?? 0
@@ -181,7 +189,10 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
       const cancellation = AbortSignal.any([signal, lifetime.signal, invocation?.signal ?? signal])
       const request = await this.openRequest(invocation?.peer, scope, cancellation)
       try {
-        const iterator = this.requests.run(request, () => start(request.signal)[Symbol.asyncIterator]())
+        const iterator = this.requests.run(request, () => super.changes(
+          { ...scope, workspaceRoot: request.execution.home },
+          sessionAbsolutePath(scope.workspaceRoot, path || '.'), request.signal,
+        )[Symbol.asyncIterator]())
         try {
           while (true) {
             request.check()
@@ -244,7 +255,7 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
       check()
       const searchExecutable = search === undefined ? undefined : await this.searchExecutable(execution, search, signal)
       check()
-      return { execution, root, signal, searchExecutable, check }
+      return { execution, workspaceRoot: root, signal, searchExecutable, check }
     } catch (error) {
       await execution.dispose()
       throw error

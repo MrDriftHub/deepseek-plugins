@@ -17,6 +17,12 @@
 
 启动后打开 [http://127.0.0.1:3080](http://127.0.0.1:3080)。执行 `docker exec deepseek-harness dsh --version` 应输出 `0.2.3-alpha.3`。本版本默认安装全部 17 个自研插件，存储供应商由 `.env` 选择。[插件清单](docker/profile/package.json)
 
+### 更新现有部署的插件
+
+同一 DSH 版本内更新插件时，沿用现有镜像。把新归档放入部署目录的 `plugins/`，通过 Web Profile 安装该归档，再重启容器并核对已安装的插件版本。插件归档和 Profile 分别来自 `plugins/` 和 `data/` 挂载。
+
+旧 Alpha.3 镜像可通过文件挂载加载子智能体兼容补丁。将与镜像版本匹配的补丁存放在部署目录的 `overrides/subagent/0.2.3-alpha.3/index.js`，并只读挂载到容器的 `/opt/dsh/node_modules/@deepseek-ai/dsh-subagent/lib/index.js`。重启继承该挂载，重建容器时需重新声明。标准 `start.sh` 只接受三处默认挂载。[挂载校验](docker/start.sh)
+
 ## 开发
 
 从本版本目录运行。插件源码在 `plugins/packages/`。使用 Node.js 24.22.3 及以上的 24.x，或 26.13.1 及以上版本。使用 pnpm 11.28.5，以下以 `harness-patches` 为例。[插件开发与打包](plugins/README.md)
