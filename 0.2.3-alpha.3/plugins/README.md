@@ -12,7 +12,7 @@
 | [fs-postgres](packages/fs-postgres/README.md) | PostgreSQL 文件与附件供应商 | PostgreSQL 预装 |
 | [ui-model](packages/ui-model/README.md) | 全站模型配置及凭据管理、Web 模型设置表单 | PostgreSQL 预装 |
 | [ui-plugin-manager](packages/ui-plugin-manager/README.md) | 中央插件清单与管理员安装、配置、启停入口 | PostgreSQL 预装 |
-| [harness-patches](packages/harness-patches/README.md) | 独立补丁装配，含右侧 HTML 预览的相对路径图片 | PostgreSQL 预装 |
+| [harness-patches](packages/harness-patches/README.md) | 旧 Chromium 兼容和右侧 HTML 预览的工作区图片补丁 | PostgreSQL 预装 |
 | [persistence-mongodb](packages/persistence-mongodb/README.md) | MongoDB 应用状态与会话持久化 | 基础候选 |
 | [fs-mongodb](packages/fs-mongodb/README.md) | MongoDB GridFS 文件与附件供应商 | 基础候选 |
 | [fs-s3](packages/fs-s3/README.md) | S3 兼容文件与附件供应商 | 基础候选 |

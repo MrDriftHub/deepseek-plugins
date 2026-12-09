@@ -1,5 +1,7 @@
 - insert:
     - id: harness-patches
       name: dsh-plugin-harness-patches
+    - id: harness-patches-browser-compat
+      name: dsh-plugin-harness-patches/browser-compat
     - id: harness-patches-html-relative-images
       name: dsh-plugin-harness-patches/html-relative-images

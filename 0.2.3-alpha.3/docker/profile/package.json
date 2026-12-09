@@ -6,7 +6,7 @@
     "dsh-plugin-fs-mongodb": "file:./bundles/dsh-plugin-fs-mongodb-0.2.3-alpha.3-0.0.24.tgz",
     "dsh-plugin-fs-postgres": "file:./bundles/dsh-plugin-fs-postgres-0.2.3-alpha.3-0.0.31.tgz",
     "dsh-plugin-fs-s3": "file:./bundles/dsh-plugin-fs-s3-0.2.3-alpha.3-0.0.25.tgz",
-    "dsh-plugin-harness-patches": "file:./bundles/dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.3.tgz",
+    "dsh-plugin-harness-patches": "file:./bundles/dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.4.tgz",
     "dsh-plugin-persistence-mongodb": "file:./bundles/dsh-plugin-persistence-mongodb-0.2.3-alpha.3-0.0.23.tgz",
     "dsh-plugin-persistence-postgres": "file:./bundles/dsh-plugin-persistence-postgres-0.2.3-alpha.3-0.0.29.tgz",
     "dsh-plugin-tool_databases": "file:./bundles/dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.37.tgz",

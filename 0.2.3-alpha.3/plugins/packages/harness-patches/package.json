@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-harness-patches",
-  "version": "0.2.3-alpha.3-0.0.3",
+  "version": "0.2.3-alpha.3-0.0.4",
   "description": "Independently switchable patches for Harness Web.",
   "private": true,
   "type": "module",
@@ -12,6 +12,9 @@
   "exports": {
     ".": "./index.js",
     "./client": "./lib/client.js",
+    "./browser-compat": "./browser-compat.js",
+    "./browser-compat/icon": "./icon.svg",
+    "./browser-compat/locale/*.json": "./locale/browser-compat/*.json",
     "./html-relative-images": "./html-relative-images.js",
     "./html-relative-images/icon": "./icon.svg",
     "./html-relative-images/locale/*.json": "./locale/html-relative-images/*.json",
@@ -21,7 +24,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "html-relative-images.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
+  "files": ["index.js", "browser-compat.js", "browser-compat-layout.js", "src/browser-compat.js", "compat", "html-relative-images.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

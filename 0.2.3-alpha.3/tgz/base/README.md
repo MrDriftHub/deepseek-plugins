@@ -12,7 +12,7 @@
 | [登录、账号与授权](../../plugins/packages/user-auth/README.md) | [dsh-plugin-user-auth-0.2.3-alpha.3-0.0.75.tgz](dsh-plugin-user-auth-0.2.3-alpha.3-0.0.75.tgz) |
 | [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.3-alpha.3-0.0.51.tgz](dsh-plugin-user-environment-0.2.3-alpha.3-0.0.51.tgz) |
 | [中央插件管理](../../plugins/packages/ui-plugin-manager/README.md) | [dsh-plugin-ui-plugin-manager-0.2.3-alpha.3-0.0.23.tgz](dsh-plugin-ui-plugin-manager-0.2.3-alpha.3-0.0.23.tgz) |
-| [Harness 补丁及 HTML 图片预览](../../plugins/packages/harness-patches/README.md) | [dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.3.tgz](dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.3.tgz) |
+| [Harness 补丁、旧 Chromium 兼容与 HTML 图片预览](../../plugins/packages/harness-patches/README.md) | [dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.4.tgz](dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.4.tgz) |
 
 ## 其他基础包
 
