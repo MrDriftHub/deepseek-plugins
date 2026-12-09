@@ -54,9 +54,9 @@ Debian helper 提供真实的 Shell 和路径，当前会话授权及工作目�
 
 智能体读取普通会话附件时，用户环境经已绑定的 SSH 执行身份接收中央附件字节流。接收端校验长度和 SHA-256 后原子发布到工作区的 `.dsh/attachment-inputs`，供该会话工具读取。原版模型投影仅拿到本次已授权并准备好的 Debian 路径。中央附件引用继续保存在会话日志，重连后按引用恢复派生文件。
 
-`account-workspace-files` 通过官方 `workspaceFiles` 协议公开本人会话的项目目录。浏览器读取按请求取得短期 SSH 作用域，Debian 读取器以固定文件句柄限制目录和范围，排除附件输入缓存。工作区搜索使用执行机上的 `rg`，文件变更通知使用可取消的轮询。
+`account-workspace-files` 通过官方 `workspaceFiles` 协议，从本人会话读取当前账号 SSH 主目录内的文件，包括项目目录之外的技能文件。相对路径和工作区搜索仍以会话目录为起点。浏览器按请求取得短期 SSH 作用域，Debian 读取器以固定文件句柄校验路径和读取范围。附件输入缓存由会话附件能力处理。工作区搜索使用执行机上的 `rg`，文件变更通知使用可取消的轮询。
 
-`account-office-preview` 保留原版右侧 Office 预览和 Typert 接口。中央服务复用原版 OfficeKit 及其渲染配置，将 PDF 返回给浏览器。文件读取按会话归属在该账号的 Debian 工作区执行，沿用固定句柄读取。在排队、读取和转换后核对路径和文件版本，账号撤权时取消请求。转换沿用 OfficeKit 的大小、并发和超时设置。认证插件通过 `platform.officePreviewAvailability.v1` 开放版本查询和自有会话的预览。
+`account-office-preview` 保留原版右侧 Office 预览和 Typert 接口。中央服务复用原版 OfficeKit 及其渲染配置，将 PDF 返回给浏览器。文件读取按会话归属在该账号的 Debian 主目录内执行，沿用固定句柄读取。在排队、读取和转换后核对路径和文件版本，账号撤权时取消请求。转换沿用 OfficeKit 的大小、并发和超时设置。认证插件通过 `platform.officePreviewAvailability.v1` 开放版本查询和自有会话的预览。
 
 原版 Profile 的 `workspace-controller` 和 `session-controller` 装配项同时提供浏览器模块。启用账号专用控制器时，使用 `isolate: { typert: true }` 隔离被替换的官方服务端入口，保留原版浏览器模块。新建会话、窗口刷新后的冷会话恢复和附件上传分别验收。
 

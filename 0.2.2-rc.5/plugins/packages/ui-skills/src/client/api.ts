@@ -130,6 +130,7 @@ export function failureKey(error: unknown, fallback: MarketKey): MarketKey {
     case 'MARKET_UNAVAILABLE': return 'unavailable'
     case 'FORBIDDEN': return 'forbidden'
     case 'INSTALL_CONFLICT': return 'conflict'
+    case 'INSTALLATION_CONFLICT': return 'installationConflict'
     case 'PUBLICATION_REMOVED': return 'removedRelease'
     case 'INVALID_ICON': return 'invalidIcon'
     case 'INVALID_ZIP': case 'INVALID_ZIP_PATH': case 'MISSING_SKILL': case 'INVALID_UPLOAD': return 'invalidZip'

@@ -170,15 +170,16 @@ const followOwnSession: RemoteAccessCondition<'session'> = ({ args, resource }) 
     : { kind: 'deny', reason: 'unsupported-session-address' }
 }
 
+// Client aliases are submitted under the registered name. These handlers
+// operate on the Agent already authorized by the session resource.
+const ownSessionCommands = new Set(['compact', 'feedback', 'goal', 'permission', 'plan'])
+
 const executeOwnSlashCommand: RemoteAccessCondition<'session'> = ({ args }) => {
   if (args === undefined) return { kind: 'allow' }
   const { line, submittedAttachments } = args
   if (typeof line === 'string' && Array.isArray(submittedAttachments) && submittedAttachments.length === 0) {
-    if (/^\/permission(?:\s|$)/u.test(line.trim())) return { kind: 'allow' }
-    if (/^\/plan(?=$|[\t\n\r ])/u.test(line)) {
-      const input = line.slice('/plan'.length).trim()
-      if (input === '' || input === 'on' || input === 'off') return { kind: 'allow' }
-    }
+    const command = /^\/([a-z][a-z0-9_-]*)(?=$|[\t\n\r ])/u.exec(line)?.[1]
+    if (command !== undefined && ownSessionCommands.has(command)) return { kind: 'allow' }
   }
   return { kind: 'deny', reason: 'unsupported-account-command' }
 }

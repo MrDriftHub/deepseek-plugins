@@ -61,7 +61,7 @@ async function directory(base, path, create) {
   return true
 }
 
-async function verifyExisting(destination, files, allowMissing = false) {
+async function verifyExisting(destination, files, { allowMissing = false, allowEditedResources = false } = {}) {
   const known = new Map(files.map(file => [file.path, Buffer.from(file.bytes, 'base64')]))
   async function walk(path, prefix) {
     const folder = await stat(path)
@@ -74,18 +74,22 @@ async function verifyExisting(destination, files, allowMissing = false) {
       }
       const expected = known.get(key)
       const original = await stat(absolute)
+      const verifyBytes = !allowEditedResources || key === 'SKILL.md'
       if (!entry.isFile() || !expected || !original?.isFile() || !owned(original)
-          || original.nlink !== 1 || original.size !== expected.length || await realpath(absolute) !== absolute) fail(22)
-      const handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      try {
-        const opened = await handle.stat()
-        if (opened.dev !== original.dev || opened.ino !== original.ino || !(await handle.readFile()).equals(expected)) fail(22)
-      } finally { await handle.close() }
+          || original.nlink !== 1 || (verifyBytes && original.size !== expected.length)
+          || await realpath(absolute) !== absolute) fail(22)
+      if (verifyBytes) {
+        const handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+        try {
+          const opened = await handle.stat()
+          if (opened.dev !== original.dev || opened.ino !== original.ino || !(await handle.readFile()).equals(expected)) fail(22)
+        } finally { await handle.close() }
+      }
       known.delete(key)
     }
   }
   await walk(destination, '')
-  if (known.size && !allowMissing) fail(22)
+  if (!allowMissing && (known.has('SKILL.md') || (!allowEditedResources && known.size > 0))) fail(22)
 }
 async function installed(destination, markdown, files) {
   if (await stat(markdown)) fail(22)
@@ -134,11 +138,12 @@ async function change(files) {
   if (action === 'uninstall') {
     if (pendingRemoval) {
       // An earlier run may have removed only part of the retired tree.
-      await verifyExisting(pendingRemoval, files, true)
+      await verifyExisting(pendingRemoval, files, { allowMissing: true, allowEditedResources: true })
       await rm(pendingRemoval, { recursive: true, force: true })
     } else if (existing) {
       await directory(home, uninstalling, true)
-      await verifyExisting(existing, files)
+      // SKILL.md identifies the managed copy. Its packaged resources can have local edits.
+      await verifyExisting(existing, files, { allowEditedResources: true })
       const retired = join(uninstalling, name)
       await rename(existing, retired)
       await rm(retired, { recursive: true, force: true })
@@ -215,7 +220,7 @@ async function updateSkillFiles(
     stdio: { stdin: { data }, stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } },
   }).done
   signal.throwIfAborted()
-  if (result.exitCode === 22) throw new MarketError('INSTALL_CONFLICT', 409)
+  if (result.exitCode === 22) throw new MarketError(action === undefined ? 'INSTALL_CONFLICT' : 'INSTALLATION_CONFLICT', 409)
   if (result.exitCode === 23) throw new MarketError('INSTALLATION_MISSING', 409)
   if (result.exitCode !== 0) throw new MarketError('MARKET_UNAVAILABLE', 503)
 }

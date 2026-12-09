@@ -10,7 +10,7 @@ import { attachmentInputDirectory, isAttachmentInputPath, isPathInside } from '.
 // the resulting file descriptor for the entire read.
 const readFile = `
 const { constants, promises: fs } = require('node:fs')
-const [workspace, path, position, amount] = process.argv.slice(1)
+const [home, path, position, amount] = process.argv.slice(1)
 const [privateParent, privateLeaf] = ${JSON.stringify(attachmentInputDirectory.split('/'))}
 const flags = constants.O_RDONLY | constants.O_NOFOLLOW
 const descriptor = handle => '/proc/self/fd/' + handle.fd
@@ -38,7 +38,7 @@ async function through(base, names) {
   }
 }
 async function main() {
-  const rootParts = workspace.startsWith('/') ? segments(workspace.slice(1)) : []
+  const rootParts = home.startsWith('/') ? segments(home.slice(1)) : []
   const fileParts = segments(path)
   const all = rootParts.concat(fileParts)
   const offset = Number(position)
@@ -48,7 +48,7 @@ async function main() {
       || (length !== undefined && (!/^\\d+$/.test(amount) || !Number.isSafeInteger(length)))) {
     throw Object.assign(Error('Invalid file request'), { code: 'ENOENT' })
   }
-  const absolute = workspace + '/' + path
+  const absolute = home + '/' + path
   let filesystem, root, directory, file
   try {
     filesystem = await fs.open('/', flags | constants.O_DIRECTORY)
@@ -56,8 +56,8 @@ async function main() {
     directory = await through(root, fileParts.slice(0, -1))
     file = await fs.open(at(directory, fileParts.at(-1)), flags | constants.O_NONBLOCK)
     const verify = async () => {
-      if (await fs.readlink(descriptor(root)) !== workspace || await fs.readlink(descriptor(file)) !== absolute) {
-        throw Object.assign(Error('Workspace or file moved'), { code: 'ENOENT' })
+      if (await fs.readlink(descriptor(root)) !== home || await fs.readlink(descriptor(file)) !== absolute) {
+        throw Object.assign(Error('Account home or file moved'), { code: 'ENOENT' })
       }
     }
     await verify()
@@ -100,7 +100,8 @@ export async function* readWorkspaceFile(
   request: WorkspaceFileRequest, path: string, range: { offset: number; length: number } | undefined,
   caller?: AbortSignal,
 ): AsyncIterable<Buffer> {
-  if (!isPathInside(request.root, path) || path === request.root || isAttachmentInputPath(path)) {
+  const { home } = request.execution
+  if (!isPathInside(home, path) || path === home || isAttachmentInputPath(path)) {
     throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
   }
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(readerTimeoutMs), ...caller === undefined ? [] : [caller]])
@@ -109,7 +110,7 @@ export async function* readWorkspaceFile(
   if (!posix.isAbsolute(node)) throw new FsError('Workspace reader executable is unavailable', 'FS_IO_ERROR')
   request.check()
   const reader = provider.spawn({
-    argv: [node, '-e', readFile, '--', request.root, posix.relative(request.root, path),
+    argv: [node, '-e', readFile, '--', home, posix.relative(home, path),
       String(range?.offset ?? 0), range === undefined ? 'all' : String(range.length)],
     cwd: '/',
     env: { NODE_OPTIONS: undefined, NODE_PATH: undefined },

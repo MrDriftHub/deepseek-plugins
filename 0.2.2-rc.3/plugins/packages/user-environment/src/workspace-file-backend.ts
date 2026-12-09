@@ -15,7 +15,7 @@ const pollIntervalMs = 2_000
 
 export interface WorkspaceFileRequest {
   readonly execution: SshExecutionScope
-  readonly root: string
+  readonly workspaceRoot: string
   readonly signal: AbortSignal
   readonly searchExecutable?: WorkspaceSearchExecutable
   check(): void
@@ -36,8 +36,8 @@ function checkPath(request: WorkspaceFileRequest, path: string): void {
   if (isAttachmentInputPath(path)) {
     throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
   }
-  if (!posix.isAbsolute(path) || path.includes('\0') || !isPathInside(request.root, path)) {
-    throw new RemoteError('workspace-file/outside-workspace', 'Path is outside the workspace', { path })
+  if (!posix.isAbsolute(path) || path.includes('\0') || !isPathInside(request.execution.home, path)) {
+    throw new RemoteError('workspace-file/outside-workspace', 'Path is outside the account home directory', { path })
   }
 }
 
@@ -49,7 +49,7 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
 
   override async resolve(path: string, options?: Parameters<FileSystem['resolve']>[1]): Promise<FsTarget> {
     const request = requestOf(this.requests)
-    const cwd = options?.cwd ?? request.root
+    const cwd = options?.cwd ?? request.workspaceRoot
     checkPath(request, cwd)
     checkPath(request, posix.resolve(cwd, path))
     const target = await super.resolve(path, { cwd, signal: options?.signal ?? request.signal })
@@ -59,7 +59,7 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
 
   override async lstat(path: string, options?: Parameters<FileSystem['lstat']>[1], signal?: AbortSignal) {
     const request = requestOf(this.requests)
-    const cwd = options?.cwd ?? request.root
+    const cwd = options?.cwd ?? request.workspaceRoot
     await this.resolve(path, { cwd, signal })
     return super.lstat(path, { cwd }, signal ?? request.signal)
   }
@@ -102,7 +102,7 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
     return entries.filter(entry => {
       const physical = this.processPath(entry.target)
       return !isAttachmentInputPath(posix.join(directory, entry.name))
-        && !isAttachmentInputPath(physical) && isPathInside(request.root, physical)
+        && !isAttachmentInputPath(physical) && isPathInside(request.execution.home, physical)
     })
   }
 
@@ -193,7 +193,7 @@ export class WorkspaceSearchSubprocess extends AccountSubprocess {
     const request = requestOf(this.requests)
     const [executable, noConfig] = spec.argv
     const approved = request.searchExecutable
-    if (approved === undefined || executable !== approved.packaged || noConfig !== '--no-config' || spec.cwd !== request.root) {
+    if (approved === undefined || executable !== approved.packaged || noConfig !== '--no-config' || spec.cwd !== request.workspaceRoot) {
       throw new RemoteError('workspace-file/search-failed', 'Workspace file search could not be started', {})
     }
     return super.spawn(workspaceSearchSpec(approved, spec))

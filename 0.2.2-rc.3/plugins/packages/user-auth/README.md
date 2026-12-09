@@ -14,6 +14,8 @@ Web 直连允许本机回环地址。服务器网关部署由网关验证浏览�
 
 中央组合通过 `dsh-plugin-user-auth/native-access` 注册 `dshAccount` 资源授权策略。工作区归属来自 `platform.workspaceOwnership.v1`，会话归属来自 `platform.sessionOwnership.v1`。只有工作区适配器启用了账号隔离的创建入口，才开放 `workspace/create` 和 `workspace/initializeDefault`。会话创建要求账号专用会话入口已就绪，请求引用的工作区和已有会话均须属于本账号。状态撤回或登录会话失效时收回相应权限。
 
+本人会话支持原版的 `/compact`、`/feedback`、`/goal`、`/permission` 和 `/plan` 文本命令。权限按实际会话 ID 检查，由原版命令处理输入和会话状态。
+
 Office 预览由 `platform.officePreviewAvailability.v1` 的 `{version:1}` 就绪状态启用。当前已认证且可访问自己系统的账号可读取全局 `officeKit/generation`；`officeKit/render` 只授予本账号拥有的会话，官方调用参数 `workspaceFileScopeId` 仍按会话资源校验。管理员不因此取得其他账号的预览权限。不授予全局渲染、转换或引擎管理操作；Office 服务挂载、撤回、会话归属变化及登录撤权会刷新原生授权。文件读取和转换仍由对应能力所有者执行，认证插件不读取文件、转换文档或修改执行环境。
 
 ## 企业部署管理员

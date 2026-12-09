@@ -58,5 +58,5 @@ node plugins/scripts/check-packages.mjs harness-patches
 | `utils_prompt-enhancer` | [dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.26.tgz](../tgz/dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.26.tgz) |
 | `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.5-0.8.37.tgz](../tgz/dsh-plugin-tool_databases-0.2.2-rc.5-0.8.37.tgz) |
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz](../tgz/dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz) |
-| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.5-0.0.29.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.5-0.0.29.tgz) |
+| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.5-0.0.30.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.5-0.0.30.tgz) |
 | `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz) |

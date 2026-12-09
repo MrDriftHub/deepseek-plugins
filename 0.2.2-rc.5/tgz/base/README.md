@@ -9,8 +9,8 @@
 | [PostgreSQL 文件与附件](../../plugins/packages/fs-postgres/README.md) | [dsh-plugin-fs-postgres-0.2.2-rc.5-0.0.31.tgz](dsh-plugin-fs-postgres-0.2.2-rc.5-0.0.31.tgz) |
 | [PostgreSQL 应用和会话持久化](../../plugins/packages/persistence-postgres/README.md) | [dsh-plugin-persistence-postgres-0.2.2-rc.5-0.0.29.tgz](dsh-plugin-persistence-postgres-0.2.2-rc.5-0.0.29.tgz) |
 | [共享模型设置](../../plugins/packages/ui-model/README.md) | [dsh-plugin-ui-model-0.2.2-rc.5-0.0.41.tgz](dsh-plugin-ui-model-0.2.2-rc.5-0.0.41.tgz) |
-| [登录、账号与授权](../../plugins/packages/user-auth/README.md) | [dsh-plugin-user-auth-0.2.2-rc.5-0.0.73.tgz](dsh-plugin-user-auth-0.2.2-rc.5-0.0.73.tgz) |
-| [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.2-rc.5-0.0.50.tgz](dsh-plugin-user-environment-0.2.2-rc.5-0.0.50.tgz) |
+| [登录、账号与授权](../../plugins/packages/user-auth/README.md) | [dsh-plugin-user-auth-0.2.2-rc.5-0.0.74.tgz](dsh-plugin-user-auth-0.2.2-rc.5-0.0.74.tgz) |
+| [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.2-rc.5-0.0.51.tgz](dsh-plugin-user-environment-0.2.2-rc.5-0.0.51.tgz) |
 | [中央插件管理](../../plugins/packages/ui-plugin-manager/README.md) | [dsh-plugin-ui-plugin-manager-0.2.2-rc.5-0.0.23.tgz](dsh-plugin-ui-plugin-manager-0.2.2-rc.5-0.0.23.tgz) |
 | [Harness 补丁及 HTML 图片预览](../../plugins/packages/harness-patches/README.md) | [dsh-plugin-harness-patches-0.2.2-rc.5-0.0.3.tgz](dsh-plugin-harness-patches-0.2.2-rc.5-0.0.3.tgz) |
 

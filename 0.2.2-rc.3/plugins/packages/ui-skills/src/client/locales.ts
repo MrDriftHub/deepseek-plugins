@@ -15,7 +15,7 @@ export const zh = {
   useCount: '使用 {count} 次', installCount: '安装 {count} 次',
   fileCount: '{count} 个文件', dateLocale: 'zh-CN', skillSwitch: '启用「{name}」', skillActions: '「{name}」的更多操作',
   preview: '预览', viewSkill: '查看', uninstall: '卸载', uninstalling: '卸载中…', uninstalled: '技能已卸载。',
-  confirmUninstall: '卸载「{name}」？', uninstallDetail: '卸载后，你的智能体将无法调用此技能。',
+  confirmUninstall: '卸载「{name}」？', uninstallDetail: '卸载将删除个人副本及其中的修改。',
   delete: '删除', deleting: '删除中…', deleted: '技能已从商店删除。', deleteFailed: '删除失败。',
   confirmDelete: '删除「{name}」？', deleteDetail: '从技能商店移除此技能，已安装的个人副本可继续使用。',
   skillEnabled: '技能已启用。', skillDisabled: '技能已停用。',
@@ -25,7 +25,7 @@ export const zh = {
   invalidZip: '请选择包含有效 SKILL.md 的 ZIP 技能包。', packageSize: '技能包超过允许大小。',
   invalidIcon: '请选择不超过 256 KB 的 PNG、JPEG 或 WebP 图标。',
   publishFailed: '发布失败。', installFailed: '安装失败。',
-  conflict: '已有同名技能。', removedRelease: '此版本已下架，请上传新版本。',
+  conflict: '已有同名技能。', installationConflict: '技能目录与安装记录不一致。', removedRelease: '此版本已下架，请上传新版本。',
   unavailable: '技能商店暂时不可用', missing: '技能已不可用。',
 }
 
@@ -41,7 +41,7 @@ export const en: Record<keyof typeof zh, string> = {
   useCount: 'Uses {count}', installCount: 'Installs {count}',
   fileCount: 'Files {count}', dateLocale: 'en-US', skillSwitch: 'Enable “{name}”', skillActions: 'More actions for “{name}”',
   preview: 'Preview', viewSkill: 'View', uninstall: 'Uninstall', uninstalling: 'Uninstalling…', uninstalled: 'Skill uninstalled.',
-  confirmUninstall: 'Uninstall “{name}”?', uninstallDetail: 'Your agent will no longer be able to use this skill.',
+  confirmUninstall: 'Uninstall “{name}”?', uninstallDetail: 'Uninstalling deletes your personal copy and any local changes.',
   delete: 'Delete', deleting: 'Deleting…', deleted: 'Skill removed from the store.', deleteFailed: 'Could not remove the skill.',
   confirmDelete: 'Delete “{name}”?', deleteDetail: 'This removes the skill from the store. Existing personal installations remain available.',
   skillEnabled: 'Skill enabled.', skillDisabled: 'Skill disabled.',
@@ -51,7 +51,7 @@ export const en: Record<keyof typeof zh, string> = {
   invalidZip: 'Choose a ZIP skill package containing a valid SKILL.md.', packageSize: 'The skill package exceeds the size limit.',
   invalidIcon: 'Choose a PNG, JPEG, or WebP icon up to 256 KB.',
   publishFailed: 'Could not publish the skill.', installFailed: 'Could not install the skill.',
-  conflict: 'A skill with the same name already exists.', removedRelease: 'This version was removed. Upload a new version.',
+  conflict: 'A skill with the same name already exists.', installationConflict: 'The skill directory does not match the installation record.', removedRelease: 'This version was removed. Upload a new version.',
   unavailable: 'The skill store is temporarily unavailable', missing: 'This skill is no longer available.',
 }
 
