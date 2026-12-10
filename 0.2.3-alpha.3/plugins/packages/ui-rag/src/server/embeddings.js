@@ -1,0 +1,69 @@
+import { createHash } from 'node:crypto'
+import { requireValue, RagError } from './state.js'
+
+export function indexKey(settings) {
+  const { provider, address, model, dimension } = settings.model
+  const { engine, address: store, metric } = settings.store
+  return createHash('sha256')
+    .update(JSON.stringify([provider, address, model, dimension, engine, store, metric]))
+    .digest('hex')
+}
+export function validateVectors(vectors, count, dimension = 0) {
+  const size = vectors?.[0]?.length
+  requireValue(
+    Array.isArray(vectors) &&
+      vectors.length === count &&
+      Number.isInteger(size) &&
+      size > 0 &&
+      size <= 16000 &&
+      (!dimension || size === dimension) &&
+      vectors.every(
+        (v) =>
+          Array.isArray(v) &&
+          v.length === size &&
+          v.every((n) => Number.isFinite(n) && Number.isFinite(Math.fround(n))) &&
+          v.some((n) => n !== 0),
+      ),
+    422,
+    '模型返回的向量数量、数值或维度不正确',
+  )
+  return vectors
+}
+export async function embed(config, key, texts, signal, query = false) {
+  requireValue(config.address && config.model, 409, '请管理员先配置向量模型')
+  const active = AbortSignal.any([signal, AbortSignal.timeout(45_000)])
+  const transport = (input, init = {}) =>
+    fetch(input, {
+      ...init,
+      redirect: 'error',
+      signal: init.signal ? AbortSignal.any([active, init.signal]) : active,
+    })
+  let client
+  if (config.provider === 'ollama') {
+    const { OllamaEmbeddings } = await import('@langchain/ollama')
+    client = new OllamaEmbeddings({
+      model: config.model,
+      baseUrl: config.address,
+      maxRetries: 0,
+      headers: key ? { Authorization: 'Bearer ' + key } : {},
+      fetch: transport,
+    })
+  } else {
+    const { OpenAIEmbeddings } = await import('@langchain/openai')
+    client = new OpenAIEmbeddings({
+      model: config.model,
+      apiKey: key || 'local',
+      maxRetries: 0,
+      stripNewLines: false,
+      encodingFormat: 'float',
+      configuration: { baseURL: config.address, fetch: transport },
+    })
+  }
+  try {
+    const values = query ? [await client.embedQuery(texts[0])] : await client.embedDocuments(texts)
+    return validateVectors(values, texts.length, config.dimension)
+  } catch (e) {
+    if (e instanceof RagError) throw e
+    throw new RagError(502, '向量模型请求失败，请检查地址、模型和凭据')
+  }
+}

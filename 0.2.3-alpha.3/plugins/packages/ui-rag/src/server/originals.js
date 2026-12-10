@@ -1,0 +1,158 @@
+import { createHash } from 'node:crypto'
+import { join, posix } from 'node:path'
+import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { MAX_BYTES, extension, ownerOf, requireValue, types } from './state.js'
+
+export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
+
+const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const validId = new RegExp('^' + uuid + '$')
+const referencePattern = new RegExp('^\\.rag/(' + uuid + ')/(' + uuid + ')\\.(pdf|docx|md|txt)$')
+
+function idPart(value) {
+  requireValue(
+    typeof value === 'string' && value.length === 36 && validId.test(value),
+    409,
+    '知识库文件标识无效',
+  )
+  return value
+}
+function basename(doc) {
+  const ext = extension(doc.name)
+  requireValue(Object.hasOwn(types, ext), 409, '知识库原件类型无效')
+  return idPart(doc.id) + '.' + ext
+}
+export const fileReference = (doc) => '.rag/' + idPart(doc.libraryId) + '/' + basename(doc)
+export function referenceId(path) {
+  const match = typeof path === 'string' && referencePattern.exec(path)
+  requireValue(match && match[0] === path, 400, '请输入检索结果中的知识库文件路径')
+  return match[2]
+}
+
+export async function openOriginals(ctx, namespace) {
+  const root = dshHomePath('ui-rag', idPart(namespace))
+  const scope = ctx.isolate('fs')
+  const fiber = scope.plugin(LocalFileSystem, { cwd: root })
+  try {
+    await fiber.await()
+  } catch (e) {
+    await fiber.dispose()
+    throw e
+  }
+  const fs = scope.get('fs')
+  const managed = originalFiles((doc, visibility, signal, work) => {
+    const space =
+      visibility === 'public' ? join(root, 'public') : join(root, 'accounts', idPart(ownerOf(doc)))
+    return work(fs, join(space, '.rag', idPart(doc.libraryId)), join, signal)
+  })
+  // Only the upgrade path opens an old SSH file. New originals never enter an execution scope.
+  const legacy = originalFiles(async (doc, visibility, signal, work) => {
+    if (visibility === 'public') return work(fs, join(root, 'public'), join, signal)
+    const service = ctx.get('platform.workspaceExecution.v1')
+    requireValue(service?.version === 1, 503, '个人空间服务尚未就绪')
+    const account = await service.openScope(doc.authorId, signal)
+    try {
+      return await work(
+        account.context.get('fs'),
+        posix.join(account.home, '知识库'),
+        posix,
+        account.connectionSignal ? AbortSignal.any([signal, account.connectionSignal]) : signal,
+        account.home,
+      )
+    } finally {
+      await account.dispose()
+    }
+  })
+  return { ...managed, ...legacyMigration(managed, legacy), close: () => fiber.dispose() }
+}
+
+export function legacyMigration(managed, legacy) {
+  return {
+    async adopt(doc, signal) {
+      let found = false
+      // A visibility change interrupted before its commit may have a copy in either space.
+      for (const vis of new Set([doc.visibility, doc.target].filter(Boolean))) {
+        const bytes = await legacy.readIfPresent(doc, vis, signal)
+        if (bytes) {
+          await managed.write(doc, vis, bytes, signal)
+          await managed.read(doc, vis, signal)
+          await legacy.removeVerified(doc, vis, signal)
+          found = true
+        } else if (await managed.readIfPresent(doc, vis, signal)) found = true
+      }
+      requireValue(found || doc.status === 'deleting', 409, '原件尚未迁移，请核对原存储')
+    },
+    async removeLegacy(doc, signal) {
+      for (const vis of new Set([doc.visibility, doc.target].filter(Boolean)))
+        await legacy.removeVerified(doc, vis, signal)
+    },
+  }
+}
+export function originalFiles(withSpace) {
+  async function target(doc, visibility, signal, action) {
+    return withSpace(doc, visibility, signal, async (fs, root, path, active, home) => {
+      const resolvePath = typeof path === 'function' ? path : path.join
+      const expected = resolvePath(root, basename(doc))
+      const base = await fs.resolve(root, { signal: active })
+      const file = await fs.resolve(expected, { signal: active })
+      requireValue(
+        fs.contains(base, file) && fs.processPath(file) === expected && fs.processPath(base) === root,
+        409,
+        '文件目录已变更',
+      )
+      if (home)
+        requireValue(fs.contains(await fs.resolve(home, { signal: active }), base), 403, '个人空间路径无效')
+      return action(fs, file, active, home ? { mode: 'workspace-write', workspaceRoot: home } : undefined)
+    })
+  }
+  async function checkedBytes(fs, file, active, doc) {
+    const bytes = Buffer.from(await fs.readBytes(file, active, MAX_BYTES))
+    requireValue(digest(bytes) === doc.digest, 409, '原文件已在存储端修改，请核对原件')
+    return bytes
+  }
+  async function read(doc, visibility, signal) {
+    return target(doc, visibility, signal, (fs, file, active) => checkedBytes(fs, file, active, doc))
+  }
+  async function remove(doc, visibility, signal, verify) {
+    return target(doc, visibility, signal, async (fs, file, active, policy) => {
+      const stat = await fs.stat(file, active)
+      if (!stat) return
+      if (verify) await checkedBytes(fs, file, active, doc)
+      await fs.deleteFile(file, { version: stat.version }, active, policy)
+    })
+  }
+  return {
+    read,
+    readIfPresent(doc, visibility, signal) {
+      return target(doc, visibility, signal, async (fs, file, active) =>
+        (await fs.stat(file, active)) ? checkedBytes(fs, file, active, doc) : undefined,
+      )
+    },
+    async write(doc, visibility, bytes, signal) {
+      requireValue(digest(bytes) === doc.digest, 409, '原文件校验失败')
+      await target(doc, visibility, signal, async (fs, file, active, policy) => {
+        if (await fs.stat(file, active)) {
+          requireValue(
+            digest(await fs.readBytes(file, active, MAX_BYTES)) === doc.digest,
+            409,
+            '目标文件冲突',
+          )
+        } else await fs.writeBytes(file, bytes, { kind: 'createIfAbsent' }, active, policy)
+      })
+    },
+    remove(doc, visibility, signal) {
+      return remove(doc, visibility, signal, false)
+    },
+    removeVerified(doc, visibility, signal) {
+      return remove(doc, visibility, signal, true)
+    },
+    async move(doc, from, to, signal) {
+      // Retried after a crash between source removal and publishing the new ACL.
+      const bytes = await this.readIfPresent(doc, from, signal)
+      if (bytes) await this.write(doc, to, bytes, signal)
+      await read(doc, to, signal)
+      if (bytes) await this.removeVerified(doc, from, signal)
+    },
+  }
+}

@@ -1,0 +1,740 @@
+import {
+  canRead,
+  choice,
+  defaultChunking,
+  extension,
+  fileName,
+  MAX_BYTES,
+  missing,
+  newId,
+  now,
+  ownerOf,
+  RagError,
+  requireValue,
+  string,
+  visibilityOf,
+  WriteQueue,
+} from './state.js'
+import { digest, fileReference, referenceId } from './originals.js'
+import { retireAccounts } from './retirement.js'
+import { embed, indexKey } from './embeddings.js'
+import { parseDocument } from './parse.js'
+import { rerank } from './rerank.js'
+import { fuse, lexicalSearch } from './retrieval.js'
+import { RagSettings, settingsView } from './settings.js'
+import { vectorStores, VectorAccess, withVectors } from './vectors.js'
+
+const rows = (table) => Array.from(table.entries(), (entry) => entry[1])
+const readableDoc = (doc) =>
+  doc && doc.retiredAt === undefined && !['uploading', 'moving', 'deleting', 'archived'].includes(doc.status)
+const generationOf = (doc) => doc.generation || doc.id
+const safeError = (e) => (e instanceof RagError ? e.message : '处理失败，请检查文件服务后重试')
+
+export class KnowledgeBase {
+  constructor(
+    repo,
+    files,
+    credentials,
+    { engines = vectorStores, parse = parseDocument, lifecycle, administrator } = {},
+  ) {
+    Object.assign(this, { repo, files, engines, parse, lifecycle, administrator })
+    this.config = new RagSettings(repo, credentials, engines)
+    this.vectorAccess = new VectorAccess(engines)
+    this.writer = new WriteQueue()
+    this.terms = new WeakMap()
+    this.lifetime = new AbortController()
+    this.signal = this.lifetime.signal
+    this.worker = null
+    this.maintenance = null
+    this.wake = false
+  }
+  library(user, id, owner = false) {
+    const lib = this.repo.libraries.get(id)
+    if (!canRead(lib, user.id) || (lib.closing && ownerOf(lib) !== user.id)) missing()
+    if (owner && ownerOf(lib) !== user.id) throw new RagError(403, '无权修改此知识库')
+    return lib
+  }
+  document(user, id, owner = false) {
+    const doc = this.repo.docs.get(id)
+    if (!canRead(doc, user.id)) missing()
+    const lib = this.library(user, doc.libraryId)
+    if ((!this.published(doc) || lib.closing) && !owner) missing()
+    if (owner && ownerOf(doc) !== user.id) throw new RagError(403, '无权修改此文档')
+    return doc
+  }
+  published(doc) {
+    return readableDoc(doc) && (!this.files.adopt || doc.storage === 'managed')
+  }
+  list(user) {
+    const disabled = new Set(this.repo.excluded.get(user.id) || [])
+    const counts = new Map()
+    for (const doc of rows(this.repo.docs)) {
+      if (canRead(doc, user.id) && (this.published(doc) || (ownerOf(doc) === user.id && readableDoc(doc))))
+        counts.set(doc.libraryId, 1 + (counts.get(doc.libraryId) || 0))
+    }
+    return rows(this.repo.libraries)
+      .filter((lib) => canRead(lib, user.id) && (!lib.closing || ownerOf(lib) === user.id))
+      .map((lib) => ({
+        id: lib.id,
+        name: lib.name,
+        description: lib.description,
+        author: lib.author,
+        visibility: lib.visibility,
+        owned: ownerOf(lib) === user.id,
+        enabled: !disabled.has(lib.id),
+        count: counts.get(lib.id) || 0,
+        closing: !!lib.closing,
+      }))
+  }
+  docs(user, libId) {
+    this.library(user, libId)
+    return rows(this.repo.docs)
+      .filter(
+        (doc) =>
+          doc.libraryId === libId &&
+          canRead(doc, user.id) &&
+          (this.published(doc) || ownerOf(doc) === user.id),
+      )
+      .sort((a, b) => b.updated.localeCompare(a.updated))
+      .map((doc) => ({
+        id: doc.id,
+        name: doc.name,
+        author: doc.author,
+        owned: ownerOf(doc) === user.id,
+        visibility: doc.visibility,
+        updated: doc.updated,
+        status: this.files.adopt && !doc.storage && readableDoc(doc) ? 'moving' : doc.status,
+        rebuilding: !!doc.rebuild,
+        textOnly: doc.status === 'ready' && !doc.indexKey,
+        message: ownerOf(doc) === user.id ? doc.message : undefined,
+      }))
+  }
+  async libraryAction(user, action, input, check) {
+    return this.writer.run(async () => {
+      check()
+      const old = action === 'create' ? null : this.library(user, input.id, action !== 'toggle')
+      if (action === 'toggle') {
+        requireValue(typeof input.enabled === 'boolean', 400, '开关状态无效')
+        const excluded = new Set(this.repo.excluded.get(user.id) || [])
+        if (input.enabled) excluded.delete(old.id)
+        else excluded.add(old.id)
+        await this.repo.excluded.put(user.id, [...excluded])
+        return { id: old.id }
+      }
+      const documents = old
+        ? rows(this.repo.docs).filter((d) => d.libraryId === old.id && d.retiredAt === undefined)
+        : []
+      if (action === 'delete') {
+        requireValue(!documents.length, 409, '请先移除库内文档，各文档由其作者管理')
+        await this.repo.libraries.delete(old.id)
+        return {}
+      }
+      choice(action, ['create', 'edit'], '知识库操作')
+      const visibility = visibilityOf(input.visibility)
+      const lib = {
+        ...old,
+        id: old?.id || newId(),
+        authorId: old?.authorId || user.id,
+        author: old?.author || user.name,
+        name: string(input.name, 100, '名称'),
+        description: string(input.description, 1000, '简介'),
+        updated: now(),
+        visibility,
+      }
+      if (old?.closing || (old?.visibility === 'public' && visibility === 'private')) {
+        requireValue(
+          visibility === 'private' && documents.every((d) => ownerOf(d) === user.id),
+          409,
+          '含其他作者的文档，需由作者移出后再设为私有',
+        )
+        requireValue(
+          documents.every((d) => !['deleting', 'uploading'].includes(d.status)),
+          409,
+          '请先完成库内正在处理的文件操作',
+        )
+        await this.repo.libraries.put(lib.id, { ...lib, closing: true })
+        await this.finishPrivate(lib, this.signal)
+      } else await this.repo.libraries.put(lib.id, lib)
+      return { id: lib.id }
+    })
+  }
+  async finishPrivate(lib, signal) {
+    for (const doc of rows(this.repo.docs).filter(
+      (d) => d.libraryId === lib.id && d.retiredAt === undefined,
+    )) {
+      if (doc.visibility === 'public' || doc.target) await this.move(doc, 'private', signal)
+    }
+    await this.repo.libraries.put(lib.id, { ...lib, closing: false })
+  }
+  async upload(user, libId, name, visibility, bytes, check, signal) {
+    name = fileName(name)
+    visibility = visibilityOf(visibility)
+    requireValue(bytes.length > 0 && bytes.length <= MAX_BYTES, 413, '文件大小须在 1 字节至 8 MiB 之间')
+    const id = await this.writer.run(async () => {
+      check()
+      const lib = this.library(user, libId)
+      requireValue(
+        !lib.closing && (lib.visibility === 'public' || visibility === 'private'),
+        409,
+        '私有库仅接收私有文档',
+      )
+      const doc = {
+        id: newId(),
+        storage: 'managed',
+        libraryId: libId,
+        name,
+        visibility,
+        authorId: user.id,
+        author: user.name,
+        updated: now(),
+        size: bytes.length,
+        digest: digest(bytes),
+        chunking: this.repo.settings.get().chunking || defaultChunking,
+        status: 'uploading',
+      }
+      await this.repo.docs.put(doc.id, doc)
+      try {
+        await this.files.write(doc, visibility, bytes, signal)
+        check()
+        signal.throwIfAborted()
+        await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
+      } catch (e) {
+        await this.repo.docs.put(doc.id, { ...doc, status: 'deleting' })
+        try {
+          await this.finishDelete(doc)
+        } catch {
+          /* the durable deletion is retried on restart */
+        }
+        throw e
+      }
+      return doc.id
+    })
+    this.kick()
+    return { id }
+  }
+  async move(doc, to, signal) {
+    doc = await this.adopt(doc)
+    if (doc.visibility === to && !doc.target) return
+    if (doc.target && doc.target !== to) {
+      await this.move(doc, doc.target, signal)
+      doc = this.repo.docs.get(doc.id)
+    }
+    if (doc.visibility === to) return
+    const changing = { ...doc, status: 'moving', target: to, updated: now() }
+    await this.repo.docs.put(doc.id, changing)
+    await this.files.move(doc, doc.visibility, to, signal)
+    this.checkPublication(doc, to)
+    const { target, message, ...moved } = changing
+    await this.repo.docs.put(doc.id, {
+      ...moved,
+      visibility: to,
+      status: !doc.rebuild && doc.indexKey ? 'ready' : 'queued',
+    })
+    this.kick()
+  }
+  checkPublication(doc, visibility) {
+    // An interrupted private-to-public move can finish copying after the uploader is revoked.
+    if (visibility !== 'public' || !this.lifecycle) return
+    const lifecycle = this.lifecycle()
+    requireValue(
+      lifecycle?.version === 1 && lifecycle.state(ownerOf(doc))?.status === 'active',
+      409,
+      '账号权限待确认，文档尚未公开',
+    )
+  }
+  async finishDelete(doc) {
+    await this.files.remove(doc, doc.visibility, this.signal)
+    if (doc.target) await this.files.remove(doc, doc.target, this.signal)
+    if (this.files.removeLegacy && !doc.storage) await this.files.removeLegacy(doc, this.signal)
+    await this.repo.chunks.delete(generationOf(doc))
+    if (doc.rebuild) await this.repo.chunks.delete(doc.rebuild.generation)
+    await this.repo.docs.delete(doc.id)
+    this.kick()
+  }
+  async recoverUpload(doc, signal) {
+    await this.files.read(doc, doc.visibility, signal)
+    this.checkPublication(doc, doc.visibility)
+    await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
+  }
+  async docAction(user, action, input, check, signal) {
+    await this.writer.run(async () => {
+      check()
+      let doc = this.document(user, input.id, true)
+      if (action !== 'delete' && doc.status !== 'deleting') doc = await this.adopt(doc)
+      if (action === 'retry' && doc.status === 'uploading') {
+        await this.recoverUpload(doc, signal)
+        return
+      }
+      if (action === 'delete' || (action === 'retry' && doc.status === 'deleting')) {
+        await this.repo.docs.put(doc.id, { ...doc, status: 'deleting' })
+        await this.finishDelete(doc)
+        return
+      }
+      if (action === 'visibility' || (action === 'retry' && doc.status === 'moving')) {
+        requireValue(readableDoc(doc) || doc.status === 'moving', 409, '请先完成当前文件操作')
+        const to = visibilityOf(doc.target || input.visibility),
+          lib = this.library(user, doc.libraryId)
+        requireValue(lib.visibility === 'public' || to === 'private', 409, '私有库仅接收私有文档')
+        await this.move(doc, to, signal)
+        return
+      }
+      requireValue(readableDoc(doc), 409, '文件操作尚未完成')
+      if (action === 'rename') {
+        const name = fileName(input.name)
+        requireValue(extension(name) === extension(doc.name), 400, '请保留文件扩展名')
+        await this.repo.docs.put(doc.id, { ...doc, name, updated: now() })
+        return
+      }
+      choice(action, ['retry'], '文档操作')
+      await this.repo.docs.put(doc.id, { ...doc, status: 'queued', message: undefined })
+    })
+    this.kick()
+    return {}
+  }
+  async original(user, id, check, signal) {
+    const doc = this.document(user, id)
+    const bytes = await this.files.read(doc, doc.visibility, signal)
+    check()
+    signal.throwIfAborted()
+    const current = this.document(user, id)
+    requireValue(
+      current.digest === doc.digest && current.visibility === doc.visibility,
+      409,
+      '文档已更新，请重新打开',
+    )
+    return { bytes, doc: current }
+  }
+  async readReference(user, { path, page, offset = 0 }, check, signal) {
+    const id = referenceId(path)
+    const permitted = () => {
+      check()
+      signal.throwIfAborted()
+      const doc = this.document(user, id)
+      if (fileReference(doc) !== path || this.repo.excluded.get(user.id)?.includes(doc.libraryId)) missing()
+      return doc
+    }
+    const doc = permitted()
+    requireValue(Number.isSafeInteger(offset) && offset >= 0, 400, '起始位置无效')
+    if (page !== undefined)
+      requireValue(
+        Number.isSafeInteger(page) && page > 0 && extension(doc.name) === 'pdf',
+        400,
+        '请指定有效的 PDF 页码',
+      )
+    const { bytes } = await this.original(user, id, permitted, signal)
+    const sections = await this.parse(doc.name, bytes, signal, {
+      strategy: 'structure',
+      size: 1500,
+      overlap: 0,
+    })
+    const current = permitted()
+    const selected = page === undefined ? sections : sections.filter((part) => part.page === page)
+    const end = offset + 4
+    return {
+      path,
+      name: current.name,
+      library: this.library(user, current.libraryId).name,
+      author: current.author,
+      sections: selected.slice(offset, end),
+      ...(end < selected.length ? { nextOffset: end } : {}),
+    }
+  }
+  async settings(tab, body, test, check, signal) {
+    if (!tab) return settingsView(this.repo.settings.get(), this.engines)
+    const result = await this.writer.run(async () => {
+      check()
+      const saved = await this.config.update(tab, body, test, signal, check)
+      if (!test && (tab === 'model' || tab === 'store')) {
+        for (const doc of rows(this.repo.docs))
+          if (doc.status === 'failed') await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
+      }
+      return saved
+    })
+    if (!test && (tab === 'model' || tab === 'store')) this.kick()
+    return result
+  }
+  async rebuildLibrary(user, id, check) {
+    await this.writer.run(async () => {
+      check()
+      const lib = this.library(user, id)
+      requireValue(!lib.closing, 409, '知识库正在调整可见范围')
+      const chunking = this.repo.settings.get().chunking || defaultChunking
+      const targets = rows(this.repo.docs)
+        .filter((doc) => doc.libraryId === id && doc.status !== 'deleting' && doc.retiredAt === undefined)
+        .map((doc) => ({ id: doc.id, generation: newId() }))
+      const pending = { ...lib, rebuildJob: { chunking, targets } }
+      await this.repo.libraries.put(id, pending)
+      await this.scheduleRebuild(pending)
+    })
+    this.kick()
+    return {}
+  }
+  async scheduleRebuild(lib) {
+    const { rebuildJob, ...rest } = lib
+    for (const { id, generation } of rebuildJob.targets) {
+      const doc = this.repo.docs.get(id)
+      if (
+        !doc ||
+        doc.libraryId !== lib.id ||
+        doc.status === 'deleting' ||
+        doc.retiredAt !== undefined ||
+        doc.generation === generation ||
+        doc.rebuild?.generation === generation
+      )
+        continue
+      await this.repo.docs.put(id, {
+        ...doc,
+        rebuild: { generation, chunking: rebuildJob.chunking },
+        status: readableDoc(doc) ? 'queued' : doc.status,
+        message: undefined,
+      })
+    }
+    await this.repo.libraries.put(lib.id, rest)
+  }
+  async adopt(doc) {
+    if (doc.storage === 'managed' || !this.files.adopt) return doc
+    await this.files.adopt(doc, this.signal)
+    const managed = { ...doc, storage: 'managed' }
+    await this.repo.docs.put(doc.id, managed)
+    return managed
+  }
+  maintain(time = Date.now(), restarting = false) {
+    if (this.maintenance || this.signal.aborted) return this.maintenance
+    this.maintenance = this.writer
+      .run(async () => {
+        await retireAccounts(this, this.lifecycle?.(), this.administrator, time)
+        for (let doc of rows(this.repo.docs)) {
+          this.signal.throwIfAborted()
+          if (doc.retiredAt !== undefined) continue
+          try {
+            if (doc.status === 'deleting') {
+              await this.finishDelete(doc)
+              continue
+            }
+            doc = await this.adopt(doc)
+            if (doc.status === 'uploading') await this.recoverUpload(doc, this.signal)
+            else if (doc.status === 'moving') await this.move(doc, doc.target, this.signal)
+            else if (restarting && doc.status === 'indexing')
+              await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
+          } catch {
+            /* Keep the intent and retry when the file service is available. */
+          }
+        }
+        for (let lib of rows(this.repo.libraries)) {
+          if (lib.retiredAt !== undefined) continue
+          if (lib.rebuildJob) {
+            await this.scheduleRebuild(lib)
+            lib = this.repo.libraries.get(lib.id)
+          }
+          if (lib.closing) {
+            try {
+              await this.finishPrivate(lib, this.signal)
+            } catch {
+              /* edit retries the remaining moves */
+            }
+          }
+        }
+      })
+      .then(() => this.kick())
+      .finally(() => {
+        this.maintenance = null
+      })
+    return this.maintenance
+  }
+  start() {
+    return this.maintain(Date.now(), true)
+  }
+  kick() {
+    if (this.signal.aborted) return
+    this.wake = true
+    if (this.worker) return
+    this.worker = Promise.resolve()
+      .then(async () => {
+        while (this.wake && !this.signal.aborted) {
+          this.wake = false
+          const config = this.repo.settings.get(),
+            key = indexKey(config)
+          for (const doc of rows(this.repo.docs)) {
+            if (this.signal.aborted) break
+            if (
+              this.published(doc) &&
+              (doc.status === 'queued' ||
+                (doc.status !== 'indexing' && doc.pending !== key && doc.indexKey !== key))
+            )
+              await this.index(doc.id)
+          }
+          if (!this.signal.aborted) await this.collect()
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.worker = null
+        if (this.wake && !this.signal.aborted) this.kick()
+      })
+  }
+  async index(id) {
+    const config = this.repo.settings.get(),
+      key = indexKey(config)
+    const doc = await this.writer.run(async () => {
+      const current = this.repo.docs.get(id)
+      if (!this.published(current) || this.repo.libraries.get(current.libraryId)?.closing) return
+      // On retry give partially written vector batches a fresh destination.
+      let rebuild = current.rebuild
+      if (rebuild && this.repo.chunks.get(rebuild.generation)) rebuild = { ...rebuild, generation: newId() }
+      const next = { ...current, rebuild, status: 'indexing', pending: key, message: undefined }
+      await this.repo.docs.put(id, next)
+      return next
+    })
+    if (!doc) return
+    const generation = doc.rebuild?.generation || generationOf(doc)
+    const chunking = doc.rebuild?.chunking || doc.chunking || defaultChunking
+    const currentTask = () => {
+      const current = this.repo.docs.get(id)
+      return (
+        current?.status === 'indexing' &&
+        current.pending === key &&
+        (current.rebuild?.generation || generationOf(current)) === generation
+      )
+    }
+    let message,
+      vectorReady = false
+    try {
+      let chunks = this.repo.chunks.get(generation)
+      let credential
+      const embedTexts = async (texts) => {
+        credential ??= this.config.key(config.model)
+        return embed(config.model, await credential, texts, this.signal)
+      }
+      if (!chunks) {
+        chunks = await this.parse(
+          doc.name,
+          await this.files.read(doc, doc.visibility, this.signal),
+          this.signal,
+          chunking,
+          config.model.dimension ? embedTexts : undefined,
+        )
+        await this.writer.run(async () => {
+          requireValue(currentTask(), 409, '文档已更新')
+          await this.repo.chunks.put(generation, chunks)
+        })
+      }
+      if (config.model.dimension) {
+        const storeKey = await this.config.key(config.store)
+        await this.writer.run(async () => {
+          requireValue(currentTask(), 409, '文档已更新')
+          await this.repo.vectors.put(generation + '-' + key, {
+            docId: id,
+            generation,
+            key,
+            dimension: config.model.dimension,
+            store: config.store,
+          })
+        })
+        await this.vectorAccess.use(config.store, storeKey, async (store) => {
+          for (let start = 0; start < chunks.length; start += 32) {
+            this.signal.throwIfAborted()
+            requireValue(currentTask(), 409, '文档已更新')
+            const vectors = await embedTexts(chunks.slice(start, start + 32).map((c) => c.text))
+            await store.put(config.namespace, key, generation, config.model.dimension, vectors, start)
+          }
+        })
+        vectorReady = true
+      }
+    } catch (e) {
+      message = safeError(e)
+    }
+    if (this.signal.aborted) return
+    await this.writer.run(async () => {
+      if (!currentTask()) return
+      const d = this.repo.docs.get(id),
+        changed = indexKey(this.repo.settings.get()) !== key
+      const status = changed ? 'queued' : message ? 'failed' : 'ready'
+      if (d.rebuild && (changed || message)) {
+        await this.repo.docs.put(id, { ...d, status, message })
+      } else {
+        await this.repo.docs.put(id, {
+          ...d,
+          status,
+          message,
+          chunking,
+          rebuild: undefined,
+          generation: this.repo.chunks.get(generation) ? generation : undefined,
+          indexKey: vectorReady ? key : undefined,
+        })
+      }
+      if (changed) this.wake = true
+    })
+  }
+  async collect() {
+    const isCurrent = (doc, v) =>
+      doc &&
+      doc.retiredAt === undefined &&
+      doc.status !== 'deleting' &&
+      v.key === indexKey(this.repo.settings.get()) &&
+      (v.generation === generationOf(doc) || v.generation === doc.rebuild?.generation)
+    for (const [record, v] of this.repo.vectors.entries()) {
+      if (this.signal.aborted) return
+      if (isCurrent(this.repo.docs.get(v.docId), v)) continue
+      try {
+        await this.writer.run(async () => {
+          const current = this.repo.settings.get(),
+            doc = this.repo.docs.get(v.docId)
+          if (isCurrent(doc, v)) return
+          const section =
+            v.store.engine === current.store.engine && v.store.address === current.store.address
+              ? { ...v.store, secret: current.store.secret }
+              : v.store
+          await withVectors(this.engines, section, await this.config.key(section), (store) =>
+            store.remove(current.namespace, v.key, v.generation, v.dimension),
+          )
+          if (doc?.indexKey === v.key && generationOf(doc) === v.generation)
+            await this.repo.docs.put(doc.id, { ...doc, indexKey: undefined })
+          await this.repo.vectors.delete(record)
+          await this.config.releaseKey(v.store.secret)
+        })
+      } catch {
+        /* Detached stores remain in the cleanup ledger until reachable again. */
+      }
+    }
+    await this.writer.run(async () => {
+      const live = new Set()
+      for (const doc of rows(this.repo.docs)) {
+        if (doc.retiredAt !== undefined) continue
+        live.add(generationOf(doc))
+        if (doc.rebuild) live.add(doc.rebuild.generation)
+      }
+      for (const [generation] of this.repo.chunks.entries())
+        if (!live.has(generation)) await this.repo.chunks.delete(generation)
+      for (const [account, ids] of this.repo.excluded.entries()) {
+        const existing = ids.filter((id) => this.repo.libraries.get(id))
+        if (existing.length !== ids.length) await this.repo.excluded.put(account, existing)
+      }
+    })
+  }
+  async close() {
+    this.lifetime.abort()
+    await Promise.allSettled([this.worker, this.maintenance])
+    await this.writer.tail
+    await this.vectorAccess.close()
+  }
+  async search(user, input, check, signal, openedLibraryId) {
+    const query = string(input.query, 1000, '检索内容')
+    const libraryId = openedLibraryId || input.libraryId
+    const allowed = () => {
+      if (libraryId) {
+        const library = this.library(user, libraryId)
+        if (library.closing || (!openedLibraryId && this.repo.excluded.get(user.id)?.includes(libraryId)))
+          return []
+        return rows(this.repo.docs).filter(
+          (d) => d.libraryId === libraryId && this.published(d) && canRead(d, user.id),
+        )
+      }
+      const libs = new Set(
+        this.list(user)
+          .filter((l) => l.enabled && !l.closing)
+          .map((l) => l.id),
+      )
+      return rows(this.repo.docs).filter(
+        (d) => this.published(d) && libs.has(d.libraryId) && canRead(d, user.id),
+      )
+    }
+    const cfg = this.repo.settings.get(),
+      options = cfg.retrieval,
+      key = indexKey(cfg)
+    const docs = allowed(),
+      hits = new Map(),
+      candidates = []
+    for (const doc of docs) {
+      const generation = generationOf(doc)
+      for (const [i, chunk] of (this.repo.chunks.get(generation) || []).entries()) {
+        const row = { docId: doc.id, generation, key: generation + '/' + i, chunk }
+        hits.set(row.key, row)
+        candidates.push(row)
+      }
+    }
+    if (!candidates.length) return { results: [] }
+    const rankings = []
+    if (options.mode !== 'vector')
+      rankings.push(lexicalSearch(candidates, query, options.textCandidates, this.terms))
+    const generations = docs.filter((d) => d.indexKey === key).map(generationOf)
+    let notice = ''
+    if (options.mode !== 'text') {
+      if (generations.length && cfg.model.dimension) {
+        try {
+          const [vector] = await embed(cfg.model, await this.config.key(cfg.model), [query], signal, true)
+          rankings.push(
+            await this.vectorAccess.use(cfg.store, await this.config.key(cfg.store), (v) =>
+              v.search(cfg.namespace, key, generations, vector, options.vectorCandidates),
+            ),
+          )
+        } catch (e) {
+          if (options.mode === 'vector') throw e
+          notice = '向量检索暂不可用，本次使用全文检索'
+        }
+      } else {
+        requireValue(options.mode !== 'vector', 409, '当前范围的向量索引尚未就绪')
+        notice = '向量索引尚未就绪，本次使用全文检索'
+      }
+    }
+    check()
+    signal.throwIfAborted()
+    const mixed = rankings.length === 2
+    let scoreKind = mixed ? '排序分' : options.mode === 'vector' ? '向量分' : '全文分'
+    const poolSize = cfg.rerank?.model
+      ? Math.max(
+          options.mode === 'text' ? 0 : options.vectorCandidates,
+          options.mode === 'vector' ? 0 : options.textCandidates,
+        )
+      : options.limit
+    const weights =
+      options.fusion === 'weighted-rrf'
+        ? [1 - options.vectorWeight / 100, options.vectorWeight / 100]
+        : undefined
+    let order = mixed ? fuse(rankings, poolSize, weights) : rankings[0].slice(0, poolSize)
+    if (cfg.rerank?.model && order.length) {
+      try {
+        const secret = await this.config.key(cfg.rerank)
+        check()
+        signal.throwIfAborted()
+        // Resolve ordinals locally. Only freshly authorized text is sent to the ranker.
+        const valid = new Set(allowed().map(generationOf))
+        const eligible = order.filter(({ key }) => valid.has(hits.get(key)?.generation))
+        const ranked = await rerank(
+          cfg.rerank,
+          secret,
+          query,
+          eligible.map(({ key }) => hits.get(key).chunk.text),
+          options.limit,
+          signal,
+        )
+        order = ranked.map(({ index, score }) => ({ key: eligible[index].key, score }))
+        scoreKind = '重排分'
+      } catch (e) {
+        check()
+        signal.throwIfAborted()
+        notice = [notice, '重排暂不可用，已按检索得分返回'].filter(Boolean).join('。')
+      }
+    }
+    check()
+    signal.throwIfAborted()
+    const live = new Map(allowed().map((d) => [d.id, d]))
+    const results = []
+    for (const { key: hitKey, score } of order.slice(0, options.limit)) {
+      const hit = hits.get(hitKey),
+        doc = hit && live.get(hit.docId)
+      if (!doc || generationOf(doc) !== hit.generation || !Number.isFinite(score)) continue
+      const lib = this.library(user, doc.libraryId)
+      results.push({
+        id: doc.id,
+        name: doc.name,
+        library: lib.name,
+        author: doc.author,
+        ...hit.chunk,
+        score,
+        scoreKind,
+        path: fileReference(doc),
+      })
+    }
+    return { results, notice }
+  }
+}

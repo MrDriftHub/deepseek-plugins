@@ -1,0 +1,203 @@
+import { posix } from 'node:path'
+import { extension, fileName, MAX_BYTES, RagError, requireValue, string, types } from './state.js'
+
+const base = '/api/ui-rag'
+export function account(ctx, peer, permission = 'system.self.access') {
+  requireValue(peer && !peer.signal.aborted && peer.principal?.kind === 'dshAccount', 401, '请登录')
+  const identity = ctx.get('userAuth')?.identityOf(peer)
+  requireValue(identity, 401, '登录已失效')
+  requireValue(
+    identity.authorization.capabilities.includes(permission) &&
+      (permission === 'system.self.access' || identity.authorization.role === 'admin'),
+    403,
+    '当前账号没有操作权限',
+  )
+  return {
+    id: identity.user.id,
+    name: identity.user.displayName || identity.user.username || identity.user.id,
+    session: identity.session.id,
+    version: identity.authorization.version,
+  }
+}
+async function body(req, limit, signal) {
+  requireValue(!(Number(req.headers['content-length']) > limit), 413, '文件或请求过大')
+  let size = 0
+  const chunks = []
+  for await (const part of req.iterator({ destroyOnReturn: false })) {
+    signal.throwIfAborted()
+    size += part.length
+    requireValue(size <= limit, 413, '文件或请求过大')
+    chunks.push(part)
+  }
+  return Buffer.concat(chunks)
+}
+async function json(req, signal) {
+  requireValue(req.headers['content-type']?.split(';')[0] === 'application/json', 415, '需要 JSON 请求')
+  let data
+  try {
+    data = JSON.parse((await body(req, 32768, signal)).toString('utf8'))
+  } catch (e) {
+    if (e instanceof RagError) throw e
+    throw new RagError(400, '请求格式错误')
+  }
+  requireValue(data && typeof data === 'object' && !Array.isArray(data), 400, '请求格式错误')
+  return data
+}
+async function fromWorkspace(ctx, user, input, signal) {
+  const path = string(input.path, 1000, '工作区相对路径'),
+    name = fileName(posix.basename(path))
+  requireValue(
+    !posix.isAbsolute(path) && !/[\\\0]/.test(path) && path.split('/').every((p) => p && !p.startsWith('.')),
+    400,
+    '请输入工作区内的相对文件路径',
+  )
+  const service = ctx.get('platform.workspaceExecution.v1')
+  requireValue(service?.version === 1, 503, '工作区文件服务尚未就绪')
+  const scope = await service.openScope(user.id, signal)
+  try {
+    const fs = scope.context.get('fs'),
+      root = await fs.resolve(scope.workspace, { signal })
+    const target = await fs.resolve(path, { cwd: scope.workspace, signal })
+    requireValue(
+      fs.contains(root, target) && fs.processPath(target) === posix.join(scope.workspace, path),
+      403,
+      '文件不在当前工作区',
+    )
+    const before = await fs.stat(target, signal)
+    requireValue(before?.type === 'file', 404, '工作区文件不存在')
+    const bytes = Buffer.from(await fs.readBytes(target, signal, MAX_BYTES))
+    requireValue((await fs.stat(target, signal))?.version === before.version, 409, '源文件已变更，请重试')
+    return { name, bytes }
+  } finally {
+    await scope.dispose()
+  }
+}
+function send(res, status, value) {
+  if (res.destroyed || res.writableEnded) return
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  res.end(JSON.stringify(value))
+}
+export function createHandler(ctx, service) {
+  return async (req, res, peer) => {
+    const closed = new AbortController(),
+      disconnect = () => {
+        if (!res.writableEnded) closed.abort()
+      }
+    res.once('close', disconnect)
+    try {
+      const url = new URL(req.url, 'http://localhost'),
+        route = url.pathname.slice(base.length)
+      const post = req.method === 'POST'
+      requireValue(post || req.method === 'GET', 405, '请求方法无效')
+      if (post) {
+        const origin = req.headers.origin
+        let host = ''
+        try {
+          host = new URL(origin).host
+        } catch {}
+        requireValue(
+          host &&
+            host === req.headers.host &&
+            ['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site']),
+          403,
+          '请求来源无效',
+        )
+      }
+      const rebuild = post && /^\/libraries\/([a-f0-9-]{36})\/rebuild$/.exec(route)
+      const permission = rebuild
+        ? 'platform.settings.write'
+        : route.startsWith('/settings')
+          ? 'platform.settings.' + (post ? 'write' : 'read')
+          : 'system.self.access'
+      const actor = account(ctx, peer, permission)
+      const signal = AbortSignal.any([
+        service.signal,
+        peer.signal,
+        closed.signal,
+        AbortSignal.timeout(120000),
+      ])
+      const check = () => {
+        signal.throwIfAborted()
+        const current = account(ctx, peer, permission)
+        requireValue(
+          current.id === actor.id && current.session === actor.session && current.version === actor.version,
+          403,
+          '账号权限已变更',
+        )
+      }
+      let output
+      if (!post && route === '/libraries') output = { user: actor.name, libraries: service.list(actor) }
+      else if (!post && route === '/documents')
+        output = { documents: service.docs(actor, url.searchParams.get('library')) }
+      else if (!post && route === '/settings') output = await service.settings()
+      else if (!post && /^\/files\/[a-f0-9-]{36}$/.test(route)) {
+        const { bytes, doc } = await service.original(actor, route.slice(7), check, signal)
+        const kind = extension(doc.name),
+          mode = kind === 'docx' ? 'attachment' : 'inline'
+        res.writeHead(200, {
+          'Content-Type': types[kind],
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy':
+            kind === 'pdf' ? "frame-ancestors 'self'" : "default-src 'none'; sandbox",
+          'Content-Disposition':
+            mode +
+            "; filename*=UTF-8''" +
+            encodeURIComponent(doc.name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)),
+          'Content-Length': bytes.length,
+        })
+        res.end(bytes)
+        return
+      } else if (post && route === '/upload') {
+        requireValue(req.headers['content-type'] === 'application/octet-stream', 415, '需要文件内容')
+        const id = url.searchParams.get('library')
+        service.library(actor, id)
+        output = await service.upload(
+          actor,
+          id,
+          url.searchParams.get('name'),
+          url.searchParams.get('visibility'),
+          await body(req, MAX_BYTES, signal),
+          check,
+          signal,
+        )
+      } else if (post) {
+        const input = await json(req, signal)
+        check()
+        const librarySearch = /^\/libraries\/([a-f0-9-]{36})\/search$/.exec(route)
+        if (route === '/libraries') output = await service.libraryAction(actor, input.action, input, check)
+        else if (rebuild) output = await service.rebuildLibrary(actor, rebuild[1], check)
+        else if (librarySearch)
+          output = await service.search(actor, { query: input.query }, check, signal, librarySearch[1])
+        else if (route === '/documents')
+          output = await service.docAction(actor, input.action, input, check, signal)
+        else if (route === '/workspace') {
+          service.library(actor, input.libraryId)
+          const { name, bytes } = await fromWorkspace(ctx, actor, input, signal)
+          output = await service.upload(actor, input.libraryId, name, input.visibility, bytes, check, signal)
+        } else if (route === '/search') output = await service.search(actor, input, check, signal)
+        else if (route === '/settings')
+          output = await service.settings(input.tab, input, input.test === true, check, signal)
+        else throw new RagError(404, '接口不存在')
+      } else throw new RagError(404, '接口不存在')
+      if (Array.isArray(output?.results)) {
+        // Browser citations use the authenticated download route, including links in older sessions.
+        for (const hit of output.results)
+          hit.url = base + '/files/' + hit.id + (hit.page ? '#page=' + hit.page : '')
+      }
+      check()
+      send(res, 200, output)
+    } catch (e) {
+      if (!req.complete && !res.headersSent) res.setHeader('Connection', 'close')
+      send(res, e instanceof RagError ? e.status : 503, {
+        error: e instanceof RagError ? e.message : '服务暂不可用，请稍后重试',
+      })
+    } finally {
+      res.off('close', disconnect)
+    }
+  }
+}
