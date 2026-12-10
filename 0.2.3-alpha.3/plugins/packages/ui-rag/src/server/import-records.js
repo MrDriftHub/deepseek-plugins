@@ -17,11 +17,11 @@ export function tasks(job) {
 export function canRetry(task, time = Date.now()) {
   const record = task.entry || task.job
   return task.status === 'failed' && record.retryable === true && (record.attempts || 1) < 3 &&
-    (record.completedAt || task.job.updated) + day > time
+    (record.stored || (record.completedAt || task.job.updated) + day > time)
 }
 
 export function needsBytes(task, time) {
-  return active(task.status) || canRetry(task, time)
+  return !task.entry?.stored && (active(task.status) || canRetry(task, time))
 }
 
 export function stagingBytes(job) {

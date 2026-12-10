@@ -4,6 +4,7 @@ import { Highlight, Icon, Menu, Name, useNotice } from './components'
 import { Dialog, type DialogState } from './dialogs'
 import { Select } from './Select'
 import { QueueDialog, UploadDialog, useImportQueue } from './Upload'
+import { ActionMenu } from './QueueActions'
 
 const statusLabels: Record<string, string> = {
   queued: '等待索引',
@@ -34,6 +35,7 @@ export function Page({ api }: { api: Api }) {
   const lib = libraries.find((l) => l.id === selected)
   const invalidate = useCallback(() => setRefresh((n) => n + 1), [])
   const { queue, refresh: refreshQueue, queued } = useImportQueue(api, lib?.id || '', notify, invalidate)
+  const queueSize = queue.jobs.length
   useEffect(() => {
     let current = true
     setLoading(true)
@@ -95,6 +97,7 @@ export function Page({ api }: { api: Api }) {
   }
   function select(id: string) {
     clearSearch()
+    setDialog(undefined)
     setQuery('')
     setDocs([])
     setSelected(id)
@@ -158,7 +161,7 @@ export function Page({ api }: { api: Api }) {
     return actions
   }
   return (
-    <main className="uir uir-page">
+    <main className={'uir uir-page' + (lib && hits === null ? ' uir-document-page' : '')}>
       <div className="uir-content">
         <header className="uir-head">
           <h1>{lib?.name || '知识库'}</h1>
@@ -173,13 +176,13 @@ export function Page({ api }: { api: Api }) {
                   <Icon kind="plus" size={15} />
                   上传
                 </button>
-                <button type="button" className="uir-queue-count" title="查看上传队列"
-                  aria-label={`查看上传队列，${queue.count} 项待处理`} onClick={() => {
+                {queueSize > 0 && <button type="button" className="uir-queue-count" title="查看上传队列"
+                  aria-label={`查看上传队列，${queueSize} 项任务`} onClick={() => {
                     refreshQueue()
                     setDialog({ kind: 'queue' })
                   }}>
-                  {queue.count}
-                </button>
+                  {queueSize}
+                </button>}
               </div>
             </div>
           ) : (
@@ -243,7 +246,7 @@ export function Page({ api }: { api: Api }) {
           </p>
         )}
         {lib && hits === null ? (
-          <div className="uir-tablewrap">
+          <div className="uir-tablewrap" role="region" aria-label="文档列表" tabIndex={0}>
             <table className="uir-table">
               <thead>
                 <tr>
@@ -285,7 +288,8 @@ export function Page({ api }: { api: Api }) {
                     </td>
                     <td>{new Date(doc.updated).toLocaleDateString('zh-CN')}</td>
                     <td>
-                      {doc.owned && <Menu label={doc.name + '的更多操作'} actions={docActions(doc, lib)} />}
+                      {doc.owned && <ActionMenu compact label={doc.name + '的更多操作'}
+                        actions={docActions(doc, lib).map(([label, run]) => ({ label, run }))} />}
                     </td>
                   </tr>
                 ))}

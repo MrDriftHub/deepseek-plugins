@@ -7,15 +7,31 @@ export type UploadAction = 'retry' | 'up' | 'down' | 'remove'
 export function QueueActions({ job, busy, run }: {
   job: ImportJob; busy: boolean; run: (action: UploadAction) => void
 }) {
+  const actions: MenuAction[] = []
+  if (job.status === 'failed') actions.push({label: '重试', disabled: !job.canRetry, run: () => run('retry')})
+  if (job.status !== 'processing') actions.push(
+    {label: '上移', disabled: !job.canMoveUp, run: () => run('up')},
+    {label: '下移', disabled: !job.canMoveDown, run: () => run('down')},
+  )
+  actions.push({label: '移除', separated: true, run: () => run('remove')})
+  return <ActionMenu label={job.name + '的操作'} busy={busy} actions={actions} />
+}
+
+interface MenuAction {
+  label: string
+  run: () => void
+  disabled?: boolean
+  separated?: boolean
+}
+
+export function ActionMenu({ label, actions, compact = false, busy = false }: {
+  label: string; actions: MenuAction[]; compact?: boolean; busy?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const id = useId()
   const close = useCallback(() => setOpen(false), [])
-  const options: [UploadAction, string, boolean][] = []
-  if (job.status === 'failed') options.push(['retry', '重试', job.canRetry])
-  if (job.status !== 'processing') options.push(['up', '上移', job.canMoveUp], ['down', '下移', job.canMoveDown])
-  options.push(['remove', '移除', true])
 
   useLayoutEffect(() => {
     if (open) menu.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
@@ -33,18 +49,18 @@ export function QueueActions({ job, busy, run }: {
     }
   }, [open, close])
   return <>
-    <button type="button" className="uir-queue-trigger" ref={trigger} aria-label={job.name + '的操作'}
+    <button type="button" className={compact ? 'uir-document-actions' : 'uir-queue-trigger'} ref={trigger} aria-label={label}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} disabled={busy}
       onClick={() => setOpen(!open)} onKeyDown={(e) => {
         if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) }
       }}>
-      操作
+      {compact ? '•••' : <>操作
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path d={open ? 'm3 10 5-5 5 5' : 'm3 6 5 5 5-5'} stroke="currentColor" strokeWidth="1.5" />
-      </svg>
+      </svg></>}
     </button>
     {open && trigger.current && <AnchoredPopup anchor={trigger.current} align="end" className="uir-action-popup" onHide={close}>
-      <div role="menu" ref={menu} id={id} aria-label={job.name + '的操作'} onKeyDown={(e) => {
+      <div role="menu" ref={menu} id={id} aria-label={label} onKeyDown={(e) => {
         if (e.key === 'Escape' || e.key === 'Tab') {
           close()
           trigger.current?.focus({ preventScroll: true })
@@ -59,12 +75,12 @@ export function QueueActions({ job, busy, run }: {
           (items.indexOf(document.activeElement as HTMLButtonElement) + step + items.length) % items.length
         items[at]?.focus({ preventScroll: true })
       }}>
-        {options.map(([key, text, enabled]) => <button key={key} type="button" role="menuitem"
-          tabIndex={-1} disabled={!enabled} data-action={key} onClick={() => {
+        {actions.map((action) => <button key={action.label} type="button" role="menuitem"
+          tabIndex={-1} disabled={action.disabled} data-separated={action.separated || undefined} onClick={() => {
             close()
             trigger.current?.focus({ preventScroll: true })
-            run(key)
-          }}>{text}</button>)}
+            action.run()
+          }}>{action.label}</button>)}
       </div>
     </AnchoredPopup>}
   </>

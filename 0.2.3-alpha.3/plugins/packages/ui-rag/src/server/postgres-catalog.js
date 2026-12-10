@@ -33,7 +33,7 @@ function libraryRow(lib) {
 function documentRow(doc) {
   return {
     ...commonRow(doc), library_id: doc.libraryId, size_bytes: doc.size, digest: encode(doc.digest),
-    status: doc.status, storage: doc.storage, message: encode(doc.message), target_visibility: doc.target,
+    status: doc.status, storage: doc.storage, published: doc.published, message: encode(doc.message), target_visibility: doc.target,
     active_generation_id: doc.generation, index_key: encode(doc.indexKey), pending_index_key: encode(doc.pending),
     chunking: json(doc.chunking), import_id: doc.importId, rebuild_generation_id: doc.rebuild?.generation,
   }
@@ -49,7 +49,7 @@ function asRecord(row, table) {
   }
   return { ...record, ...optional({
     libraryId: row.library_id, size: row.size_bytes, digest: decode(row.digest), status: row.status,
-    storage: row.storage, message: decode(row.message), target: row.target_visibility,
+    storage: row.storage, published: row.published, message: decode(row.message), target: row.target_visibility,
     generation: row.active_generation_id, indexKey: decode(row.index_key), pending: decode(row.pending_index_key),
     chunking: row.chunking, importId: row.import_id,
     rebuild: row.rebuild_generation_id && { generation: row.rebuild_generation_id, chunking: row.rebuild_chunking },
@@ -104,7 +104,7 @@ async function createTables(client, t) {
     scope text NOT NULL,id uuid NOT NULL,library_id uuid NOT NULL,author_id text NOT NULL,author text NOT NULL,
     owner_id text,visibility text NOT NULL CHECK (visibility IN ('public','private')),updated text NOT NULL,
     retired_at double precision,retirement_revision double precision,name text NOT NULL,size_bytes double precision NOT NULL,
-    digest text NOT NULL,status text NOT NULL,storage text,message text,target_visibility text,active_generation_id uuid,
+    digest text NOT NULL,status text NOT NULL,storage text,published boolean,message text,target_visibility text,active_generation_id uuid,
     index_key text,pending_index_key text,chunking json,import_id uuid,rebuild_generation_id uuid,
     PRIMARY KEY(scope,id),FOREIGN KEY(scope,library_id) REFERENCES ${t.libraries}(scope,id))`)
   await client.query(`CREATE TABLE IF NOT EXISTS ${t.generations} (
@@ -134,7 +134,7 @@ function generations(doc) {
   const buildStatus = doc.status === 'indexing' ? 'building' : doc.status === 'failed' ? 'failed' : 'queued'
   const active = {
     id: doc.generation || doc.id, document_id: doc.id, chunking: json(doc.chunking),
-    status: doc.rebuild || doc.generation || doc.indexKey || doc.status === 'ready' ? 'ready' : buildStatus,
+    status: (doc.published ?? (doc.rebuild || doc.generation || doc.indexKey || doc.status === 'ready')) ? 'ready' : buildStatus,
     index_key: encode(doc.indexKey),
   }
   if (!doc.rebuild) return [active]
@@ -180,6 +180,13 @@ export class PostgresCatalog {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [tables.documents + ':initialize'])
       const found = await client.query(`SELECT value FROM ${metadata} WHERE key=$1`, [marker])
       if (found.rows.length && found.rows[0].value !== '1') throw new Error('知识库元数据迁移标识不受支持')
+      // Existing hosts can keep serving other scopes while the nullable column is added once.
+      const relation = await client.query('SELECT to_regclass($1) AS id', [tables.documents])
+      if (relation.rows[0].id) {
+        const hasColumn = await client.query(`SELECT 1 FROM pg_attribute
+          WHERE attrelid=$1::regclass AND attname='published' AND NOT attisdropped`, [tables.documents])
+        if (!hasColumn.rowCount) await client.query(`ALTER TABLE ${tables.documents} ADD COLUMN published boolean`)
+      }
       let legacy
       if (!found.rows.length) {
         if (settings.catalogStorage) throw new Error('知识库元数据迁移标识缺失，请恢复业务存储备份')

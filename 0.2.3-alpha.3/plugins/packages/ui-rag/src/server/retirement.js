@@ -26,6 +26,7 @@ export async function retireAccounts(service, lifecycle, administrator, time) {
       library?.visibility === 'public' &&
       !library.closing &&
       !doc.target &&
+      service.hasPublication(doc) &&
       doc.status !== 'uploading' &&
       doc.retiredAt === undefined
     ) {

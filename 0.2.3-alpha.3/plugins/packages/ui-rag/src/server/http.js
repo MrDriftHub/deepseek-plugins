@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import { importSource } from './imports.js'
-import { extension, fileName, MAX_BYTES, RagError, requireValue, string, types } from './state.js'
+import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
 import { MiB } from './upload-formats.js'
 
 const base = '/api/ui-rag'
@@ -156,14 +156,19 @@ export function createHandler(ctx, service, imports) {
         })
         res.end(bytes)
         return
-      } else if (post && route === '/imports') {
+      } else if (post && (route === '/imports' || route === '/upload')) {
+        const legacy = route === '/upload'
+        const input = legacy
+          ? { id: newId(), libraryId: url.searchParams.get('library'), name: fileName(url.searchParams.get('name')),
+              visibility: url.searchParams.get('visibility') }
+          : Object.fromEntries(url.searchParams)
         requireValue(req.headers['content-type'] === 'application/octet-stream', 415, '需要文件内容')
         const stop = () => { if (!req.complete) req.destroy() }
         signal.addEventListener('abort', stop, { once: true })
         try {
           output = await imports.submit(
             actor,
-            { ...Object.fromEntries(url.searchParams), origin: 'local' },
+            { ...input, origin: 'local' },
             (limit) => {
               requireValue(!(Number(req.headers['content-length']) > limit), 413, `文件大小超过 ${limit / MiB} MiB`)
               return req.iterator({ destroyOnReturn: false })
@@ -171,24 +176,12 @@ export function createHandler(ctx, service, imports) {
             check,
             signal,
           )
-          status = 202
+          if (legacy) output = { id: output.documentId }
+          else status = 202
         } finally {
           signal.removeEventListener('abort', stop)
         }
         if (!req.complete) res.setHeader('Connection', 'close')
-      } else if (post && route === '/upload') {
-        requireValue(req.headers['content-type'] === 'application/octet-stream', 415, '需要文件内容')
-        const id = url.searchParams.get('library')
-        service.library(actor, id)
-        output = await service.upload(
-          actor,
-          id,
-          url.searchParams.get('name'),
-          url.searchParams.get('visibility'),
-          await body(req, MAX_BYTES, signal),
-          check,
-          signal,
-        )
       } else if (post) {
         const input = await json(req, signal)
         check()
@@ -200,21 +193,19 @@ export function createHandler(ctx, service, imports) {
         else if (route === '/documents')
           output = await service.docAction(actor, input.action, input, check, signal)
         else if (route === '/imports/actions') output = await imports.action(actor, input, check)
-        else if (route === '/imports/workspace') {
+        else if (route === '/imports/workspace' || route === '/workspace') {
+          const legacy = route === '/workspace'
           const path = string(input.path, 1000, '工作区相对路径')
+          const name = legacy ? fileName(posix.basename(path)) : posix.basename(path)
           output = await imports.submit(
             actor,
-            { ...input, name: posix.basename(path), origin: 'workspace' },
-            async (limit, active) => [(await fromWorkspace(ctx, actor, { path }, active, { limit, document: false })).bytes],
+            { ...input, id: legacy ? newId() : input.id, name, origin: 'workspace' },
+            async (limit, active) => [(await fromWorkspace(ctx, actor, { path }, active, { limit, document: legacy })).bytes],
             check,
             signal,
           )
-          status = 202
-        }
-        else if (route === '/workspace') {
-          service.library(actor, input.libraryId)
-          const { name, bytes } = await fromWorkspace(ctx, actor, input, signal)
-          output = await service.upload(actor, input.libraryId, name, input.visibility, bytes, check, signal)
+          if (legacy) output = { id: output.documentId }
+          else status = 202
         } else if (route === '/search') output = await service.search(actor, input, check, signal)
         else if (route === '/settings')
           output = await service.settings(input.tab, input, input.test === true, check, signal)

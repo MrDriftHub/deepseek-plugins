@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, scopeName, type ImportJob, type ImportSnapshot, type Library, type Visibility } from './api'
 import { Icon, Modal, Name } from './components'
 import { QueueActions, type UploadAction } from './QueueActions'
@@ -168,19 +168,18 @@ export function UploadDialog({ lib, api, notify, toast, close, queued }: {
 function stateText(job: ImportJob) {
   if (job.status === 'failed') return job.attempts > 1 ? '重试失败' : '失败'
   if (job.status === 'queued') return '等待中'
+  if (job.phase === 'indexing') return '索引中'
   return job.kind === 'archive' ? '解压中' : '入库中'
 }
 
 export function useImportQueue(api: Api, libraryId: string, notify: Notify, refreshDocs: () => void) {
-  const [snapshot, setSnapshot] = useState<{ libraryId: string; value: ImportSnapshot }>()
+  const tracking = useMemo<{ cursor?: number }>(() => ({}), [api, libraryId])
+  const [snapshot, setSnapshot] = useState<{ tracking: typeof tracking; value: ImportSnapshot }>()
   const [revision, setRevision] = useState(0)
-  const known = useRef<{ libraryId: string; cursor?: number }>({ libraryId })
-  if (known.current.libraryId !== libraryId) known.current = { libraryId }
   const refresh = () => setRevision((value) => value + 1)
 
   useEffect(() => {
     if (!libraryId) return
-    const tracking = known.current
     let disposed = false, timer: ReturnType<typeof setTimeout>
     async function poll() {
       let wait = 4500
@@ -190,14 +189,15 @@ export function useImportQueue(api: Api, libraryId: string, notify: Notify, refr
         const value = await api.call<ImportSnapshot>('imports?library=' + encodeURIComponent(libraryId) + after)
         if (disposed || (baseline && tracking.cursor !== undefined)) return
         tracking.cursor = value.cursor
-        wait = value.count ? 1000 : wait
-        setSnapshot({ libraryId, value })
+        wait = value.jobs.some((job) => job.status !== 'failed') ? 1000 : wait
+        setSnapshot({ tracking, value })
         const succeeded = value.events.filter((event) => event.status === 'finished').length
         const failed = value.events.length - succeeded
-        if (succeeded) refreshDocs()
-        if (succeeded && failed) notify(succeeded + ' 份上传成功，' + failed + ' 份上传失败', false)
-        else if (failed) notify(failed === 1 ? '上传失败' : failed + ' 份上传失败', false)
-        else if (succeeded) notify(succeeded === 1 ? '上传成功' : succeeded + ' 份上传成功')
+        // The first document request may have preceded this first queue snapshot.
+        if (baseline || succeeded) refreshDocs()
+        if (succeeded && failed) notify(succeeded + ' 份入库成功，' + failed + ' 份入库失败', false)
+        else if (failed) notify(failed === 1 ? '入库失败' : failed + ' 份入库失败', false)
+        else if (succeeded) notify(succeeded === 1 ? '入库成功' : succeeded + ' 份入库成功')
       } catch {
         // Resume from the last received outcome after temporary disconnects.
       } finally {
@@ -206,13 +206,13 @@ export function useImportQueue(api: Api, libraryId: string, notify: Notify, refr
     }
     void poll()
     return () => { disposed = true; clearTimeout(timer) }
-  }, [api, libraryId, notify, refreshDocs, revision])
+  }, [api, libraryId, tracking, notify, refreshDocs, revision])
 
   return {
-    queue: snapshot?.libraryId === libraryId ? snapshot.value : empty,
+    queue: snapshot?.tracking === tracking ? snapshot.value : empty,
     refresh,
     queued(cursor: number) {
-      known.current.cursor ??= cursor
+      tracking.cursor ??= cursor
       refresh()
     },
   }
@@ -244,7 +244,11 @@ export function QueueDialog({ queue, api, notify, toast, close, refreshed, queue
         <tbody>{queue.jobs.map((job) => <tr key={job.id}>
           <td><div className="uir-queue-name"><Icon kind="file" size={16} /><Name value={job.name} /></div></td>
           <td className="uir-queue-source" title={job.source}>{job.source}</td>
-          <td><span className="uir-queue-status" data-status={job.status} title={job.message}>{stateText(job)}</span></td>
+          <td>
+            <span className="uir-queue-status" data-status={job.status}>{stateText(job)}</span>
+            {job.status === 'failed' && job.message &&
+              <small className="uir-queue-reason" title={job.message}>{job.message}</small>}
+          </td>
           <td><QueueActions job={job} busy={busy} run={(value) => void action(job, value)} /></td>
         </tr>)}</tbody>
       </table>

@@ -8,17 +8,20 @@ export function AnchoredPopup({ anchor, align = 'start', className, children, on
   children: ReactNode
   onHide: () => void
 }) {
-  const panel = anchor.closest<HTMLElement>('.uir-dialog, .uir-settings')
+  const panel = anchor.closest<HTMLElement>('.uir-dialog, .uir-settings, .uir-document-page')
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const popup = ref.current
     if (!panel || !popup) return
-    const scroll = anchor.closest('.uir-queue-scroll, .uir-fields')
+    const scroll = anchor.closest('.uir-queue-scroll, .uir-fields, .uir-tablewrap')
+    const header = scroll?.querySelector('thead th')
     const place = () => {
       const bounds = panel.getBoundingClientRect()
       const rect = anchor.getBoundingClientRect()
       const clip = scroll?.getBoundingClientRect() || bounds
-      if (!anchor.isConnected || rect.bottom <= clip.top || rect.top >= clip.bottom) return onHide()
+      const visibleTop = header?.getBoundingClientRect().bottom ?? clip.top
+      if (!anchor.isConnected || rect.bottom <= visibleTop || rect.top >= clip.bottom ||
+          rect.right <= clip.left || rect.left >= clip.right) return onHide()
       const left = Math.max(0, bounds.left) + 5
       const right = Math.min(document.documentElement.clientWidth, bounds.right) - 5
       const top = Math.max(0, bounds.top) + 5

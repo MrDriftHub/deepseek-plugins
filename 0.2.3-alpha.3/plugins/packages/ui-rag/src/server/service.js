@@ -59,18 +59,33 @@ export class KnowledgeBase {
     const doc = this.repo.docs.get(id)
     if (!canRead(doc, user.id)) missing()
     const lib = this.library(user, doc.libraryId)
-    if ((!this.published(doc) || lib.closing) && !owner) missing()
+    if (!this.hasPublication(doc) || ((!this.published(doc) || lib.closing) && !owner)) missing()
     if (owner && ownerOf(doc) !== user.id) throw new RagError(403, '无权修改此文档')
     return doc
   }
-  published(doc) {
+  hasPublication(doc) {
+    // Older documents lack the explicit marker. A generation can already have partial
+    // chunks after a failed first vector build, so its ID alone does not prove success.
+    return !!doc && (doc.published ?? (doc.status === 'ready' || !!doc.indexKey || !!(doc.generation && doc.rebuild)))
+  }
+  indexable(doc) {
     return readableDoc(doc) && (!this.files.adopt || doc.storage === 'managed')
+  }
+  published(doc) {
+    return this.hasPublication(doc) && this.indexable(doc)
+  }
+  listed(doc, userId) {
+    return canRead(doc, userId) && this.hasPublication(doc) &&
+      (this.indexable(doc) || ownerOf(doc) === userId)
+  }
+  backgroundIndex(doc) {
+    return this.indexable(doc) && (this.hasPublication(doc) || (!this.importQueue && !doc.importId))
   }
   list(user) {
     const disabled = new Set(this.repo.excluded.get(user.id) || [])
     const counts = new Map()
     for (const doc of rows(this.repo.docs)) {
-      if (canRead(doc, user.id) && (this.published(doc) || (ownerOf(doc) === user.id && readableDoc(doc))))
+      if (this.listed(doc, user.id))
         counts.set(doc.libraryId, 1 + (counts.get(doc.libraryId) || 0))
     }
     return rows(this.repo.libraries)
@@ -90,12 +105,7 @@ export class KnowledgeBase {
   docs(user, libId) {
     this.library(user, libId)
     return rows(this.repo.docs)
-      .filter(
-        (doc) =>
-          doc.libraryId === libId &&
-          canRead(doc, user.id) &&
-          (this.published(doc) || ownerOf(doc) === user.id),
-      )
+      .filter((doc) => doc.libraryId === libId && this.listed(doc, user.id))
       .sort((a, b) => b.updated.localeCompare(a.updated))
       .map((doc) => ({
         id: doc.id,
@@ -187,7 +197,7 @@ export class KnowledgeBase {
           409,
           '导入标识冲突',
         )
-        if (this.published(old)) return old.id
+        if (this.indexable(old)) return old.id
         requireValue(old.status === 'uploading' && old.digest === digest(bytes), 409, '文件正在恢复，请稍后重试')
       }
       const doc = old || {
@@ -203,6 +213,7 @@ export class KnowledgeBase {
         size: bytes.length,
         digest: digest(bytes),
         chunking: reservation?.chunking || this.repo.settings.get().chunking || defaultChunking,
+        published: false,
         status: 'uploading',
       }
       if (!old) await this.repo.docs.put(doc.id, doc)
@@ -222,9 +233,59 @@ export class KnowledgeBase {
       }
       return doc.id
     })
-    this.kick()
+    if (!reservation) this.kick()
     return { id }
   }
+
+  importDocument(job, entry) {
+    const doc = this.repo.docs.get(entry.docId)
+    if (doc) requireValue(doc.libraryId === job.libraryId && doc.authorId === job.authorId &&
+      (!doc.importId || doc.importId === job.id), 409, '导入标识冲突')
+    return doc
+  }
+  async claimImport(job, entry) {
+    return this.writer.run(async () => {
+      const doc = this.importDocument(job, entry)
+      if (doc && !doc.importId && !this.hasPublication(doc))
+        await this.repo.docs.put(doc.id, { ...doc, importId: job.id, published: false })
+    })
+  }
+  async indexImport(actor, job, entry, check, signal, { retry = false } = {}) {
+    check()
+    const doc = this.importDocument(job, entry)
+    requireValue(doc && doc.importId === job.id && actor.id === job.authorId, 409, '找不到待入库的文件')
+    if (this.hasPublication(doc)) return
+    if (doc.status === 'failed' && !retry) throw new RagError(503, doc.message || '索引失败，请重试')
+    if (doc.status === 'uploading') {
+      await this.writer.run(async () => {
+        check()
+        const current = this.importDocument(job, entry)
+        if (current?.status === 'uploading') await this.recoverUpload(current, signal)
+      })
+    }
+    // A settings change can invalidate an in-flight build. Keep this same
+    // reservation and queue position until the new configuration is indexed.
+    do {
+      check()
+      this.uploadLibrary(actor, doc.libraryId, doc.visibility)
+      await this.index(doc.id, signal, check)
+      check()
+      const current = this.importDocument(job, entry)
+      if (this.published(current)) return
+      if (current?.status !== 'queued') throw new RagError(503, current?.message || '文件尚未入库，请重试')
+    } while (this.indexable(this.repo.docs.get(doc.id)))
+    throw new RagError(409, '文件操作尚未完成')
+  }
+  async removeImport(job, entry) {
+    if (!entry) return
+    return this.writer.run(async () => {
+      const doc = this.importDocument(job, entry)
+      if (!doc || doc.importId !== job.id || this.hasPublication(doc)) return
+      await this.repo.docs.put(doc.id, { ...doc, status: 'deleting' })
+      await this.finishDelete(doc)
+    })
+  }
+
   async move(doc, to, signal) {
     doc = await this.adopt(doc)
     if (doc.visibility === to && !doc.target) return
@@ -233,7 +294,7 @@ export class KnowledgeBase {
       doc = this.repo.docs.get(doc.id)
     }
     if (doc.visibility === to) return
-    const changing = { ...doc, status: 'moving', target: to, updated: now() }
+    const changing = { ...doc, published: this.hasPublication(doc), status: 'moving', target: to, updated: now() }
     await this.repo.docs.put(doc.id, changing)
     await this.files.move(doc, doc.visibility, to, signal)
     this.checkPublication(doc, to)
@@ -366,7 +427,7 @@ export class KnowledgeBase {
       const saved = await this.config.update(tab, body, test, signal, check)
       if (!test && (tab === 'model' || tab === 'store')) {
         for (const doc of rows(this.repo.docs))
-          if (doc.status === 'failed') await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
+          if (doc.status === 'failed' && this.backgroundIndex(doc)) await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
       }
       return saved
     })
@@ -380,7 +441,7 @@ export class KnowledgeBase {
       requireValue(!lib.closing, 409, '知识库正在调整可见范围')
       const chunking = this.repo.settings.get().chunking || defaultChunking
       const targets = rows(this.repo.docs)
-        .filter((doc) => doc.libraryId === id && doc.status !== 'deleting' && doc.retiredAt === undefined)
+        .filter((doc) => doc.libraryId === id && this.published(doc))
         .map((doc) => ({ id: doc.id, generation: newId() }))
       const pending = { ...lib, rebuildJob: { chunking, targets } }
       await this.repo.libraries.put(id, pending)
@@ -396,6 +457,7 @@ export class KnowledgeBase {
       if (
         !doc ||
         doc.libraryId !== lib.id ||
+        !this.hasPublication(doc) ||
         doc.status === 'deleting' ||
         doc.retiredAt !== undefined ||
         doc.generation === generation ||
@@ -404,6 +466,7 @@ export class KnowledgeBase {
         continue
       await this.repo.docs.put(id, {
         ...doc,
+        published: true,
         rebuild: { generation, chunking: rebuildJob.chunking },
         status: readableDoc(doc) ? 'queued' : doc.status,
         message: undefined,
@@ -477,7 +540,7 @@ export class KnowledgeBase {
           for (const doc of rows(this.repo.docs)) {
             if (this.signal.aborted) break
             if (
-              this.published(doc) &&
+              this.backgroundIndex(doc) &&
               (doc.status === 'queued' ||
                 (doc.status !== 'indexing' && doc.pending !== key && doc.indexKey !== key))
             )
@@ -492,16 +555,19 @@ export class KnowledgeBase {
         if (this.wake && !this.signal.aborted) this.kick()
       })
   }
-  async index(id) {
+  async index(id, signal = this.signal, checkImport) {
+    const check = checkImport ?? (() => {})
     const config = this.repo.settings.get(),
       key = indexKey(config)
     const doc = await this.writer.run(async () => {
       const current = this.repo.docs.get(id)
-      if (!this.published(current) || this.repo.libraries.get(current.libraryId)?.closing) return
+      signal.throwIfAborted()
+      check()
+      if (!this.indexable(current) || this.repo.libraries.get(current.libraryId)?.closing) return
       // On retry give partially written vector batches a fresh destination.
       let rebuild = current.rebuild
       if (rebuild && (await this.chunks.count(rebuild.generation))) rebuild = { ...rebuild, generation: newId() }
-      const next = { ...current, rebuild, status: 'indexing', pending: key, message: undefined }
+      const next = { ...current, published: this.hasPublication(current), rebuild, status: 'indexing', pending: key, message: undefined }
       await this.repo.docs.put(id, next)
       return next
     })
@@ -509,6 +575,8 @@ export class KnowledgeBase {
     const generation = doc.rebuild?.generation || generationOf(doc)
     const chunking = doc.rebuild?.chunking || doc.chunking || defaultChunking
     const currentTask = () => {
+      signal.throwIfAborted()
+      check()
       const current = this.repo.docs.get(id)
       return (
         current?.status === 'indexing' &&
@@ -516,20 +584,21 @@ export class KnowledgeBase {
         (current.rebuild?.generation || generationOf(current)) === generation
       )
     }
-    let message,
+    let failure,
+      message,
       vectorReady = false
     try {
       let chunks = await this.chunks.get(generation)
       let credential
       const embedTexts = async (texts) => {
         credential ??= this.config.key(config.model)
-        return embed(config.model, await credential, texts, this.signal)
+        return embed(config.model, await credential, texts, signal)
       }
       if (!chunks) {
         chunks = await this.parse(
           doc.name,
-          await this.files.read(doc, doc.visibility, this.signal),
-          this.signal,
+          await this.files.read(doc, doc.visibility, signal),
+          signal,
           chunking,
           config.model.dimension ? embedTexts : undefined,
         )
@@ -552,19 +621,20 @@ export class KnowledgeBase {
         })
         await this.vectorAccess.use(config.store, storeKey, async (store) => {
           for (let start = 0; start < chunks.length; start += 32) {
-            this.signal.throwIfAborted()
             requireValue(currentTask(), 409, '文档已更新')
             const vectors = await embedTexts(chunks.slice(start, start + 32).map((c) => c.text))
+            requireValue(currentTask(), 409, '文档已更新')
             await store.put(config.namespace, key, generation, config.model.dimension, vectors, start)
           }
         })
         vectorReady = true
       }
     } catch (e) {
+      failure = e
       message = safeError(e)
     }
     if (this.signal.aborted) return
-    await this.writer.run(async () => {
+    const publish = () => this.writer.run(async () => {
       if (!currentTask()) return
       const d = this.repo.docs.get(id),
         changed = indexKey(this.repo.settings.get()) !== key
@@ -575,6 +645,7 @@ export class KnowledgeBase {
         await this.repo.docs.put(id, {
           ...d,
           status,
+          published: this.hasPublication(d) || status === 'ready',
           message,
           chunking,
           rebuild: undefined,
@@ -584,6 +655,12 @@ export class KnowledgeBase {
       }
       if (changed) this.wake = true
     })
+
+    // Queue cancellation and first publication take the queue lock in the same
+    // order as removal. A cancelled upload cannot become visible during a DB write.
+    if (checkImport && this.importQueue) await this.importQueue.writer.run(publish)
+    else await publish()
+    if (failure && checkImport) throw failure instanceof RagError ? failure : new RagError(503, message)
   }
   async collect() {
     const isCurrent = (doc, v) =>

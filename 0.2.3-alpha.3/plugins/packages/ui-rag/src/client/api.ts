@@ -5,6 +5,7 @@ export interface ImportJob {
   kind: 'document' | 'archive'
   source: string
   status: 'queued' | 'processing' | 'failed'
+  phase?: 'extracting' | 'storing' | 'indexing'
   message?: string
   attempts: number
   canRetry: boolean
