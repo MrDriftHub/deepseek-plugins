@@ -75,7 +75,12 @@ export function Modal({ title, detail, className = '', close, children }: {
     </dialog>
   )
 }
-export function Menu({ label, actions }: { label: string; actions: [string, () => void][] }) {
+export interface MenuItem {
+  label: string
+  run: () => void
+  danger?: boolean
+}
+export function Menu({ label, actions }: { label: string; actions: MenuItem[] }) {
   const ref = useRef<HTMLDetailsElement>(null)
   return (
     <details
@@ -95,16 +100,17 @@ export function Menu({ label, actions }: { label: string; actions: [string, () =
         •••
       </summary>
       <div>
-        {actions.map(([name, run]) => (
+        {actions.map(({ label, run, danger }) => (
           <button
-            key={name}
+            key={label}
             type="button"
+            data-danger={danger || undefined}
             onClick={() => {
               if (ref.current) ref.current.open = false
               run()
             }}
           >
-            {name}
+            {label}
           </button>
         ))}
       </div>

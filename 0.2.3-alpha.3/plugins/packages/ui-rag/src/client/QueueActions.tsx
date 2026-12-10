@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ImportJob } from './api'
+import type { MenuItem } from './components'
 import { AnchoredPopup } from './AnchoredPopup'
 
 export type UploadAction = 'retry' | 'up' | 'down' | 'remove'
@@ -13,13 +14,11 @@ export function QueueActions({ job, busy, run }: {
     {label: '上移', disabled: !job.canMoveUp, run: () => run('up')},
     {label: '下移', disabled: !job.canMoveDown, run: () => run('down')},
   )
-  actions.push({label: '移除', separated: true, run: () => run('remove')})
+  actions.push({label: '移除', danger: true, separated: true, run: () => run('remove')})
   return <ActionMenu label={job.name + '的操作'} busy={busy} actions={actions} />
 }
 
-interface MenuAction {
-  label: string
-  run: () => void
+interface MenuAction extends MenuItem {
   disabled?: boolean
   separated?: boolean
 }
@@ -76,7 +75,8 @@ export function ActionMenu({ label, actions, compact = false, busy = false }: {
         items[at]?.focus({ preventScroll: true })
       }}>
         {actions.map((action) => <button key={action.label} type="button" role="menuitem"
-          tabIndex={-1} disabled={action.disabled} data-separated={action.separated || undefined} onClick={() => {
+          tabIndex={-1} disabled={action.disabled} data-danger={action.danger || undefined}
+          data-separated={action.separated || undefined} onClick={() => {
             close()
             trigger.current?.focus({ preventScroll: true })
             action.run()

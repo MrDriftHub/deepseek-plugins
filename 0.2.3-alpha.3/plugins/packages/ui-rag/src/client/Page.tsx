@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Api, original, scopeName, type Doc, type Library, type Hit } from './api'
-import { Highlight, Icon, Menu, Name, useNotice } from './components'
+import { Highlight, Icon, Menu, Name, useNotice, type MenuItem } from './components'
 import { Dialog, type DialogState } from './dialogs'
 import { Select } from './Select'
 import { QueueDialog, UploadDialog, useImportQueue } from './Upload'
@@ -143,21 +143,17 @@ export function Page({ api }: { api: Api }) {
       await api.call('documents', { action: 'retry', id: doc.id })
       invalidate()
     } catch (e) {
+      if (doc.status === 'deleting') invalidate()
       notify((e as Error).message, false)
     }
   }
-  function docActions(doc: Doc, l: Library): [string, () => void][] {
-    const actions: [string, () => void][] = []
+  function docActions(doc: Doc, l: Library): MenuItem[] {
+    const actions: MenuItem[] = []
     if (!['uploading', 'moving', 'deleting'].includes(doc.status))
-      actions.push(['编辑', () => setDialog({ kind: 'edit-doc', doc, lib: l })])
+      actions.push({ label: '编辑', run: () => setDialog({ kind: 'edit-doc', doc, lib: l }) })
     if (['failed', 'moving', 'deleting', 'uploading'].includes(doc.status))
-      actions.push([
-        '重试',
-        () => {
-          void retry(doc)
-        },
-      ])
-    actions.push(['删除', () => setDialog({ kind: 'delete-doc', doc, lib: l })])
+      actions.push({ label: '重试', run: () => void retry(doc) })
+    actions.push({ label: '删除', danger: true, run: () => setDialog({ kind: 'delete-doc', doc, lib: l }) })
     return actions
   }
   return (
@@ -289,7 +285,7 @@ export function Page({ api }: { api: Api }) {
                     <td>{new Date(doc.updated).toLocaleDateString('zh-CN')}</td>
                     <td>
                       {doc.owned && <ActionMenu compact label={doc.name + '的更多操作'}
-                        actions={docActions(doc, lib).map(([label, run]) => ({ label, run }))} />}
+                        actions={docActions(doc, lib)} />}
                     </td>
                   </tr>
                 ))}
@@ -355,8 +351,8 @@ export function Page({ api }: { api: Api }) {
                     <Menu
                       label={l.name + '的更多操作'}
                       actions={[
-                        ['编辑', () => setDialog({ kind: 'edit', lib: l })],
-                        ['删除', () => setDialog({ kind: 'delete-library', lib: l })],
+                        { label: '编辑', run: () => setDialog({ kind: 'edit', lib: l }) },
+                        { label: '删除', danger: true, run: () => setDialog({ kind: 'delete-library', lib: l }) },
                       ]}
                     />
                   )}
@@ -386,6 +382,7 @@ export function Page({ api }: { api: Api }) {
             state={dialog}
             api={api}
             author={author}
+            refresh={invalidate}
             close={() => setDialog(undefined)}
             done={(msg) => {
               setDialog(undefined)

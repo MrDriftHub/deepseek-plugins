@@ -6,6 +6,7 @@
   --r-border: var(--dsw-alias-border-l3, #d6d8de);
   --r-hover: var(--dsw-alias-interactive-bg-hover, #eef0f3);
   --r-accent: var(--dsw-alias-state-business-primary, #315ed9);
+  --r-danger: var(--dsw-alias-state-error-primary, #b72525);
   --r-on: var(--dsw-alias-label-primary-foreground, #fff);
   color: var(--r-fg);
   font: inherit;
@@ -60,6 +61,13 @@
   background: var(--dsw-alias-button-primary-fill, var(--r-fg));
   border-color: transparent;
   font-weight: 550;
+}
+.uir button.uir-primary[data-danger] {
+  min-width: 6em;
+  background: var(--r-danger);
+}
+.uir button.uir-primary[data-danger]:hover:not(:disabled) {
+  filter: brightness(.92);
 }
 .uir h1,
 .uir h2,
@@ -794,6 +802,12 @@
 }
 .uir .uir-action-popup button:hover, .uir .uir-action-popup button:focus-visible {
   background: var(--r-hover);
+}
+.uir :is(.uir-menu, .uir-action-popup) button[data-danger] {
+  color: var(--r-danger);
+}
+.uir :is(.uir-menu, .uir-action-popup) button[data-danger]:is(:hover, :focus-visible) {
+  background: var(--dsw-alias-interactive-bg-hover-danger, var(--r-hover));
 }
 .uir .uir-action-popup button[data-separated]:not(:first-child) {
   position: relative;

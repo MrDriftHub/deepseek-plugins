@@ -20,12 +20,14 @@ export function Dialog({
   author,
   close,
   done,
+  refresh,
 }: {
   state: DialogState
   api: Api
   author: string
   close: () => void
   done: (s: string) => void
+  refresh: () => void
 }) {
   const lib = 'lib' in state ? state.lib : undefined,
     doc = 'doc' in state ? state.doc : undefined
@@ -63,6 +65,7 @@ export function Dialog({
       done(button + '成功')
     } catch (e) {
       setError((e as Error).message)
+      if (removing) refresh()
     } finally {
       setBusy(false)
     }
@@ -135,8 +138,8 @@ export function Dialog({
           <button type="button" disabled={busy} onClick={close}>
             取消
           </button>
-          <button type="submit" disabled={busy} className="uir-primary">
-            {busy ? '处理中…' : button}
+          <button type="submit" disabled={busy} className="uir-primary" data-danger={removing || undefined}>
+            {busy ? (removing ? '删除中…' : '处理中…') : button}
           </button>
         </footer>
       </form>
