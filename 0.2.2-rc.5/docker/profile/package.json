@@ -12,7 +12,7 @@
     "dsh-plugin-tool_databases": "file:./bundles/dsh-plugin-tool_databases-0.2.2-rc.5-0.8.37.tgz",
     "dsh-plugin-ui-brand": "file:./bundles/dsh-plugin-ui-brand-0.2.2-rc.5-0.0.1.tgz",
     "dsh-plugin-ui-data-management": "file:./bundles/dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz",
-    "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.5-0.0.41.tgz",
+    "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.5-0.0.42.tgz",
     "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.5-0.0.23.tgz",
     "dsh-plugin-ui-skills": "file:./bundles/dsh-plugin-ui-skills-0.2.2-rc.5-0.0.30.tgz",
     "dsh-plugin-ui-trajectory": "file:./bundles/dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz",

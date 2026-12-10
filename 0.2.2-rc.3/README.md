@@ -376,7 +376,7 @@ mkdir -p "$DSH_DEPLOY_DIR/plugins"
 cp \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-fs-postgres-0.2.2-rc.3-0.0.31.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz" \
-  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz" \
+  "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-model-0.2.2-rc.3-0.0.42.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-user-environment-0.2.2-rc.3-0.0.50.tgz" \
   "$DSH_PLUGIN_SOURCE_DIR/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz" \
@@ -395,7 +395,7 @@ cp \
   "dependencies": {
     "dsh-plugin-fs-postgres": "file:./bundles/dsh-plugin-fs-postgres-0.2.2-rc.3-0.0.31.tgz",
     "dsh-plugin-persistence-postgres": "file:./bundles/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz",
-    "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.3-0.0.41.tgz",
+    "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.3-0.0.42.tgz",
     "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.2-rc.3-0.0.73.tgz",
     "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.50.tgz",
     "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz",

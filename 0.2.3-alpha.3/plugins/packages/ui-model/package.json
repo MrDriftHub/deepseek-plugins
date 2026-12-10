@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-model",
-  "version": "0.2.3-alpha.3-0.0.43",
+  "version": "0.2.3-alpha.3-0.0.44",
   "description": "Reusable Models settings UI and shared model configuration for DSH",
   "private": true,
   "type": "module",

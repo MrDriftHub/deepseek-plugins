@@ -274,13 +274,21 @@
   display: grid;
   gap: 2px;
   width: min(225px, calc(100vw - 72px));
-  max-height: min(270px, max(90px, calc(100dvh - 140px)));
+  box-sizing: border-box;
+  max-height: min(270px, max(90px, calc(100vh - 140px)));
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--dsw-alias-border-l4);
   border-radius: 8px;
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: 0 4px 12px #151b151a;
+}
+/* Keep the vh limit in browsers that cannot parse dynamic viewport units. */
+@supports (height: 100dvh) {
+  .settingsChoiceOptions {
+    max-height: min(270px, max(90px, calc(100dvh - 140px)));
+  }
 }
 .settingsChoiceOptions button {
   min-height: 32px;
