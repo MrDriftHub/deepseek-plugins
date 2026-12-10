@@ -58,10 +58,7 @@ export function apply(ctx: Context) {
         api = new Api(controller.signal)
       const stops = [
         active.slots.inject('main', () =>
-          active.slots.register(
-            { name: 'main', key: id, inject: () => ({ api, canRebuild: !!admin }) },
-            Page,
-          ),
+          active.slots.register({ name: 'main', key: id, inject: () => ({ api }) }, Page),
         ),
         active.slots.inject('sidebar.panellist', () =>
           active.slots.register({ name: 'sidebar.panellist', id, order: 15, label: () => '知识库' }, Icon),

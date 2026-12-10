@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-skills",
-  "version": "0.2.3-alpha.3-0.0.30",
+  "version": "0.2.3-alpha.3-0.0.33",
   "description": "DSH skill marketplace and account-owned skill management.",
   "private": true,
   "type": "module",

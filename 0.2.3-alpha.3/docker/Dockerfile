@@ -144,7 +144,7 @@ LABEL org.opencontainers.image.source="https://github.com/MrDriftHub/deepseek-pl
 WORKDIR /opt/dsh
 RUN sed -i -E "s|^URIs: https?://deb[.]debian[.]org/|URIs: ${APT_MIRROR%/}/|" /etc/apt/sources.list.d/debian.sources \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates openssh-client tar \
+ && apt-get install -y --no-install-recommends ca-certificates openssh-client tar libarchive13 \
       fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-noto-mono \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -m 0700 -o node -g node /var/lib/dsh /home/node/.ssh

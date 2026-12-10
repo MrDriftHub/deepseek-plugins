@@ -1,5 +1,7 @@
 import { posix } from 'node:path'
+import { importSource } from './imports.js'
 import { extension, fileName, MAX_BYTES, RagError, requireValue, string, types } from './state.js'
+import { MiB } from './upload-formats.js'
 
 const base = '/api/ui-rag'
 export function account(ctx, peer, permission = 'system.self.access') {
@@ -43,9 +45,9 @@ async function json(req, signal) {
   requireValue(data && typeof data === 'object' && !Array.isArray(data), 400, '请求格式错误')
   return data
 }
-async function fromWorkspace(ctx, user, input, signal) {
+async function fromWorkspace(ctx, user, input, signal, { limit = MAX_BYTES, document = true } = {}) {
   const path = string(input.path, 1000, '工作区相对路径'),
-    name = fileName(posix.basename(path))
+    name = document ? fileName(posix.basename(path)) : importSource(posix.basename(path)).name
   requireValue(
     !posix.isAbsolute(path) && !/[\\\0]/.test(path) && path.split('/').every((p) => p && !p.startsWith('.')),
     400,
@@ -65,7 +67,8 @@ async function fromWorkspace(ctx, user, input, signal) {
     )
     const before = await fs.stat(target, signal)
     requireValue(before?.type === 'file', 404, '工作区文件不存在')
-    const bytes = Buffer.from(await fs.readBytes(target, signal, MAX_BYTES))
+    requireValue(!(before.size > limit), 413, `文件大小超过 ${limit / MiB} MiB`)
+    const bytes = Buffer.from(await fs.readBytes(target, signal, limit))
     requireValue((await fs.stat(target, signal))?.version === before.version, 409, '源文件已变更，请重试')
     return { name, bytes }
   } finally {
@@ -81,7 +84,7 @@ function send(res, status, value) {
   })
   res.end(JSON.stringify(value))
 }
-export function createHandler(ctx, service) {
+export function createHandler(ctx, service, imports) {
   return async (req, res, peer) => {
     const closed = new AbortController(),
       disconnect = () => {
@@ -129,8 +132,9 @@ export function createHandler(ctx, service) {
           '账号权限已变更',
         )
       }
-      let output
+      let output, status = 200
       if (!post && route === '/libraries') output = { user: actor.name, libraries: service.list(actor) }
+      else if (!post && route === '/imports') output = imports.list(actor, url.searchParams.get('library'), url.searchParams.get('after'))
       else if (!post && route === '/documents')
         output = { documents: service.docs(actor, url.searchParams.get('library')) }
       else if (!post && route === '/settings') output = await service.settings()
@@ -152,6 +156,26 @@ export function createHandler(ctx, service) {
         })
         res.end(bytes)
         return
+      } else if (post && route === '/imports') {
+        requireValue(req.headers['content-type'] === 'application/octet-stream', 415, '需要文件内容')
+        const stop = () => { if (!req.complete) req.destroy() }
+        signal.addEventListener('abort', stop, { once: true })
+        try {
+          output = await imports.submit(
+            actor,
+            { ...Object.fromEntries(url.searchParams), origin: 'local' },
+            (limit) => {
+              requireValue(!(Number(req.headers['content-length']) > limit), 413, `文件大小超过 ${limit / MiB} MiB`)
+              return req.iterator({ destroyOnReturn: false })
+            },
+            check,
+            signal,
+          )
+          status = 202
+        } finally {
+          signal.removeEventListener('abort', stop)
+        }
+        if (!req.complete) res.setHeader('Connection', 'close')
       } else if (post && route === '/upload') {
         requireValue(req.headers['content-type'] === 'application/octet-stream', 415, '需要文件内容')
         const id = url.searchParams.get('library')
@@ -175,6 +199,18 @@ export function createHandler(ctx, service) {
           output = await service.search(actor, { query: input.query }, check, signal, librarySearch[1])
         else if (route === '/documents')
           output = await service.docAction(actor, input.action, input, check, signal)
+        else if (route === '/imports/actions') output = await imports.action(actor, input, check)
+        else if (route === '/imports/workspace') {
+          const path = string(input.path, 1000, '工作区相对路径')
+          output = await imports.submit(
+            actor,
+            { ...input, name: posix.basename(path), origin: 'workspace' },
+            async (limit, active) => [(await fromWorkspace(ctx, actor, { path }, active, { limit, document: false })).bytes],
+            check,
+            signal,
+          )
+          status = 202
+        }
         else if (route === '/workspace') {
           service.library(actor, input.libraryId)
           const { name, bytes } = await fromWorkspace(ctx, actor, input, signal)
@@ -190,7 +226,7 @@ export function createHandler(ctx, service) {
           hit.url = base + '/files/' + hit.id + (hit.page ? '#page=' + hit.page : '')
       }
       check()
-      send(res, 200, output)
+      send(res, status, output)
     } catch (e) {
       if (!req.complete && !res.headersSent) res.setHeader('Connection', 'close')
       send(res, e instanceof RagError ? e.status : 503, {

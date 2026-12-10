@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { publishAllowed, type MarketListing, type MarketSkill } from '../contract.ts'
 import { fetchMarket, failureKey, installSkill, removePublicSkill } from './api.ts'
 import type { MarketKey, NS } from './locales.ts'
+import { MarketSelect } from './MarketSelect.tsx'
 import { MarketToast, useMarketToast } from './MarketToast.tsx'
 import { PersonalSkills, type PersonalFilter, type PersonalListing, type PersonalSort } from './PersonalSkills.tsx'
 import { PreviewDialog } from './PreviewDialog.tsx'
@@ -17,7 +18,6 @@ import css from './page.css?inline'
 const PATHS = {
   search: 'M13 13l4 4M14.5 8.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
   upload: 'M10 12V3m-3 3 3-3 3 3M4 10v6.5h12V10',
-  chevron: 'm5 8 5 5 5-5',
   shop: 'M3.5 8.5V17h13V8.5M2 8.5 4.5 3h11L18 8.5m-16 0c1.7 2 3.7 2 5.3 0 1.8 2 3.6 2 5.4 0 1.6 2 3.6 2 5.3 0M8 17v-4h4v4',
 } as const
 const VIEWS = ['store', 'personal'] as const
@@ -214,16 +214,8 @@ export function MarketPage({ t }: PageProps) {
               }} />
             <Icon kind="search" />
           </label>
-          {view === 'store' ? <label className="dsh-market-sort dsh-market-download-filter">
-            <span className="dsh-market-filter-label">{t('filterDownloads')}</span>
-            <select aria-label={t('filterDownloads')} value={downloadFilter} onChange={event => {
-              const next = DOWNLOAD_FILTERS.find(([value]) => value === Number(event.currentTarget.value))?.[0]
-              if (next !== undefined) setDownloadFilter(next)
-            }}>
-              {DOWNLOAD_FILTERS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
-            </select>
-            <Icon kind="chevron" size={14} />
-          </label> : <div className="dsh-market-filters" role="group" aria-label={t('filterStatus')}>
+          {view === 'store' ? <MarketSelect<DownloadFilter> label={t('filterDownloads')} options={DOWNLOAD_FILTERS}
+            value={downloadFilter} onChange={setDownloadFilter} t={t} /> : <div className="dsh-market-filters" role="group" aria-label={t('filterStatus')}>
             {PERSONAL_FILTERS.map(([key, label]) => <button key={key} type="button" className="dsh-market-filter"
               aria-pressed={personalFilter === key} onClick={() => setPersonalFilter(key)}>
               {t(label)}{personalCounts[key] !== undefined && <> <span className="dsh-market-filter-count">{personalCounts[key]}</span></>}
@@ -231,22 +223,9 @@ export function MarketPage({ t }: PageProps) {
           </div>}
         </div>
         <div className="dsh-market-toolbar-right">
-          <label className="dsh-market-sort">
-            <span className="dsh-market-filter-label">{t('sort')}</span>
-            <select aria-label={t('sort')} value={view === 'store' ? storeSort : personalSort} onChange={event => {
-              const value = event.currentTarget.value
-              if (view === 'store') {
-                const next = STORE_SORTS.find(([key]) => key === value)?.[0]
-                if (next !== undefined) setStoreSort(next)
-              } else {
-                const next = PERSONAL_SORTS.find(([key]) => key === value)?.[0]
-                if (next !== undefined) setPersonalSort(next)
-              }
-            }}>
-              {(view === 'store' ? STORE_SORTS : PERSONAL_SORTS).map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
-            </select>
-            <Icon kind="chevron" size={14} />
-          </label>
+          {view === 'store' ? <MarketSelect<StoreSort> key="store" label={t('sort')} options={STORE_SORTS}
+            value={storeSort} onChange={setStoreSort} t={t} /> : <MarketSelect<PersonalSort> key="personal" label={t('sort')} options={PERSONAL_SORTS}
+            value={personalSort} onChange={setPersonalSort} t={t} />}
           {view === 'store' && canPublish && <button type="button" className="dsh-market-button dsh-market-upload-button" aria-label={t('uploadSkill')}
             onClick={event => setUpload(event.currentTarget)}><Icon kind="upload" />{t('upload')}</button>}
         </div>

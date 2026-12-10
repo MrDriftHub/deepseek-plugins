@@ -8,8 +8,8 @@ import { unpackInstallArchive } from './enterprise-install.js'
 import { ACCOUNT_CHANGED_EVENT, type HostState } from './host-state.js'
 import type { MarketStorage } from './index.js'
 import { contentDigest, decodeInstruction, parseSkillDocument } from './skill-document.js'
-import { relativeTo, validLinuxPath, workspaceExecutionKey, workspaceOwnershipKey, type WorkspaceExecution, type WorkspaceOwnership } from './ssh-skill-writer.js'
-import type { InstallationRecord, SkillMarketStore } from './store.js'
+import { receiptDirectory, relativeTo, validLinuxPath, workspaceExecutionKey, workspaceOwnershipKey, type WorkspaceExecution, type WorkspaceOwnership } from './ssh-skill-writer.js'
+import type { InstallationRecord, MarketRepository } from './store.js'
 
 const provider = 'dsh-skill-marketplace-central'
 const sessionOwnershipKey = 'platform.sessionOwnership.v1'
@@ -20,7 +20,7 @@ interface CandidateLocation { readonly accountId: string; readonly installationI
 
 /** A provider registration belongs to the central registry. Only file reads cross SSH. */
 export function mountCentralSkills(ctx: Context, storage: MarketStorage, host: HostState): () => void {
-  let catalog: SkillMarketStore | undefined
+  let catalog: MarketRepository | undefined
   const marketStore = async () => {
     const store = await storage.store()
     catalog = store
@@ -38,9 +38,10 @@ export function mountCentralSkills(ctx: Context, storage: MarketStorage, host: H
 
   const resourcePath = (row: InstallationRecord, cwd?: string): string | undefined => {
     const registry = workspaces()
-    const root = row.scope === 'personal' ? registry?.accountHome?.(row.userId) : cwd
-    if (!root || !validLinuxPath(root)) return
-    return posix.join(root, '.dsh', 'skills', row.name)
+    const home = registry?.accountHome?.(row.userId)
+    if (!home || !validLinuxPath(home)) return
+    if (row.scope === 'project' && (!cwd || relativeTo(home, cwd) !== row.directory)) return
+    return receiptDirectory(home, row)
   }
 
   const usableIn = (row: InstallationRecord, accountId: string, cwd?: string) =>
@@ -81,7 +82,7 @@ export function mountCentralSkills(ctx: Context, storage: MarketStorage, host: H
           const root = receipt.scope === 'personal' ? scope.home : cwd!
           if (receipt.scope === 'project' && (receipt.workspaceId === undefined
             || workspaces()?.workspace(accountId, receipt.workspaceId)?.path !== root || relativeTo(scope.home, root) !== receipt.directory)) return
-          const directory = posix.join(root, '.dsh', 'skills', receipt.name)
+          const directory = receiptDirectory(scope.home, receipt)
           const expected = posix.join(directory, 'SKILL.md')
           const fs = scope.context.get('fs')
           if (!fs || (await fs.lstat(expected, undefined, signal))?.type !== 'file') return
@@ -113,7 +114,7 @@ export function mountCentralSkills(ctx: Context, storage: MarketStorage, host: H
   ) {
     const accountId = accountOfSession(session)
     if (!accountId || accountAt(session.header.cwd) !== accountId) return
-    const observations = catalog?.observeUsage(accountId, name) ?? []
+    const observations = await (catalog ?? await marketStore()).observeUsage(accountId, name)
     if (observations.length === 0 || !(await host.access(accountId))?.canBrowse) return
     for (const observation of observations) {
       const row = observation.installation

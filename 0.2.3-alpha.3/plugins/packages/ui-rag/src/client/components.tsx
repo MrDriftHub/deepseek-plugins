@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Toast } from '../../../../shared/client/Toast.js'
 
 export function Icon({
@@ -34,6 +34,7 @@ export function Icon({
 }
 export function useNotice() {
   const [notice, set] = useState<{ text: string; ok: boolean }>()
+  const notify = useCallback((text: string, ok = true) => set({ text, ok }), [])
   useEffect(() => {
     if (notice) {
       const id = setTimeout(() => set(undefined), 4500)
@@ -41,11 +42,13 @@ export function useNotice() {
     }
   }, [notice])
   return {
-    notify: (text: string, ok = true) => set({ text, ok }),
+    notify,
     toast: notice ? <Toast text={notice.text} tone={notice.ok ? 'success' : 'error'} /> : null,
   }
 }
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({ title, detail, className = '', close, children }: {
+  title: string; detail?: string; className?: string; close: () => void; children: ReactNode
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -56,14 +59,14 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     <dialog
       aria-label={title}
       ref={ref}
-      className="uir-dialog"
+      className={'uir-dialog ' + className}
       onCancel={(e) => {
         e.preventDefault()
         close()
       }}
     >
       <header>
-        <h2>{title}</h2>
+        <h2>{title}{detail && <small>{detail}</small>}</h2>
         <button type="button" className="uir-icon" aria-label="关闭" onClick={close}>
           ×
         </button>

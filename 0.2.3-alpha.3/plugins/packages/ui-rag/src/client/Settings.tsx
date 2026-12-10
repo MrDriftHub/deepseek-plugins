@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Api, type Config, type Section, type Model, type Store, type Retrieval, type Rerank } from './api'
+import { Api, type Config, type Chunking, type Section, type Model, type Store, type Retrieval, type Rerank } from './api'
 import { Select } from './Select'
-import { ChunkFields } from './ChunkFields'
+import { FieldTitle } from './FieldTitle'
+import { ChunkFields, ChunkStrategy } from './ChunkFields'
 import { useNotice } from './components'
 const tabs: [Section, string][] = [
   ['model', '向量模型'],
@@ -22,14 +23,7 @@ const rankProviders = {
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label>
-      <span>
-        {label}{' '}
-        {hint && (
-          <abbr title={hint} tabIndex={0} aria-label={hint}>
-            ?
-          </abbr>
-        )}
-      </span>
+      <FieldTitle text={label} hint={hint} />
       {children}
     </label>
   )
@@ -67,6 +61,9 @@ export function Settings({ api }: { api: Api }) {
   }
   function storeChange(change: Partial<Store>) {
     setData((d) => d && { ...d, store: { ...d.store, ...change } })
+  }
+  function chunkChange(change: Partial<Chunking>) {
+    setData((d) => d && { ...d, chunking: { ...d.chunking, ...change } })
   }
   function retrieveChange(change: Partial<Retrieval>) {
     setData((d) => d && { ...d, retrieval: { ...d.retrieval, ...change } })
@@ -207,6 +204,7 @@ export function Settings({ api }: { api: Api }) {
                       storeChange({
                         engine: id,
                         address: '',
+                        schema: '',
                         key: '',
                         hasSecret: false,
                         index: Object.keys(next.indexes)[0],
@@ -215,14 +213,24 @@ export function Settings({ api }: { api: Api }) {
                     }}
                   />
                 </Field>
-                <Field label="连接地址">
+                <Field label="连接地址" hint="留空使用部署环境的向量库连接。">
                   <input
                     value={store.address}
                     placeholder={engine.addressExample}
-                    title="留空使用部署环境的向量库连接"
                     onChange={(e) => storeChange({ address: e.target.value })}
                   />
                 </Field>
+                {store.engine === 'pgvector' && (
+                  <Field label="数据库架构" hint="填写向量数据库中已有的 schema 名称。留空使用部署配置。">
+                    <input
+                      value={store.schema ?? ''}
+                      placeholder="例如 dsh"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      onChange={(e) => storeChange({ schema: e.target.value })}
+                    />
+                  </Field>
+                )}
                 <Field label="访问凭据">
                   <input
                     type="password"
@@ -240,7 +248,7 @@ export function Settings({ api }: { api: Api }) {
                   />
                 </Field>
                 <div className="uir-pair">
-                  <Field label="索引类型">
+                  <Field label="索引类型" hint={engine.indexHint}>
                     <Select
                       label="索引类型"
                       disabled={busy}
@@ -264,7 +272,7 @@ export function Settings({ api }: { api: Api }) {
               <ChunkFields
                 config={data.chunking}
                 busy={busy}
-                change={(change) => setData((d) => d && { ...d, chunking: { ...d.chunking, ...change } })}
+                change={chunkChange}
               />
             ) : (
               <>
@@ -280,6 +288,7 @@ export function Settings({ api }: { api: Api }) {
                     <label className="uir-radio" key={mode}>
                       <input
                         type="radio"
+                        name="uir-retrieval-mode"
                         checked={retrieval.mode === mode}
                         onChange={() => retrieveChange({ mode })}
                       />
@@ -357,6 +366,9 @@ export function Settings({ api }: { api: Api }) {
             )}
           </fieldset>
           <footer className={'uir-settings-actions ' + tab}>
+            {tab === 'chunking' && (
+              <ChunkStrategy config={data.chunking} busy={busy} change={chunkChange} />
+            )}
             {tab === 'model' && (
               <Select
                 label="向量模型供应商"

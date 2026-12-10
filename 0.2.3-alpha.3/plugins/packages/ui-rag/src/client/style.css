@@ -50,15 +50,6 @@
 .uir summary:hover {
   background: var(--r-hover);
 }
-.uir button:focus-visible,
-.uir summary:focus-visible,
-.uir a:focus-visible,
-.uir input:focus-visible,
-.uir select:focus-visible,
-.uir textarea:focus-visible {
-  outline: 2px solid var(--r-accent);
-  outline-offset: 2px;
-}
 .uir button:disabled,
 .uir select:disabled {
   opacity: 0.55;
@@ -102,24 +93,17 @@
 }
 .uir-head-actions {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
 }
 .uir-head h1 {
   overflow-wrap: anywhere;
 }
-.uir-head button,
-.uir-back {
+.uir-head button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.uir button.uir-back {
-  border: 0;
-  background: transparent;
-  padding: 0 6px 0 0;
-  color: var(--r-muted);
-  margin-bottom: 8px;
 }
 .uir-search {
   display: flex;
@@ -148,14 +132,6 @@
   border: 0;
   background: transparent;
   padding: 8px;
-}
-.uir-searchfield:focus-within {
-  border-color: var(--r-accent);
-  box-shadow: 0 0 0 1px var(--r-accent);
-}
-.uir .uir-searchfield input:focus,
-.uir .uir-scope > button:focus-visible {
-  outline: none;
 }
 .uir-scope {
   position: relative;
@@ -193,10 +169,6 @@
   padding: 8px 10px;
   font-weight: 400;
   background: var(--r-surface);
-}
-.uir .uir-select > button:focus-visible {
-  outline: 2px solid var(--r-accent);
-  outline-offset: -2px;
 }
 .uir-scope-list {
   position: absolute;
@@ -239,12 +211,6 @@
 }
 .uir-scope svg {
   flex: none;
-}
-@media (forced-colors: active) {
-  .uir-searchfield:focus-within,
-  .uir-scope-list [data-active] {
-    outline: 2px solid Highlight;
-  }
 }
 .uir .uir-icon {
   display: inline-grid;
@@ -311,9 +277,9 @@
 }
 .uir-title::after {
   position: absolute;
-  inset: 0;
+  inset: -1px;
   content: '';
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-lg, 12px);
 }
 .uir-card .uir-switch,
 .uir-card .uir-menu {
@@ -560,15 +526,47 @@
 .uir form > label,
 .uir-fields > label,
 .uir-pair > label,
-.uir-dialog form > label {
+.uir-dialog form > label,
+.uir-file-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
   font-weight: 550;
 }
 .uir-dialog form > label,
+.uir-file-field,
 .uir-dialog fieldset {
   margin-bottom: 14px;
+}
+.uir button.uir-file-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 10px;
+  text-align: left;
+}
+.uir-file-picker svg {
+  flex: none;
+  color: var(--r-muted);
+}
+.uir-file-hint,
+.uir-file-value {
+  min-width: 0;
+}
+.uir-file-hint {
+  color: var(--r-muted);
+  font-size: 12px;
+}
+.uir-file-hint small {
+  display: block;
+  font-size: inherit;
+}
+.uir-file-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .uir-dialog input:not([type='radio']),
 .uir-settings input:not([type='radio']),
@@ -597,6 +595,8 @@
   font-weight: 550;
 }
 .uir-radio {
+  --r-radio-size: 13px;
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -604,7 +604,10 @@
   font-weight: normal;
 }
 .uir input[type='radio'] {
-  margin: 0;
+  flex: none;
+  width: var(--r-radio-size);
+  height: var(--r-radio-size);
+  margin: 4px;
   accent-color: var(--r-accent);
 }
 .uir small {
@@ -616,6 +619,158 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 19px;
+}
+.uir-dialog footer.uir-upload-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.uir-upload-footer button {
+  text-align: center;
+}
+.uir-upload-action {
+  position: relative;
+}
+.uir button.uir-queue-count {
+  position: absolute;
+  right: -9px;
+  top: -9px;
+  min-width: 20px;
+  min-height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border-color: var(--r-surface);
+  background: var(--dsw-alias-state-error, #bc3c36);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+.uir button.uir-queue-count:hover {
+  filter: brightness(0.9);
+}
+.uir-dialog.uir-queue-dialog {
+  --queue-row: clamp(30px, calc((100vh - 146px) / 10), 44px);
+  --queue-head: 34px;
+  width: min(840px, calc(100% - 32px));
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+}
+.uir-queue-dialog h2 small {
+  margin-left: 10px;
+  font-size: 13px;
+}
+.uir-queue-scroll {
+  height: calc(10 * var(--queue-row) + var(--queue-head));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.uir-queue-table {
+  table-layout: fixed;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+.uir-q-name { width: 39%; }
+.uir-q-source { width: 28%; }
+.uir-q-action { width: 90px; }
+.uir-queue-table th, .uir-queue-table td {
+  padding: 0 10px;
+  white-space: nowrap;
+  text-align: left;
+}
+.uir-queue-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: var(--queue-head);
+  background: var(--r-hover);
+  color: var(--r-muted);
+  font-weight: 550;
+}
+.uir-queue-table td {
+  height: var(--queue-row);
+  border-bottom: 1px solid var(--r-border);
+}
+.uir-queue-table tr:hover td, .uir-queue-table tr:focus-within td {
+  background: var(--r-hover);
+}
+.uir-queue-table th:last-child, .uir-queue-table td:last-child { text-align: right; }
+.uir-queue-name, .uir-queue-status, .uir button.uir-queue-trigger {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.uir-queue-name svg { flex: none; color: var(--r-muted); }
+.uir-queue-source {
+  color: var(--r-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.uir-queue-status::before {
+  content: '';
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--r-muted);
+}
+.uir-queue-status[data-status='processing']::before { background: var(--r-accent); }
+.uir-queue-status[data-status='failed']::before { background: var(--dsw-alias-state-error, #b7443c); }
+.uir button.uir-queue-trigger {
+  display: inline-flex;
+  min-height: 26px;
+  padding: 2px 8px;
+}
+.uir-queue-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--r-muted);
+}
+.uir-popup {
+  position: absolute;
+  z-index: 12;
+  width: max-content;
+  overflow: auto;
+  background: var(--r-surface);
+  border: 1px solid var(--r-border);
+  border-radius: 8px;
+  box-shadow: 0 5px 15px #0002;
+}
+.uir-action-popup { min-width: 102px; padding: 4px; }
+.uir .uir-action-popup button {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  text-align: left;
+  background: transparent;
+}
+.uir .uir-action-popup button:hover, .uir .uir-action-popup button:focus-visible {
+  background: var(--r-hover);
+}
+.uir .uir-action-popup button[data-action='remove']:not(:first-child) {
+  position: relative;
+  margin-top: 5px;
+}
+.uir-action-popup button[data-action='remove']:not(:first-child)::before {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  content: '';
+  border-top: 1px solid var(--r-border);
+}
+@media (max-width: 560px) {
+  .uir-dialog.uir-queue-dialog { padding: 12px; width: calc(100% - 12px); }
+  .uir-queue-table th, .uir-queue-table td { padding: 0 4px; }
+  .uir-q-name { width: 35%; }
+  .uir-q-source { width: auto; }
+  .uir-q-status { width: 76px; }
+  .uir-q-action { width: 66px; }
+  .uir-queue-name { gap: 4px; }
 }
 .uir-settings {
   position: relative;
@@ -665,18 +820,21 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.uir-settings abbr {
-  display: inline-grid;
-  place-items: center;
-  border: 1px solid var(--r-muted);
-  color: var(--r-muted);
-  border-radius: 50%;
-  width: 14px;
-  height: 14px;
-  font-size: 10px;
-  cursor: help;
-  text-decoration: none;
+.uir-field-title {
+  align-self: flex-start;
+  justify-self: start;
+  width: fit-content;
+  cursor: default;
 }
+.uir-hint-popup {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 6px 9px;
+  width: max-content;
+  max-width: 260px;
+  pointer-events: none;
+}
+.uir-hint-popup [role='tooltip'] { display: block; max-width: 25em; }
 .uir-settings-actions {
   display: grid;
   gap: 8px;
@@ -687,16 +845,12 @@
 .uir-settings-actions.model {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.uir-settings-actions.chunking,
 .uir-settings-actions.store {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.uir-settings-actions.chunking,
 .uir-settings-actions.retrieval {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-.uir-settings-actions.chunking button,
-.uir-settings-actions.retrieval button {
-  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr);
 }
 .uir-settings-actions .uir-select > button {
   justify-content: center;
@@ -710,17 +864,29 @@
   margin: 0 0 16px;
   font-weight: 550;
 }
-.uir-chunk-fields .uir-unit {
+.uir-unit {
+  position: relative;
+  min-width: 0;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+.uir-unit-suffix {
+  position: absolute;
+  inset: 1px 24px 1px 11px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 400;
-  color: var(--r-muted);
+  gap: 4px;
+  overflow: hidden;
   white-space: nowrap;
+  color: var(--r-muted);
+  pointer-events: none;
 }
-.uir-chunk-fields .uir-unit input {
-  min-width: 0;
-  color: var(--r-fg);
+.uir-unit-suffix > [aria-hidden] {
+  visibility: hidden;
+  flex: none;
+}
+.uir-unit-suffix > [aria-hidden]:empty + span {
+  visibility: hidden;
 }
 .uir-settings-actions > * {
   min-width: 0;
@@ -749,5 +915,106 @@
   }
   .uir-radio {
     margin-right: 10px;
+  }
+}
+
+/* Chromium 92 draws outlines as rectangles, even on rounded controls. */
+.uir :is(button, a, summary):focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--r-focus-ink, var(--r-accent));
+}
+.uir .uir-primary,
+.uir .uir-queue-count {
+  --r-focus-ink: currentColor;
+}
+.uir .uir-switch {
+  --r-focus-ink: #fff;
+}
+.uir input:not([type='radio']):focus,
+.uir textarea:focus,
+.uir select:focus,
+.uir .uir-select > button:focus-visible,
+.uir-searchfield:focus-within {
+  outline: none;
+  border-color: var(--r-accent);
+  box-shadow: inset 0 0 0 1px var(--r-accent);
+}
+/* The search field owns the perimeter shared by the input, clear and scope buttons. */
+.uir .uir-searchfield input:focus,
+.uir .uir-searchfield button:focus-visible,
+.uir .uir-title:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.uir .uir-searchfield button:focus-visible {
+  color: var(--r-accent);
+  background: var(--r-hover);
+}
+.uir-title:focus-visible::after {
+  border: 2px solid var(--r-accent);
+}
+.uir input[type='radio']:focus {
+  outline: none;
+  box-shadow: none;
+}
+/* Old Chromium paints the native radio as a square when it owns the focus ring. */
+.uir-radio:focus-within::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: calc(var(--r-radio-size) + 8px);
+  height: calc(var(--r-radio-size) + 8px);
+  content: '';
+  border: 2px solid var(--r-accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.uir .uir-field-title:focus-visible,
+.uir .uir-file a:focus-visible .uir-name > span {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-color: var(--r-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+.uir .uir-file a:focus-visible {
+  color: var(--r-accent);
+  box-shadow: none;
+}
+.uir .uir-hit:focus-visible {
+  border-radius: 6px;
+}
+/* An outline stays visible above the table's sticky header while scrolling. */
+.uir-queue-scroll:focus-visible {
+  outline: 2px solid var(--r-accent);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .uir :is(button, a, summary):focus-visible,
+  .uir input:not([type='radio']):focus,
+  .uir textarea:focus,
+  .uir select:focus,
+  .uir .uir-select > button:focus-visible,
+  .uir-searchfield:focus-within,
+  .uir-scope-list [data-active],
+  .uir-queue-scroll:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .uir .uir-searchfield input:focus,
+  .uir .uir-searchfield button:focus-visible,
+  .uir .uir-title:focus-visible {
+    outline: none;
+  }
+  .uir-title:focus-visible::after,
+  .uir-radio:focus-within::before {
+    border-color: Highlight;
+  }
+  .uir .uir-searchfield button:focus-visible,
+  .uir .uir-field-title:focus-visible,
+  .uir .uir-file a:focus-visible .uir-name > span {
+    text-decoration: underline;
+    text-decoration-color: Highlight;
   }
 }

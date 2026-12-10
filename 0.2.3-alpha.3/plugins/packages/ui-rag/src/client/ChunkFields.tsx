@@ -1,4 +1,6 @@
+import { useId, useState } from 'react'
 import type { Chunking } from './api'
+import { FieldTitle } from './FieldTitle'
 import { Select } from './Select'
 
 const strategies = [
@@ -17,57 +19,74 @@ const hints: Record<Chunking['strategy'], string> = {
   structure: '保留 PDF 页、Markdown 和 Word 标题或 TXT 段落，超长部分继续切分。',
   semantic: '用向量模型比较相邻句子，话题变化或达到长度上限时分块。',
 }
-export function ChunkFields({
-  config,
-  change,
-  busy,
-}: {
+type ChunkProps = {
   config: Chunking
   change: (c: Partial<Chunking>) => void
   busy: boolean
+}
+
+export function ChunkStrategy({ config, change, busy }: ChunkProps) {
+  return (
+    <Select
+      label="分块策略"
+      description={hints[config.strategy]}
+      options={strategies}
+      value={config.strategy}
+      disabled={busy}
+      onChange={(value) => change({
+        strategy: value as Chunking['strategy'],
+        overlap: Math.max(0, Math.min(config.overlap ?? 100, config.size - 1)),
+        separator: config.separator ?? '\\n',
+        encoding: config.encoding ?? 'cl100k_base',
+        threshold: config.threshold ?? 0.75,
+      })}
+    />
+  )
+}
+
+function LengthInput({ label, unit, value, min, max, onChange }: {
+  label: string
+  unit: string
+  value: number
+  min: number
+  max: number
+  onChange: (value: number) => void
 }) {
-  const {
-    strategy,
-    size,
-    overlap = 100,
-    separator = '\\n',
-    encoding = 'cl100k_base',
-    threshold = 0.75,
-  } = config
+  const unitId = useId()
+  const [draft, setDraft] = useState<string | null>(null)
+  const text = draft ?? (Number.isFinite(value) ? String(value) : '')
+  return (
+    <span className="uir-unit">
+      <input
+        aria-label={label}
+        aria-describedby={unitId}
+        type="number"
+        min={min}
+        max={Number.isFinite(max) ? max : undefined}
+        required
+        value={text}
+        onChange={(e) => {
+          setDraft(e.currentTarget.value)
+          onChange(e.currentTarget.valueAsNumber)
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      <span className="uir-unit-suffix">
+        <span aria-hidden="true">{text}</span>
+        <span id={unitId}>{unit}</span>
+      </span>
+    </span>
+  )
+}
+
+export function ChunkFields({ config, change, busy }: ChunkProps) {
+  const { strategy, size, overlap = 100, separator = '\\n', encoding = 'cl100k_base', threshold = 0.75 } = config
   const unit = strategy === 'token' ? 'Token' : '字符'
   return (
     <div className="uir-chunk-fields">
-      <label>
-        <span>
-          分块策略{' '}
-          <abbr title={hints[strategy]} aria-label={hints[strategy]} tabIndex={0}>
-            ?
-          </abbr>
-        </span>
-        <Select
-          label="分块策略"
-          options={strategies}
-          value={strategy}
-          disabled={busy}
-          onChange={(value) =>
-            change({
-              strategy: value as Chunking['strategy'],
-              overlap: Math.min(overlap, size - 1),
-              separator,
-              encoding,
-              threshold,
-            })
-          }
-        />
-      </label>
       {strategy === 'separator' && (
         <label>
-          <span>
-            分隔符{' '}
-            <abbr title="可输入文字或标点，换行用 \\n，制表符用 \\t。" tabIndex={0}>
-              ?
-            </abbr>
-          </span>
+          <FieldTitle text="分隔符" hint="可输入文字或标点，换行用 \n，制表符用 \t。" />
           <input
             aria-label="分隔符"
             required
@@ -90,55 +109,20 @@ export function ChunkFields({
         </label>
       )}
       <label>
-        <span>
-          最大分块长度{' '}
-          <abbr title="每个片段的长度上限，取值 16 至 8192。" tabIndex={0}>
-            ?
-          </abbr>
-        </span>
-        <span className="uir-unit">
-          <input
-            aria-label="最大分块长度"
-            type="number"
-            required
-            min={16}
-            max={8192}
-            value={size || ''}
-            onChange={(e) => change({ size: Number(e.target.value) })}
-          />
-          {unit}
-        </span>
+        <FieldTitle text="最大分块长度" hint="每个片段的长度上限，取值 16 至 8192。" />
+        <LengthInput label="最大分块长度" unit={unit} min={16} max={8192} value={size}
+          onChange={(value) => change({ size: value })} />
       </label>
       {strategy !== 'structure' && strategy !== 'semantic' && (
         <label>
-          <span>
-            重叠长度{' '}
-            <abbr title="相邻片段允许重复的最大长度，须小于分块长度。" tabIndex={0}>
-              ?
-            </abbr>
-          </span>
-          <span className="uir-unit">
-            <input
-              aria-label="重叠长度"
-              type="number"
-              required
-              min={0}
-              max={size - 1}
-              value={overlap}
-              onChange={(e) => change({ overlap: Number(e.target.value) })}
-            />
-            {unit}
-          </span>
+          <FieldTitle text="重叠长度" hint="相邻片段允许重复的最大长度，须小于分块长度。" />
+          <LengthInput label="重叠长度" unit={unit} min={0} max={size - 1} value={overlap}
+            onChange={(value) => change({ overlap: value })} />
         </label>
       )}
       {strategy === 'semantic' && (
         <label>
-          <span>
-            相似度阈值{' '}
-            <abbr title="相邻句子的余弦相似度低于此值时开始新块。阈值越高，越容易切开。" tabIndex={0}>
-              ?
-            </abbr>
-          </span>
+          <FieldTitle text="相似度阈值" hint="相邻句子的余弦相似度低于此值时开始新块。阈值越高，越容易切开。" />
           <input
             aria-label="相似度阈值"
             type="number"

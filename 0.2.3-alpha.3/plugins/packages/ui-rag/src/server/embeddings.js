@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto'
 import { requireValue, RagError } from './state.js'
 
+export function embeddingProfile({ provider, address, model, dimension }) {
+  return createHash('sha256')
+    .update(JSON.stringify(['model-v1', provider, address, model, dimension]))
+    .digest('hex')
+}
+
 export function indexKey(settings) {
+  if (settings.model.profile) return settings.model.profile
+  // Before model profiles were persisted, the physical rows used this exact key.
+  // Keep it until the model changes, including across storage configuration edits.
   const { provider, address, model, dimension } = settings.model
   const { engine, address: store, metric } = settings.store
   return createHash('sha256')
@@ -15,7 +24,6 @@ export function validateVectors(vectors, count, dimension = 0) {
       vectors.length === count &&
       Number.isInteger(size) &&
       size > 0 &&
-      size <= 16000 &&
       (!dimension || size === dimension) &&
       vectors.every(
         (v) =>

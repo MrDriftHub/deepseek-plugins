@@ -1,4 +1,22 @@
 export type Visibility = 'private' | 'public'
+export interface ImportJob {
+  id: string
+  name: string
+  kind: 'document' | 'archive'
+  source: string
+  status: 'queued' | 'processing' | 'failed'
+  message?: string
+  attempts: number
+  canRetry: boolean
+  canMoveUp: boolean
+  canMoveDown: boolean
+}
+export interface ImportSnapshot {
+  count: number
+  jobs: ImportJob[]
+  cursor: number
+  events: { id: string; status: 'finished' | 'failed' }[]
+}
 export interface Library {
   id: string
   name: string
@@ -44,6 +62,7 @@ export interface Model {
 export interface Store {
   engine: string
   address: string
+  schema?: string
   index: string
   metric: string
   hasSecret: boolean
@@ -83,6 +102,7 @@ export interface Config {
     {
       label: string
       addressExample?: string
+      indexHint?: string
       indexes: Record<string, string>
       metrics: Record<string, string>
     }
@@ -94,13 +114,13 @@ export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有
 export const original = (id: string) => '/api/ui-rag/files/' + encodeURIComponent(id)
 export class Api {
   constructor(private readonly signal: AbortSignal) {}
-  async call<T>(path: string, data?: unknown, bytes?: File): Promise<T> {
+  async call<T>(path: string, data?: unknown, bytes?: File, signal = this.signal): Promise<T> {
     const response = await fetch('/api/ui-rag/' + path, {
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
       method: data === undefined && !bytes ? 'GET' : 'POST',
-      signal: this.signal,
+      signal,
       headers: bytes
         ? { 'Content-Type': 'application/octet-stream' }
         : data === undefined

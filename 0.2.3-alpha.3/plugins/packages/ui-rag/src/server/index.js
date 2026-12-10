@@ -1,8 +1,10 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { openRepository, requireValue } from './state.js'
 import { openOriginals } from './originals.js'
 import { createHandler } from './http.js'
 import { KnowledgeBase } from './service.js'
+import { Imports } from './imports.js'
 
 export const name = 'ui-rag'
 export const inject = ['storageDomain', 'credentials', 'webServer']
@@ -66,7 +68,7 @@ export function readTool(active, service) {
   })
 }
 export async function apply(ctx) {
-  const repo = await openRepository(ctx.storageDomain)
+  const repo = await openRepository(ctx.storageDomain, ctx.get('postgresPersistence'))
   let files
   try {
     files = await openOriginals(ctx, repo.settings.get().namespace)
@@ -78,8 +80,22 @@ export async function apply(ctx) {
     lifecycle: () => ctx.get('platform.accountLifecycle.v1'),
     administrator: process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID,
   })
+  const imports = new Imports(service, dshHomePath('ui-rag', repo.settings.get().namespace, 'incoming'), {
+    authorized: (id) => {
+      const auth = ctx.get('userAuth')
+      return auth ? auth.authorizeUser(id, 'system.self.access')?.user?.id === id : undefined
+    },
+    removed: (id) => {
+      const lifecycle = ctx.get('platform.accountLifecycle.v1')
+      return lifecycle?.version === 1 && lifecycle.state(id)?.status === 'deleted'
+    },
+    warn: () => {
+      if (!service.signal.aborted) ctx.logger.warn('知识库上传队列维护等待重试')
+    },
+  })
   ctx.effect(
     () => async () => {
+      await imports.close()
       await service.close()
       await files.close()
       await repo.close()
@@ -87,6 +103,7 @@ export async function apply(ctx) {
     'ui-rag: close repository and pending work',
   )
   await service.start()
+  await imports.start()
   const reconcile = () => {
     void service.maintain()?.catch(() => {
       if (!service.signal.aborted) ctx.logger.warn('知识库归档或文件迁移等待重试')
@@ -94,6 +111,7 @@ export async function apply(ctx) {
   }
   ctx.inject(['platform.accountLifecycle.v1'], (active) => {
     active.on('platform/account-lifecycle-changed', reconcile)
+    active.on('platform/account-lifecycle-changed', () => imports.kick())
     reconcile()
   })
   ctx.effect(() => {
@@ -106,7 +124,7 @@ export async function apply(ctx) {
         kind: 'prefix',
         path: '/api/ui-rag',
         auth: 'required',
-        handler: createHandler(ctx, service),
+        handler: createHandler(ctx, service, imports),
       }),
     'ui-rag: authenticated HTTP routes',
   )

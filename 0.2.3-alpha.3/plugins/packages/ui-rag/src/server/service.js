@@ -20,9 +20,10 @@ import { retireAccounts } from './retirement.js'
 import { embed, indexKey } from './embeddings.js'
 import { parseDocument } from './parse.js'
 import { rerank } from './rerank.js'
-import { fuse, lexicalSearch } from './retrieval.js'
+import { fuse } from './retrieval.js'
+import { DomainChunks } from './chunks.js'
 import { RagSettings, settingsView } from './settings.js'
-import { vectorStores, VectorAccess, withVectors } from './vectors.js'
+import { ledgerStore, sameVectorDestination, vectorStores, VectorAccess, withVectors } from './vectors.js'
 
 const rows = (table) => Array.from(table.entries(), (entry) => entry[1])
 const readableDoc = (doc) =>
@@ -41,7 +42,7 @@ export class KnowledgeBase {
     this.config = new RagSettings(repo, credentials, engines)
     this.vectorAccess = new VectorAccess(engines)
     this.writer = new WriteQueue()
-    this.terms = new WeakMap()
+    this.chunks = repo.chunks.hydrate ? repo.chunks : new DomainChunks(repo.chunks)
     this.lifetime = new AbortController()
     this.signal = this.lifetime.signal
     this.worker = null
@@ -166,20 +167,32 @@ export class KnowledgeBase {
     }
     await this.repo.libraries.put(lib.id, { ...lib, closing: false })
   }
-  async upload(user, libId, name, visibility, bytes, check, signal) {
+  uploadLibrary(user, libId, visibility) {
+    const lib = this.library(user, libId)
+    requireValue(!lib.closing, 409, '知识库正在调整可见范围')
+    requireValue(lib.visibility === 'public' || visibility === 'private', 409, '私有库仅接收私有文档')
+    return lib
+  }
+  async upload(user, libId, name, visibility, bytes, check, signal, reservation) {
     name = fileName(name)
     visibility = visibilityOf(visibility)
     requireValue(bytes.length > 0 && bytes.length <= MAX_BYTES, 413, '文件大小须在 1 字节至 8 MiB 之间')
     const id = await this.writer.run(async () => {
       check()
-      const lib = this.library(user, libId)
-      requireValue(
-        !lib.closing && (lib.visibility === 'public' || visibility === 'private'),
-        409,
-        '私有库仅接收私有文档',
-      )
-      const doc = {
-        id: newId(),
+      this.uploadLibrary(user, libId, visibility)
+      const old = reservation && this.repo.docs.get(reservation.docId)
+      if (old) {
+        requireValue(
+          old.importId === reservation.importId && old.authorId === user.id && old.libraryId === libId,
+          409,
+          '导入标识冲突',
+        )
+        if (this.published(old)) return old.id
+        requireValue(old.status === 'uploading' && old.digest === digest(bytes), 409, '文件正在恢复，请稍后重试')
+      }
+      const doc = old || {
+        id: reservation?.docId || newId(),
+        importId: reservation?.importId,
         storage: 'managed',
         libraryId: libId,
         name,
@@ -189,10 +202,10 @@ export class KnowledgeBase {
         updated: now(),
         size: bytes.length,
         digest: digest(bytes),
-        chunking: this.repo.settings.get().chunking || defaultChunking,
+        chunking: reservation?.chunking || this.repo.settings.get().chunking || defaultChunking,
         status: 'uploading',
       }
-      await this.repo.docs.put(doc.id, doc)
+      if (!old) await this.repo.docs.put(doc.id, doc)
       try {
         await this.files.write(doc, visibility, bytes, signal)
         check()
@@ -246,8 +259,8 @@ export class KnowledgeBase {
     await this.files.remove(doc, doc.visibility, this.signal)
     if (doc.target) await this.files.remove(doc, doc.target, this.signal)
     if (this.files.removeLegacy && !doc.storage) await this.files.removeLegacy(doc, this.signal)
-    await this.repo.chunks.delete(generationOf(doc))
-    if (doc.rebuild) await this.repo.chunks.delete(doc.rebuild.generation)
+    await this.chunks.delete(generationOf(doc))
+    if (doc.rebuild) await this.chunks.delete(doc.rebuild.generation)
     await this.repo.docs.delete(doc.id)
     this.kick()
   }
@@ -260,6 +273,13 @@ export class KnowledgeBase {
     await this.writer.run(async () => {
       check()
       let doc = this.document(user, input.id, true)
+      const importJob = doc.importId && this.repo.imports?.get(doc.importId)
+      requireValue(
+        !importJob || importJob.status === 'removed' ||
+          !importJob.entries.some((entry) => entry.docId === doc.id && entry.state === 'pending'),
+        409,
+        '文件正在入库，请稍后操作',
+      )
       if (action !== 'delete' && doc.status !== 'deleting') doc = await this.adopt(doc)
       if (action === 'retry' && doc.status === 'uploading') {
         await this.recoverUpload(doc, signal)
@@ -480,7 +500,7 @@ export class KnowledgeBase {
       if (!this.published(current) || this.repo.libraries.get(current.libraryId)?.closing) return
       // On retry give partially written vector batches a fresh destination.
       let rebuild = current.rebuild
-      if (rebuild && this.repo.chunks.get(rebuild.generation)) rebuild = { ...rebuild, generation: newId() }
+      if (rebuild && (await this.chunks.count(rebuild.generation))) rebuild = { ...rebuild, generation: newId() }
       const next = { ...current, rebuild, status: 'indexing', pending: key, message: undefined }
       await this.repo.docs.put(id, next)
       return next
@@ -499,7 +519,7 @@ export class KnowledgeBase {
     let message,
       vectorReady = false
     try {
-      let chunks = this.repo.chunks.get(generation)
+      let chunks = await this.chunks.get(generation)
       let credential
       const embedTexts = async (texts) => {
         credential ??= this.config.key(config.model)
@@ -515,7 +535,7 @@ export class KnowledgeBase {
         )
         await this.writer.run(async () => {
           requireValue(currentTask(), 409, '文档已更新')
-          await this.repo.chunks.put(generation, chunks)
+          await this.chunks.put(generation, chunks, doc)
         })
       }
       if (config.model.dimension) {
@@ -527,7 +547,7 @@ export class KnowledgeBase {
             generation,
             key,
             dimension: config.model.dimension,
-            store: config.store,
+            store: ledgerStore(config.store),
           })
         })
         await this.vectorAccess.use(config.store, storeKey, async (store) => {
@@ -558,7 +578,7 @@ export class KnowledgeBase {
           message,
           chunking,
           rebuild: undefined,
-          generation: this.repo.chunks.get(generation) ? generation : undefined,
+          generation: (await this.chunks.count(generation)) ? generation : undefined,
           indexKey: vectorReady ? key : undefined,
         })
       }
@@ -581,7 +601,7 @@ export class KnowledgeBase {
             doc = this.repo.docs.get(v.docId)
           if (isCurrent(doc, v)) return
           const section =
-            v.store.engine === current.store.engine && v.store.address === current.store.address
+            sameVectorDestination(v.store, current.store)
               ? { ...v.store, secret: current.store.secret }
               : v.store
           await withVectors(this.engines, section, await this.config.key(section), (store) =>
@@ -603,8 +623,7 @@ export class KnowledgeBase {
         live.add(generationOf(doc))
         if (doc.rebuild) live.add(doc.rebuild.generation)
       }
-      for (const [generation] of this.repo.chunks.entries())
-        if (!live.has(generation)) await this.repo.chunks.delete(generation)
+      await this.chunks.prune(live)
       for (const [account, ids] of this.repo.excluded.entries()) {
         const existing = ids.filter((id) => this.repo.libraries.get(id))
         if (existing.length !== ids.length) await this.repo.excluded.put(account, existing)
@@ -620,42 +639,35 @@ export class KnowledgeBase {
   async search(user, input, check, signal, openedLibraryId) {
     const query = string(input.query, 1000, '检索内容')
     const libraryId = openedLibraryId || input.libraryId
-    const allowed = () => {
-      if (libraryId) {
-        const library = this.library(user, libraryId)
-        if (library.closing || (!openedLibraryId && this.repo.excluded.get(user.id)?.includes(libraryId)))
-          return []
-        return rows(this.repo.docs).filter(
-          (d) => d.libraryId === libraryId && this.published(d) && canRead(d, user.id),
-        )
-      }
-      const libs = new Set(
-        this.list(user)
-          .filter((l) => l.enabled && !l.closing)
-          .map((l) => l.id),
-      )
-      return rows(this.repo.docs).filter(
-        (d) => this.published(d) && libs.has(d.libraryId) && canRead(d, user.id),
-      )
+    check()
+    signal.throwIfAborted()
+    if (libraryId) this.library(user, libraryId)
+    const libraryAllowed = (library, excluded) =>
+      canRead(library, user.id) && !library.closing && (!libraryId || library.id === libraryId) &&
+      (openedLibraryId || !excluded.has(library.id))
+    const excluded = () => new Set(this.repo.excluded.get(user.id) || [])
+    const disabled = excluded()
+    const libraries = new Set(rows(this.repo.libraries)
+      .filter((library) => libraryAllowed(library, disabled)).map((library) => library.id))
+    const docs = rows(this.repo.docs).filter((doc) =>
+      libraries.has(doc.libraryId) && this.published(doc) && canRead(doc, user.id))
+    const byGeneration = new Map(docs.map((doc) => [generationOf(doc), doc.id]))
+    const readable = [...byGeneration.keys()]
+    if (!readable.length || !(await this.chunks.hasAny(readable))) return { results: [] }
+    // After asynchronous work, check just the hit's live generation, library
+    // and document ACL. No need to rescan every document to refresh a few hits.
+    const liveDocument = (chunkKey, excludedNow) => {
+      const generation = chunkKey.slice(0, chunkKey.lastIndexOf('/'))
+      const doc = this.repo.docs.get(byGeneration.get(generation))
+      if (this.published(doc) && canRead(doc, user.id) && generationOf(doc) === generation &&
+          libraryAllowed(this.repo.libraries.get(doc.libraryId), excludedNow)) return doc
     }
     const cfg = this.repo.settings.get(),
       options = cfg.retrieval,
       key = indexKey(cfg)
-    const docs = allowed(),
-      hits = new Map(),
-      candidates = []
-    for (const doc of docs) {
-      const generation = generationOf(doc)
-      for (const [i, chunk] of (this.repo.chunks.get(generation) || []).entries()) {
-        const row = { docId: doc.id, generation, key: generation + '/' + i, chunk }
-        hits.set(row.key, row)
-        candidates.push(row)
-      }
-    }
-    if (!candidates.length) return { results: [] }
     const rankings = []
     if (options.mode !== 'vector')
-      rankings.push(lexicalSearch(candidates, query, options.textCandidates, this.terms))
+      rankings.push(await this.chunks.search(readable, query, options.textCandidates))
     const generations = docs.filter((d) => d.indexKey === key).map(generationOf)
     let notice = ''
     if (options.mode !== 'text') {
@@ -691,19 +703,23 @@ export class KnowledgeBase {
         ? [1 - options.vectorWeight / 100, options.vectorWeight / 100]
         : undefined
     let order = mixed ? fuse(rankings, poolSize, weights) : rankings[0].slice(0, poolSize)
+    const beforeRead = excluded()
+    order = order.filter((hit) => liveDocument(hit.key, beforeRead))
+    const hits = await this.chunks.hydrate(order.map((hit) => hit.key))
     if (cfg.rerank?.model && order.length) {
       try {
         const secret = await this.config.key(cfg.rerank)
         check()
         signal.throwIfAborted()
         // Resolve ordinals locally. Only freshly authorized text is sent to the ranker.
-        const valid = new Set(allowed().map(generationOf))
-        const eligible = order.filter(({ key }) => valid.has(hits.get(key)?.generation))
+        const beforeRerank = excluded()
+        const eligible = order.filter(({ key }) => hits.has(key) && liveDocument(key, beforeRerank))
+        if (!eligible.length) return { results: [], notice }
         const ranked = await rerank(
           cfg.rerank,
           secret,
           query,
-          eligible.map(({ key }) => hits.get(key).chunk.text),
+          eligible.map(({ key }) => hits.get(key).text),
           options.limit,
           signal,
         )
@@ -717,19 +733,19 @@ export class KnowledgeBase {
     }
     check()
     signal.throwIfAborted()
-    const live = new Map(allowed().map((d) => [d.id, d]))
+    const beforeReturn = excluded()
     const results = []
     for (const { key: hitKey, score } of order.slice(0, options.limit)) {
       const hit = hits.get(hitKey),
-        doc = hit && live.get(hit.docId)
-      if (!doc || generationOf(doc) !== hit.generation || !Number.isFinite(score)) continue
+        doc = hit && liveDocument(hitKey, beforeReturn)
+      if (!doc || !Number.isFinite(score)) continue
       const lib = this.library(user, doc.libraryId)
       results.push({
         id: doc.id,
         name: doc.name,
         library: lib.name,
         author: doc.author,
-        ...hit.chunk,
+        ...hit,
         score,
         scoreKind,
         path: fileReference(doc),

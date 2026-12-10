@@ -14,7 +14,7 @@
     "dsh-plugin-ui-data-management": "file:./bundles/dsh-plugin-ui-data-management-0.2.3-alpha.3-0.1.4.tgz",
     "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.3-alpha.3-0.0.44.tgz",
     "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.3-alpha.3-0.0.23.tgz",
-    "dsh-plugin-ui-skills": "file:./bundles/dsh-plugin-ui-skills-0.2.3-alpha.3-0.0.30.tgz",
+    "dsh-plugin-ui-skills": "file:./bundles/dsh-plugin-ui-skills-0.2.3-alpha.3-0.0.33.tgz",
     "dsh-plugin-ui-trajectory": "file:./bundles/dsh-plugin-ui-trajectory-0.2.3-alpha.3-0.1.9.tgz",
     "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.3-alpha.3-0.0.75.tgz",
     "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.3-alpha.3-0.0.51.tgz",

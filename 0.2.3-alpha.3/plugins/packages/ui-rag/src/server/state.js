@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { DomainChunks } from './chunks.js'
+import { PostgresChunks } from './postgres-chunks.js'
+import { DOCUMENT_LIMIT, documentTypes } from './upload-formats.js'
 
 export class RagError extends Error {
   constructor(status, message) {
@@ -31,13 +34,8 @@ export const missing = () => {
 }
 export const now = () => new Date().toISOString()
 export const newId = randomUUID
-export const MAX_BYTES = 8 * 1024 * 1024
-export const types = {
-  pdf: 'application/pdf',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  md: 'text/plain; charset=utf-8',
-  txt: 'text/plain; charset=utf-8',
-}
+export const MAX_BYTES = DOCUMENT_LIMIT
+export const types = documentTypes
 export function fileName(value) {
   const name = string(value, 180, '文件名')
   requireValue(
@@ -108,7 +106,41 @@ const doc = z.object({
   indexKey: word.optional(),
   pending: word.optional(),
   chunking: chunkingSchema.optional(),
+  importId: id.optional(),
   rebuild: z.object({ generation: id, chunking: chunkingSchema }).optional(),
+})
+const importEntry = z.object({
+  ordinal: z.number().int().nonnegative(),
+  name: word,
+  state: z.enum(['pending', 'processing', 'saved', 'skipped', 'failed', 'removed']),
+  docId: id.optional(),
+  message: word.optional(),
+  retryable: z.boolean().optional(),
+  attempts: z.number().int().positive().optional(),
+  size: z.number().int().nonnegative().optional(),
+  completedAt: z.number().optional(),
+})
+const importJob = z.object({
+  id,
+  libraryId: id,
+  authorId: word,
+  author: word,
+  visibility,
+  name: word,
+  kind: z.enum(['document', 'archive']),
+  status: z.enum(['queued', 'processing', 'expanded', 'finished', 'failed', 'removed']),
+  fileQueue: z.boolean().optional(),
+  origin: z.enum(['local', 'workspace']).optional(),
+  completedAt: z.number().optional(),
+  size: z.number().int().positive(),
+  staged: z.boolean(),
+  created: z.number(),
+  updated: z.number(),
+  attempts: z.number().int().positive(),
+  chunking: chunkingSchema,
+  entries: z.array(importEntry),
+  message: word.optional(),
+  retryable: z.boolean().optional(),
 })
 const section = z.object({ text: word, locator: word, page: z.number().optional() })
 export const defaultRerank = { provider: 'custom', model: '', address: '', secret: '' }
@@ -136,12 +168,15 @@ const settings = z.object({
   chunking: chunkingSchema.default(defaultChunking),
   rerank: rerankSchema.default(defaultRerank),
   namespace: id.nullable(),
+  chunkStorage: z.literal('postgres').optional(),
+  routeToken: id.optional(),
   revision: word,
   model: z.object({
     provider: z.enum(['openai', 'ollama']),
     address: word,
     model: word,
     dimension: z.number(),
+    profile: word.optional(),
     secret: word,
   }),
   store: z.object({
@@ -149,6 +184,8 @@ const settings = z.object({
     address: word,
     index: word,
     metric: word,
+    schema: word.optional(),
+    destination: word.optional(),
     secret: word,
   }),
   retrieval: z.object({
@@ -160,7 +197,7 @@ const settings = z.object({
     vectorWeight: z.number().min(0).max(100).default(50),
   }),
 })
-export async function openRepository(storage) {
+export async function openRepository(storage, database) {
   const domain = await storage.open({
     name: 'ui_rag',
     version: 1,
@@ -169,8 +206,10 @@ export async function openRepository(storage) {
     tables: {
       libraries: { valueSchema: library },
       documents: { valueSchema: doc },
-      chunks: { valueSchema: z.array(section) },
+      ...(database ? {} : { chunks: { valueSchema: z.array(section) } }),
       excluded: { valueSchema: z.array(id) },
+      imports: { valueSchema: importJob },
+      import_order: { valueSchema: z.array(id) },
       vectors: {
         valueSchema: z.object({
           docId: id,
@@ -183,15 +222,40 @@ export async function openRepository(storage) {
     },
   })
   try {
-    if (!domain.global.get().namespace)
-      await domain.global.set({ ...domain.global.get(), namespace: newId() })
+    const config = domain.global.get()
+    const space = config.namespace || newId()
+    let chunks
+    if (database) {
+      // The domain facility routes each domain independently and exposes no route
+      // getter. A fresh token distinguishes this medium even after a cloned backup.
+      const routeToken = newId()
+      await domain.global.set({ ...config, namespace: space, routeToken })
+      chunks = new PostgresChunks(database, space)
+      if (!(await chunks.matchesDomain(routeToken))) {
+        await domain.close()
+        return openRepository(storage)
+      }
+      if (config.chunkStorage) {
+        await chunks.checkTables()
+      } else {
+        await chunks.initialize()
+        await chunks.migrate(domain.table('documents'), (value) => z.array(section).parse(value))
+        await domain.global.set({ ...domain.global.get(), chunkStorage: 'postgres' })
+      }
+    } else {
+      requireValue(!config.chunkStorage, 503, '当前业务存储无法读取已迁移的知识库分块')
+      if (!config.namespace) await domain.global.set({ ...config, namespace: space })
+      chunks = new DomainChunks(domain.table('chunks'))
+    }
     return {
       settings: domain.global,
       libraries: domain.table('libraries'),
       docs: domain.table('documents'),
-      chunks: domain.table('chunks'),
+      chunks,
       vectors: domain.table('vectors'),
       excluded: domain.table('excluded'),
+      imports: domain.table('imports'),
+      importOrder: domain.table('import_order'),
       close: () => domain.close(),
     }
   } catch (e) {

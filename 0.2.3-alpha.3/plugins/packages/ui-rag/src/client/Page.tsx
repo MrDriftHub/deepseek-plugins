@@ -3,6 +3,7 @@ import { Api, original, scopeName, type Doc, type Library, type Hit } from './ap
 import { Highlight, Icon, Menu, Name, useNotice } from './components'
 import { Dialog, type DialogState } from './dialogs'
 import { Select } from './Select'
+import { QueueDialog, UploadDialog, useImportQueue } from './Upload'
 
 const statusLabels: Record<string, string> = {
   queued: '等待索引',
@@ -13,7 +14,7 @@ const statusLabels: Record<string, string> = {
   deleting: '删除中',
   uploading: '上传中',
 }
-export function Page({ api, canRebuild }: { api: Api; canRebuild: boolean }) {
+export function Page({ api }: { api: Api }) {
   const [libraries, setLibraries] = useState<Library[]>([]),
     [author, setAuthor] = useState(''),
     [selected, setSelected] = useState(''),
@@ -25,13 +26,14 @@ export function Page({ api, canRebuild }: { api: Api; canRebuild: boolean }) {
   const [loading, setLoading] = useState(true),
     [searching, setSearching] = useState(false),
     [error, setError] = useState(''),
-    [dialog, setDialog] = useState<DialogState>()
+    [dialog, setDialog] = useState<DialogState | { kind: 'upload' } | { kind: 'queue' }>()
   const [refresh, setRefresh] = useState(0),
     searchToken = useRef(0),
     input = useRef<HTMLInputElement>(null)
   const { notify, toast } = useNotice()
   const lib = libraries.find((l) => l.id === selected)
   const invalidate = useCallback(() => setRefresh((n) => n + 1), [])
+  const { queue, refresh: refreshQueue, queued } = useImportQueue(api, lib?.id || '', notify, invalidate)
   useEffect(() => {
     let current = true
     setLoading(true)
@@ -158,29 +160,27 @@ export function Page({ api, canRebuild }: { api: Api; canRebuild: boolean }) {
   return (
     <main className="uir uir-page">
       <div className="uir-content">
-        {lib && (
-          <button className="uir-back" aria-label="返回知识库" onClick={() => select('')}>
-            <Icon kind="back" size={16} />
-            返回
-          </button>
-        )}
         <header className="uir-head">
           <h1>{lib?.name || '知识库'}</h1>
           {lib ? (
             <div className="uir-head-actions">
-              {canRebuild && (
-                <button disabled={lib.closing} onClick={() => setDialog({ kind: 'rebuild', lib })}>
-                  重建
-                </button>
-              )}
-              <button
-                className="uir-primary"
-                disabled={lib.closing}
-                onClick={() => setDialog({ kind: 'upload', lib })}
-              >
-                <Icon kind="plus" size={15} />
-                上传
+              <button className="uir-primary" aria-label="返回知识库" onClick={() => select('')}>
+                <Icon kind="back" size={15} />
+                返回
               </button>
+              <div className="uir-upload-action">
+                <button className="uir-primary" disabled={lib.closing} onClick={() => setDialog({ kind: 'upload' })}>
+                  <Icon kind="plus" size={15} />
+                  上传
+                </button>
+                <button type="button" className="uir-queue-count" title="查看上传队列"
+                  aria-label={`查看上传队列，${queue.count} 项待处理`} onClick={() => {
+                    refreshQueue()
+                    setDialog({ kind: 'queue' })
+                  }}>
+                  {queue.count}
+                </button>
+              </div>
             </div>
           ) : (
             <button className="uir-primary" onClick={() => setDialog({ kind: 'create' })}>
@@ -369,7 +369,15 @@ export function Page({ api, canRebuild }: { api: Api; canRebuild: boolean }) {
             正在加载…
           </p>
         )}
-        {dialog && (
+        {dialog?.kind === 'upload' && lib && (
+          <UploadDialog lib={lib} api={api} notify={notify} toast={toast} queued={queued}
+            close={() => setDialog(undefined)} />
+        )}
+        {dialog?.kind === 'queue' && lib && (
+          <QueueDialog queue={queue} api={api} notify={notify} toast={toast} refreshed={refreshQueue} queued={queued}
+            close={() => setDialog(undefined)} />
+        )}
+        {dialog && dialog.kind !== 'upload' && dialog.kind !== 'queue' && (
           <Dialog
             state={dialog}
             api={api}
@@ -382,7 +390,7 @@ export function Page({ api, canRebuild }: { api: Api; canRebuild: boolean }) {
             }}
           />
         )}
-        {toast}
+        {dialog?.kind !== 'upload' && dialog?.kind !== 'queue' && toast}
       </div>
     </main>
   )

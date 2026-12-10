@@ -2,7 +2,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { KvFacet } from '@deepseek-ai/dsh-storage'
 import { MarketError } from './contract.js'
 import { createHostState } from './host-state.js'
-import { SkillMarketStore } from './store.js'
+import { SkillMarketStore, type MarketRepository } from './store.js'
+import type { BusinessDatabase } from './sql-records.js'
+import { SqlSkillMarket } from './sql-store.js'
 import { hasInstallationTargets, mountCentralMarket } from './central-http.js'
 import { mountCentralSkills } from './central-skills.js'
 import { validLinuxPath } from './ssh-skill-writer.js'
@@ -17,13 +19,13 @@ export interface MarketConfig {
 }
 
 export interface MarketStorage {
-  store(): Promise<SkillMarketStore>
+  store(): Promise<MarketRepository>
 }
 
 interface StorageHub {
   readonly backend: {
     names(): string[]
-    get(name: string): { readonly kv?: KvFacet } | undefined
+    get(name: string): { readonly kv?: KvFacet; readonly ready?: Promise<void> } | undefined
   }
 }
 
@@ -33,7 +35,7 @@ export function apply(ctx: Context, config: MarketConfig = {}): void {
   }
   const nodeExecutable = config.nodeExecutable ?? 'node'
   const host = createHostState(ctx, accountId => hasInstallationTargets(ctx, accountId))
-  let opened: Promise<SkillMarketStore> | undefined
+  let opened: Promise<MarketRepository> | undefined
   let closed = false
   const storage: MarketStorage = {
     async store() {
@@ -53,12 +55,18 @@ export function apply(ctx: Context, config: MarketConfig = {}): void {
   mountCentralMarket(ctx, storage, host, nodeExecutable, invalidateSkills)
 }
 
-async function openStore(ctx: Context, config: MarketConfig): Promise<SkillMarketStore> {
+async function openStore(ctx: Context, config: MarketConfig): Promise<MarketRepository> {
   const hub = ctx.get('storage') as StorageHub | undefined
   if (!hub) throw new MarketError('MARKET_UNAVAILABLE', 503)
   const names = hub.backend.names()
   const backendName = config.storageBackend ?? (names.length === 1 ? names[0] : undefined)
-  const kv = backendName === undefined ? undefined : hub.backend.get(backendName)?.kv
-  if (!kv) throw new MarketError('MARKET_UNAVAILABLE', 503)
-  return SkillMarketStore.open(kv)
+  const backend = backendName === undefined ? undefined : hub.backend.get(backendName)
+  if (!backend?.kv) throw new MarketError('MARKET_UNAVAILABLE', 503)
+  if (backendName === 'postgres') {
+    const database = ctx.get('postgresPersistence') as BusinessDatabase | undefined
+    if (!database) throw new MarketError('MARKET_UNAVAILABLE', 503)
+    await backend.ready
+    return SqlSkillMarket.open(database)
+  }
+  return SkillMarketStore.open(backend.kv)
 }

@@ -9,6 +9,7 @@ interface SelectOption {
 
 export function Select({
   label,
+  description,
   inline = false,
   disabled = false,
   options,
@@ -16,6 +17,7 @@ export function Select({
   onChange,
 }: {
   label: string
+  description?: string
   inline?: boolean
   disabled?: boolean
   options: SelectOption[]
@@ -196,6 +198,7 @@ export function Select({
         role="combobox"
         disabled={disabled}
         aria-label={label}
+        title={description}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
