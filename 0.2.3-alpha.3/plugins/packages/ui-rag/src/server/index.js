@@ -43,7 +43,7 @@ export function searchTool(active, service) {
         return {
           libraries: service
             .list(actor)
-            .filter((l) => l.enabled && !l.closing)
+            .filter((l) => l.enabled && !l.closing && !l.deleting)
             .map((l) => ({ id: l.id, name: l.name, description: l.description })),
         }
       return service.search(actor, args, check, signal)

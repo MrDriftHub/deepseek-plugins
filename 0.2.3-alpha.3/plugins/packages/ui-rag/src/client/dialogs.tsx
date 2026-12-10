@@ -34,7 +34,7 @@ export function Dialog({
   const [name, setName] = useState(doc?.name || (state.kind === 'edit' ? lib?.name : '') || '')
   const [description, setDescription] = useState(state.kind === 'edit' ? lib?.description || '' : '')
   const [visibility, setVisibility] = useState<Visibility>(
-    doc?.visibility || (state.kind === 'edit' ? lib?.visibility : undefined) || 'private',
+    (state.kind === 'edit' ? lib?.visibility : undefined) || 'private',
   )
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -57,12 +57,9 @@ export function Dialog({
         })
       else if (removing)
         await api.call(doc ? 'documents' : 'libraries', { action: 'delete', id: doc?.id || lib?.id })
-      else if (doc) {
-        if (name !== doc.name) await api.call('documents', { action: 'rename', id: doc.id, name })
-        if (visibility !== doc.visibility)
-          await api.call('documents', { action: 'visibility', id: doc.id, visibility })
-      }
-      done(button + '成功')
+      else if (doc && name !== doc.name)
+        await api.call('documents', { action: 'rename', id: doc.id, name })
+      done(state.kind === 'delete-library' ? '已开始删除知识库' : button + '成功')
     } catch (e) {
       setError((e as Error).message)
       if (removing) refresh()
@@ -78,7 +75,9 @@ export function Dialog({
       }}
     >
       <form onSubmit={submit}>
-        {removing ? (
+        {state.kind === 'delete-library' ? (
+          <p>确认永久删除「{lib?.name}」？库内文档、分块和向量将一并清理，本机和工作区中的源文件会保留。</p>
+        ) : removing ? (
           <p>确认删除「{doc?.name || lib?.name}」？</p>
         ) : (
           <>
@@ -112,7 +111,7 @@ export function Dialog({
                 <input value={lib?.author || author} readOnly />
               </label>
             )}
-            <fieldset>
+            {library && <fieldset>
               <legend>可见范围</legend>
               {(['public', 'private'] as const).map((v) => (
                 <label className="uir-radio" key={v}>
@@ -120,13 +119,12 @@ export function Dialog({
                     type="radio"
                     name="visibility"
                     checked={visibility === v}
-                    disabled={!library && lib?.visibility === 'private' && v === 'public'}
                     onChange={() => setVisibility(v)}
                   />
                   {scopeName(v)}
                 </label>
               ))}
-            </fieldset>
+            </fieldset>}
           </>
         )}
         {error && (

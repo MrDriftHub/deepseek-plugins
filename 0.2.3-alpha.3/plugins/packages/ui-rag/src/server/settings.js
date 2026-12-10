@@ -109,8 +109,8 @@ export function settingsView(settings, engines) {
   }
 }
 export class RagSettings {
-  constructor(repo, credentials, engines) {
-    Object.assign(this, { repo, credentials, engines })
+  constructor(repo, credentials, engines, finalizingLibraries = new Set()) {
+    Object.assign(this, { repo, credentials, engines, finalizingLibraries })
   }
   async key(section) {
     if (!section.secret) return ''
@@ -195,17 +195,25 @@ export class RagSettings {
     // explicit locations for both copies so removing a document reaches both stores.
     for (const store of [ledgerStore(old.store), target]) {
       const location = store.destination || JSON.stringify([store.engine, store.address])
-      for (const { id, generation } of active) {
+      for (const { id, libraryId, generation } of active) {
         await this.repo.vectors.put(generation + '-' + key + '-' + location, {
-          docId: id, generation, key, dimension: old.model.dimension, store,
+          docId: id, libraryId, generation, key, dimension: old.model.dimension, store,
         })
       }
     }
   }
   async checkCutover(old, target) {
     const key = indexKey(old)
-    const active = []
+    const active = [], deleting = []
     for (const [, doc] of this.repo.docs.entries()) {
+      if (this.finalizingLibraries.has(doc.libraryId)) continue
+      if (this.repo.libraries?.get(doc.libraryId)?.deleting) {
+        // A copy made before cutover can include this now-fenced library. Keep its target
+        // on the deletion ledger even if part of that generation has already been removed.
+        for (const generation of new Set([doc.generation || doc.id, doc.rebuild?.generation].filter(Boolean)))
+          deleting.push({ id: doc.id, libraryId: doc.libraryId, generation })
+        continue
+      }
       if (doc.retiredAt !== undefined || ['deleting', 'archived'].includes(doc.status)) continue
       requireValue(doc.status !== 'indexing', 409, '请在正在索引的文档完成后切换向量存储')
       if (doc.indexKey !== key) continue
@@ -214,13 +222,13 @@ export class RagSettings {
         ? await this.repo.chunks.count(generation)
         : this.repo.chunks.get(generation)?.length
       requireValue(Number.isSafeInteger(count) && count > 0, 409, '当前索引缺少分块，请先检查文档')
-      active.push({ id: doc.id, generation, count })
+      active.push({ id: doc.id, libraryId: doc.libraryId, generation, count })
     }
     if (active.length) {
       requireValue(typeof target.verifyGenerations === 'function', 409, '目标向量存储不支持迁移完整性检查')
       await target.verifyGenerations(old.namespace, key, old.model.dimension, active)
     }
-    return active
+    return old.model.dimension ? [...active, ...deleting] : active
   }
   async releaseKey(secret) {
     if (!secret) return

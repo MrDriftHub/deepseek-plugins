@@ -26,7 +26,7 @@ function commonRow(record) {
 }
 function libraryRow(lib) {
   return {
-    ...commonRow(lib), description: encode(lib.description), closing: lib.closing, rebuild_job: json(lib.rebuildJob),
+    ...commonRow(lib), description: encode(lib.description), closing: lib.closing, deleting: lib.deleting, rebuild_job: json(lib.rebuildJob),
     removed: false,
   }
 }
@@ -45,7 +45,7 @@ function asRecord(row, table) {
     updated: decode(row.updated), name: decode(row.name),
   })
   if (table === 'libraries') return {
-    ...record, ...optional({ description: decode(row.description), closing: row.closing, rebuildJob: row.rebuild_job }),
+    ...record, ...optional({ description: decode(row.description), closing: row.closing, deleting: row.deleting, rebuildJob: row.rebuild_job }),
   }
   return { ...record, ...optional({
     libraryId: row.library_id, size: row.size_bytes, digest: decode(row.digest), status: row.status,
@@ -96,7 +96,7 @@ async function createTables(client, t) {
   await client.query(`CREATE TABLE IF NOT EXISTS ${t.libraries} (
     scope text NOT NULL,id uuid NOT NULL, author_id text,author text,owner_id text,visibility text,
     updated text,retired_at double precision,retirement_revision double precision,name text,description text,
-    closing boolean,rebuild_job json,removed boolean NOT NULL DEFAULT false,
+    closing boolean,deleting boolean,rebuild_job json,removed boolean NOT NULL DEFAULT false,
     PRIMARY KEY(scope,id), CHECK (removed OR (author_id IS NOT NULL AND author IS NOT NULL AND
       name IS NOT NULL AND description IS NOT NULL AND visibility IS NOT NULL AND updated IS NOT NULL)),
     CHECK (visibility IN ('public','private'))) `)
@@ -164,6 +164,7 @@ export class PostgresCatalog {
   constructor(chunks, library, document, writer) {
     this.chunks = chunks
     this.writer = writer
+    this.purges = new Map()
     this.scope = chunks.scope
     this.tables = {
       libraries: chunks.db.table('rag_libraries'), documents: chunks.db.table('rag_documents'),
@@ -180,12 +181,12 @@ export class PostgresCatalog {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [tables.documents + ':initialize'])
       const found = await client.query(`SELECT value FROM ${metadata} WHERE key=$1`, [marker])
       if (found.rows.length && found.rows[0].value !== '1') throw new Error('知识库元数据迁移标识不受支持')
-      // Existing hosts can keep serving other scopes while the nullable column is added once.
-      const relation = await client.query('SELECT to_regclass($1) AS id', [tables.documents])
-      if (relation.rows[0].id) {
-        const hasColumn = await client.query(`SELECT 1 FROM pg_attribute
-          WHERE attrelid=$1::regclass AND attname='published' AND NOT attisdropped`, [tables.documents])
-        if (!hasColumn.rowCount) await client.query(`ALTER TABLE ${tables.documents} ADD COLUMN published boolean`)
+      // Take a table DDL lock only on hosts upgrading a pre-existing catalogue.
+      for (const [table, column] of [[tables.documents, 'published'], [tables.libraries, 'deleting']]) {
+        const existing = await client.query(`SELECT to_regclass($1) AS relation,
+          EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass($1) AND attname=$2 AND NOT attisdropped) AS has_column`, [table, column])
+        if (existing.rows[0].relation && !existing.rows[0].has_column)
+          await client.query(`ALTER TABLE ${table} ADD COLUMN ${column} boolean`)
       }
       let legacy
       if (!found.rows.length) {
@@ -230,6 +231,7 @@ export class PostgresCatalog {
       }
       return loaded
     })
+    this.records = records
     this.libraries = this.table('libraries', records.libraries)
     this.docs = this.table('documents', records.documents)
     return this
@@ -244,22 +246,23 @@ export class PostgresCatalog {
         if (key !== next.id) throw new Error('知识库记录 ID 不一致')
         await this.persist(table, next)
         records.set(key, next)
-      }),
+      }, table === 'libraries' ? key : value.libraryId),
       delete: key => this.enqueue(async () => {
         if (!records.has(key)) return false
         await this.remove(table, key)
         return records.delete(key)
-      }),
+      }, table === 'libraries' ? key : records.get(key)?.libraryId),
     }
   }
 
-  enqueue(operation) {
+  enqueue(operation, libraryId) {
+    if (this.purges.has(libraryId)) return Promise.reject(new Error('知识库正在删除'))
     return this.closed ? Promise.reject(new Error('知识库存储已关闭')) : this.writer.run(operation)
   }
 
   close() {
     this.closed = true
-    return this.writer.tail
+    return Promise.allSettled([this.writer.tail, ...this.purges.values()])
   }
 
   // External vectors have their own durable cleanup ledger. A completed chunk
@@ -267,6 +270,9 @@ export class PostgresCatalog {
   pruneSuperseded() {
     return this.enqueue(() => this.chunks.transaction(client => client.query(
       `DELETE FROM ${this.tables.generations} g WHERE scope=$1 AND status='superseded'
+        AND NOT EXISTS (SELECT 1 FROM ${this.tables.documents} d JOIN ${this.tables.libraries} l
+          ON l.scope=d.scope AND l.id=d.library_id
+          WHERE d.scope=g.scope AND d.id=g.document_id AND l.deleting IS TRUE)
         AND NOT EXISTS (SELECT 1 FROM ${this.chunks.chunks} c
           WHERE c.scope=g.scope AND c.generation_id=g.id AND c.ordinal=0)`, [this.scope])))
   }
@@ -284,6 +290,52 @@ export class PostgresCatalog {
         AND document_id=$2 AND status<>'superseded' AND NOT(id=ANY($3::uuid[]))`,
       [this.scope, next.id, versions.map(v => v.id)])
     })
+  }
+
+  // The deletion worker calls this only after it has removed originals and external vectors.
+  purgeLibrary(libraryId) {
+    if (this.closed) return Promise.reject(new Error('知识库存储已关闭'))
+    const running = this.purges.get(libraryId)
+    if (running) return running
+    // Wait for earlier catalogue writes, but let other libraries use the writer
+    // while a potentially large chunk/body transaction is in progress.
+    const work = this.writer.tail.then(async () => {
+      const { scope, tables, chunks } = this
+      await chunks.transaction(async client => {
+        const args = [scope, libraryId]
+        const lib = await client.query(`SELECT deleting FROM ${tables.libraries}
+          WHERE scope=$1 AND id=$2 FOR UPDATE`, args)
+        if (!lib.rowCount) return // A previous commit can succeed even if its acknowledgement was lost.
+        if (lib.rows[0].deleting !== true) throw new Error('知识库尚未进入删除流程')
+
+        // Remove cutover snapshots before losing the document/generation associations.
+        // Body values can be large; only indexed identifiers are needed here.
+        await client.query(`WITH docs AS (
+            SELECT id FROM ${tables.documents} WHERE scope=$1 AND library_id=$2
+          ), versions AS (
+            SELECT g.id FROM ${tables.generations} g JOIN docs ON docs.id=g.document_id WHERE g.scope=$1
+            UNION SELECT generation_id FROM ${chunks.chunks} WHERE scope=$1 AND library_id=$2 AND ordinal=0
+            UNION SELECT id FROM docs
+          ), keys(table_name,key) AS (
+            SELECT 'libraries',to_json($2::uuid)::text
+            UNION ALL SELECT 'documents',to_json(id)::text FROM docs
+            UNION ALL SELECT 'chunks',to_json(id)::text FROM versions
+          )
+          DELETE FROM ${chunks.db.table('kv_records')} k USING keys
+          WHERE k.namespace=$3 AND k.unit='ui_rag' AND k.table_name=keys.table_name
+            AND k.key_hash=encode(sha256(convert_to(keys.key,'UTF8')),'hex') AND k.key=keys.key`,
+          [...args, chunks.db.namespace])
+        await chunks.deleteLibraryChunks(client, libraryId)
+        await client.query(`DELETE FROM ${tables.documents} WHERE scope=$1 AND library_id=$2`, args)
+        await client.query(`DELETE FROM ${tables.libraries} WHERE scope=$1 AND id=$2`, args)
+      })
+      // Post-commit publication also reconciles a replay after an ambiguous commit.
+      for (const [id, doc] of this.records.documents)
+        if (doc.libraryId === libraryId) this.records.documents.delete(id)
+      this.records.libraries.delete(libraryId)
+    }).finally(() => this.purges.delete(libraryId))
+    this.purges.set(libraryId, work)
+    return work
   }
 
   remove(table, key) {

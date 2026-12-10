@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Api, scopeName, type ImportJob, type ImportSnapshot, type Library, type Visibility } from './api'
+import { Api, scopeName, type ImportJob, type ImportSnapshot, type Library } from './api'
 import { Icon, Modal, Name } from './components'
 import { QueueActions, type UploadAction } from './QueueActions'
 import { Select } from './Select'
@@ -36,7 +36,6 @@ export function UploadDialog({ lib, api, notify, toast, close, queued }: {
   const [source, setSource] = useState('local')
   const [path, setPath] = useState('')
   const [workspaceId, setWorkspaceId] = useState(uploadId)
-  const [visibility, setVisibility] = useState<Visibility>('private')
   const [progress, setProgress] = useState('')
   const picker = useRef<HTMLInputElement>(null)
   const request = useRef<AbortController | null>(null)
@@ -54,7 +53,7 @@ export function UploadDialog({ lib, api, notify, toast, close, queued }: {
     try {
       if (source === 'workspace') {
         const result = await api.call<{ id: string; cursor: number }>(
-          'imports/workspace', { id: workspaceId, libraryId: lib.id, path, visibility }, undefined, transfer.signal,
+          'imports/workspace', { id: workspaceId, libraryId: lib.id, path, visibility: lib.visibility }, undefined, transfer.signal,
         )
         if (transfer.signal.aborted) return
         queued(result.cursor)
@@ -73,7 +72,7 @@ export function UploadDialog({ lib, api, notify, toast, close, queued }: {
           const limit = uploadLimit(kind)
           if (!item.file.size) throw new Error('文件为空')
           if (item.file.size > limit) throw new Error(`文件大小超过 ${limit / MiB} MiB`)
-          const args = new URLSearchParams({ libraryId: lib.id, visibility, name: item.file.name, id: item.id })
+          const args = new URLSearchParams({ libraryId: lib.id, visibility: lib.visibility, name: item.file.name, id: item.id })
           const result = await api.call<{ id: string; cursor: number }>('imports?' + args, undefined, item.file, transfer.signal)
           if (!transfer.signal.aborted) queued(result.cursor)
         } catch (e) {
@@ -139,20 +138,10 @@ export function UploadDialog({ lib, api, notify, toast, close, queued }: {
             }} />
           </label>
         )}
-        <fieldset>
-          <legend>可见范围</legend>
-          {(['public', 'private'] as const).map((option) => (
-            <label className="uir-radio" key={option}>
-              <input type="radio" name="visibility" checked={visibility === option}
-                disabled={busy || (lib.visibility === 'private' && option === 'public')} onChange={() => {
-                  setVisibility(option)
-                  setSelection((items) => items.map(({ file }) => ({ file, id: uploadId() })))
-                  setWorkspaceId(uploadId())
-                }} />
-              {scopeName(option)}
-            </label>
-          ))}
-        </fieldset>
+        <label>
+          可见范围
+          <input readOnly value={scopeName(lib.visibility) + '（跟随知识库）'} />
+        </label>
         <footer className="uir-upload-footer">
           <button type="button" onClick={cancel}>取消</button>
           <button type="submit" className="uir-primary" disabled={busy || (source === 'local' ? !count : !path.trim())}>

@@ -21,6 +21,7 @@ export async function retireAccounts(service, lifecycle, administrator, time) {
     const revision = receipt(ownerOf(doc))
     if (!revision || doc.status === 'deleting') continue
     const library = repo.libraries.get(doc.libraryId)
+    if (library?.deleting) continue
     if (
       doc.visibility === 'public' &&
       library?.visibility === 'public' &&
@@ -45,6 +46,7 @@ export async function retireAccounts(service, lifecycle, administrator, time) {
   }
   for (const [id, library] of Array.from(repo.libraries.entries())) {
     signal.throwIfAborted()
+    if (library.deleting) continue
     const revision = receipt(ownerOf(library))
     if (!revision) continue
     if (library.visibility === 'public' && !library.closing && library.retiredAt === undefined) {

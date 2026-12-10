@@ -28,6 +28,8 @@ export interface Library {
   enabled: boolean
   count: number
   closing: boolean
+  deleting?: boolean
+  deletionError?: string
 }
 export interface Doc {
   id: string

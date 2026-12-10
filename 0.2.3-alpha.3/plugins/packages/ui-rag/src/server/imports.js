@@ -3,11 +3,12 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { readArchive } from './archives.js'
-import { defaultChunking, fileName, missing, newId, RagError, requireValue, string, visibilityOf, WriteQueue } from './state.js'
+import { defaultChunking, fileName, missing, newId, ownerOf, RagError, requireValue, string, WriteQueue } from './state.js'
 import { active, canRetry, compareTasks, day, movable, needsBytes, queueKey, stagingBytes, tasks, upgradeJob } from './import-records.js'
 import { ARCHIVE_EXPANDED_LIMIT, MiB, uploadKind, uploadLimit } from './upload-formats.js'
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+const stagingFile = /^([a-f0-9-]{36})(?:\.([a-f0-9-]{36})\.upload|\.upload|\.\d+\.member)$/
 const fileError = '文件暂未入库，请稍后重试'
 
 function queueMessage(record) {
@@ -44,21 +45,27 @@ export class Imports {
 
   async start() {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
+    await this.writer.run(() => this.restore())
+    this.timer = setInterval(() => this.kick(), 60_000).unref()
+    this.kick()
+  }
+
+  async restore() {
     for (const record of this.records()) {
+      if (!this.acceptsJobs(record.libraryId)) continue
       const job = upgradeJob(record)
       if (job !== record) await this.jobs.put(job.id, job)
       this.cursor = Math.max(this.cursor, job.completedAt || 0, ...job.entries.map((entry) => entry.completedAt || 0))
     }
     // The Host may stop between publishing a document and acknowledging its queue entry.
     for (const job of this.records()) {
+      if (!this.acceptsJobs(job.libraryId)) continue
       for (const task of tasks(job)) {
         if (this.alreadyPublished(task)) await this.update(this.current(task), 'finished', { stored: true })
       }
     }
     await this.recoverDocuments()
     await this.clean()
-    this.timer = setInterval(() => this.kick(), 60_000).unref()
-    this.kick()
   }
 
   async close() {
@@ -72,6 +79,51 @@ export class Imports {
     return Array.from(this.jobs.entries(), ([, job]) => job)
   }
 
+  acceptsJobs(libraryId) {
+    const lib = this.service.repo.libraries.get(libraryId)
+    return !!lib && !lib.deleting
+  }
+
+  // The library owner has already sealed the library in persistent storage. Wait without
+  // holding either writer, so a cancelled file or index write can finish unwinding.
+  async discardLibrary(libraryId) {
+    requireValue(!this.acceptsJobs(libraryId), 409, '知识库尚未开始删除')
+    const pending = []
+    for (const receiving of this.receiving.values()) {
+      if (receiving.libraryId !== libraryId) continue
+      receiving.controller.abort()
+      pending.push(receiving.work)
+    }
+    const running = this.running
+    if (running?.libraryId === libraryId) {
+      running.controller.abort()
+      pending.push(running.work)
+    }
+    await Promise.allSettled(pending)
+    // The ingest writer can have been persisting an accepted reservation when the library closed.
+    await this.writer.tail
+    const ids = new Set(this.records().filter(job => job.libraryId === libraryId).map(job => job.id))
+    const names = await readdir(this.root).catch(error => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    for (const name of names) {
+      const match = stagingFile.exec(name)
+      if (match && (match[2] ? match[2] === libraryId : ids.has(match[1]))) await rm(join(this.root, name), { force: true })
+    }
+  }
+
+  // Retain the durable receipts while file or vector erasure may still need to be retried.
+  async forgetLibrary(libraryId) {
+    requireValue(!this.acceptsJobs(libraryId), 409, '知识库尚未开始删除')
+    for (const job of this.records()) {
+      if (job.libraryId === libraryId) await this.jobs.delete(job.id)
+    }
+    for (const [key] of Array.from(this.order.entries())) {
+      if (key.startsWith(libraryId + '_')) await this.order.delete(key)
+    }
+  }
+
   alreadyPublished({ job, entry, status }) {
     if (!entry || !(active(status) || status === 'failed')) return false
     const doc = this.service.repo.docs.get(entry.docId)
@@ -83,7 +135,7 @@ export class Imports {
     const missingJobs = new Map()
     for (const [, doc] of this.service.repo.docs.entries()) {
       if (this.service.hasPublication(doc) || doc.retiredAt !== undefined || this.removed(doc.authorId) ||
-          !this.service.repo.libraries.get(doc.libraryId) ||
+          !this.acceptsJobs(doc.libraryId) ||
           !['queued', 'indexing', 'failed', 'uploading'].includes(doc.status)) continue
       const id = doc.importId || doc.id
       const job = this.jobs.get(id)
@@ -131,19 +183,22 @@ export class Imports {
     }
   }
 
-  path(id) {
-    return join(this.root, importId(id) + '.upload')
+  path(job) {
+    // Include the library before the first byte is accepted. A restart can then
+    // attribute an interrupted stream even if its job was never persisted.
+    const scope = job.scopedUpload ? '.' + importId(job.libraryId) : ''
+    return join(this.root, importId(job.id) + scope + '.upload')
   }
 
   async submit(actor, input, receive, check, requestSignal) {
     const id = importId(input.id)
-    const visibility = visibilityOf(input.visibility)
     const { name, kind } = importSource(input.name)
     const limit = uploadLimit(kind)
     const { libraryId } = input
-    const signal = AbortSignal.any([requestSignal, this.lifetime.signal])
+    const controller = new AbortController()
+    const signal = AbortSignal.any([requestSignal, this.lifetime.signal, controller.signal])
     check()
-    this.service.uploadLibrary(actor, libraryId, visibility)
+    const { visibility } = this.service.uploadLibrary(actor, libraryId, input.visibility ?? undefined)
     const cursor = this.cursor
     const prior = this.jobs.get(id)
     if (prior) {
@@ -151,7 +206,8 @@ export class Imports {
       requireValue(prior.name === name && prior.visibility === visibility, 409, '请重新选择文件后上传')
       return { id, cursor, documentId: prior.kind === 'document' ? prior.entries[0]?.docId : undefined }
     }
-    const staged = this.records().map((job) => ({ job, bytes: stagingBytes(job) })).filter((item) => item.bytes > 0)
+    const staged = this.records().filter(job => this.acceptsJobs(job.libraryId))
+      .map((job) => ({ job, bytes: stagingBytes(job) })).filter((item) => item.bytes > 0)
     const reservation = limit + (kind === 'archive' ? ARCHIVE_EXPANDED_LIMIT : 0)
     const receiving = Array.from(this.receiving.values())
     requireValue(!this.receiving.has(id), 409, '该文件正在上传')
@@ -170,7 +226,7 @@ export class Imports {
       '上传队列已满，请稍后重试',
     )
     const work = this.stage(
-      { id, libraryId, visibility, name, kind, origin: input.origin === 'workspace' ? 'workspace' : 'local', authorId: actor.id, author: actor.name },
+      { id, libraryId, visibility, name, kind, scopedUpload: true, origin: input.origin === 'workspace' ? 'workspace' : 'local', authorId: actor.id, author: actor.name },
       receive,
       limit,
       () => {
@@ -180,9 +236,11 @@ export class Imports {
       },
       signal,
     )
-    this.receiving.set(id, { authorId: actor.id, limit: reservation, work })
+    this.receiving.set(id, { authorId: actor.id, libraryId, limit: reservation, controller, work })
     try {
       await work
+      signal.throwIfAborted()
+      this.service.uploadLibrary(actor, libraryId, visibility)
       return { id, cursor, documentId: kind === 'document' ? this.jobs.get(id).entries[0].docId : undefined }
     } finally {
       this.receiving.delete(id)
@@ -191,7 +249,7 @@ export class Imports {
   }
 
   async stage(job, receive, limit, check, signal) {
-    const path = this.path(job.id)
+    const path = this.path(job)
     let size = 0
     try {
       await pipeline(
@@ -233,18 +291,20 @@ export class Imports {
   }
 
   list(actor, libraryId, after) {
-    this.service.library(actor, libraryId)
-    const records = this.records().filter((job) => job.libraryId === libraryId && job.authorId === actor.id)
+    this.service.library(actor, libraryId, true)
+    const records = this.records().filter((job) => job.libraryId === libraryId)
     const rows = records.flatMap(tasks)
     const remaining = rows.filter(row => !this.alreadyPublished(row))
     const fixed = remaining.filter((row) => row.status === 'processing')
     const waiting = this.ordered(remaining.filter((row) => movable(row.status)), queueKey({ libraryId, authorId: actor.id }))
     const jobs = [...fixed, ...waiting].map((row, index) => {
       const record = row.entry || row.job
+      const concealed = row.job.authorId !== actor.id && (row.job.visibility === 'private' ||
+        row.entry && this.service.repo.docs.get(row.entry.docId)?.visibility === 'private')
       return {
-        id: row.id, name: record.name, kind: row.entry ? 'document' : row.job.kind,
-        source: row.entry && row.job.kind === 'archive' ? row.job.name : row.job.origin === 'workspace' ? '当前工作区' : '直接上传',
-        status: row.status, message: queueMessage(record), attempts: record.attempts || 1,
+        id: row.id, name: concealed ? '历史私有文件' : record.name, kind: row.entry ? 'document' : row.job.kind,
+        source: concealed ? '历史导入' : row.entry && row.job.kind === 'archive' ? row.job.name : row.job.origin === 'workspace' ? '当前工作区' : '直接上传',
+        status: row.status, message: concealed ? '原提交人已无权向此库上传' : queueMessage(record), attempts: record.attempts || 1,
         phase: row.status === 'processing' ? (!row.entry ? 'extracting' : row.entry.stored ? 'indexing' : 'storing') : undefined,
         updated: record.completedAt || row.job.updated, entries: [], // Older Web tabs expect the details array.
         canRetry: canRetry(row), canMoveUp: index > fixed.length,
@@ -273,7 +333,7 @@ export class Imports {
 
   taskPath(task) {
     return task.entry && task.job.kind === 'archive'
-      ? this.memberPath(task.job, task.entry.ordinal) : this.path(task.job.id)
+      ? this.memberPath(task.job, task.entry.ordinal) : this.path(task.job)
   }
 
   visibility(task) {
@@ -305,11 +365,14 @@ export class Imports {
     const cursor = this.cursor
     await this.writer.run(async () => {
       check()
-      const records = this.records().filter((job) => job.authorId === actor.id)
+      const records = this.records().filter((job) => {
+        const lib = this.service.repo.libraries.get(job.libraryId)
+        return lib && ownerOf(lib) === actor.id
+      })
       const task = records.flatMap(tasks).find((row) => row.id === id)
       if (!task || (!active(task.status) && task.status !== 'failed')) missing()
       const { job } = task
-      this.service.library(actor, job.libraryId)
+      this.service.library(actor, job.libraryId, true)
       if (this.alreadyPublished(task)) {
         await this.update(task, 'finished', { stored: true })
         throw new RagError(409, '文件已入库，可在文档列表中查看')
@@ -322,7 +385,7 @@ export class Imports {
           await this.finishRemoval(removed).catch(() => this.warn())
         }
       } else if (action === 'retry') {
-        requireValue(canRetry(task), 409, '该任务已无法重试，请重新上传')
+        requireValue(job.authorId === actor.id && canRetry(task), 409, '该任务已无法重试，请重新上传')
         this.service.uploadLibrary(actor, job.libraryId, this.visibility(task))
         await this.update(task, 'queued', {
           attempts: ((task.entry || job).attempts || 1) + 1, message: undefined, retryable: undefined,
@@ -330,8 +393,8 @@ export class Imports {
       } else {
         requireValue(action === 'up' || action === 'down', 400, '上传队列操作无效')
         requireValue(movable(task.status), 409, '正在处理的文件无法调整顺序')
-        const key = queueKey(job)
-        const rows = records.filter((other) => queueKey(other) === key).flatMap(tasks)
+        const key = queueKey({ libraryId: job.libraryId, authorId: actor.id })
+        const rows = records.filter((other) => other.libraryId === job.libraryId).flatMap(tasks)
         const ordered = this.ordered(rows.filter(row => !this.alreadyPublished(row) &&
           (movable(row.status) || row.status === 'processing')), key)
         const waiting = ordered.filter((row) => movable(row.status))
@@ -366,7 +429,11 @@ export class Imports {
       while (!this.lifetime.signal.aborted) {
         const task = await this.writer.run(() => this.take())
         if (!task) break
-        await this.process(task)
+        if (!this.acceptsJobs(task.job.libraryId)) continue
+        const controller = new AbortController()
+        const work = this.process(task, controller.signal)
+        this.running = { id: task.id, libraryId: task.job.libraryId, controller, work }
+        try { await work } finally { this.running = undefined }
       }
     }
   }
@@ -374,7 +441,7 @@ export class Imports {
   async take() {
     const groups = new Map()
     for (const job of this.records()) {
-      if (this.authorized(job.authorId) === undefined) continue
+      if (!this.acceptsJobs(job.libraryId) || this.authorized(job.authorId) === undefined) continue
       for (const task of tasks(job)) {
         if (task.status === 'processing') return task
         if (task.status !== 'queued') continue
@@ -387,11 +454,9 @@ export class Imports {
     if (heads[0]) return this.update(heads[0], 'processing')
   }
 
-  async process(task) {
+  async process(task, taskSignal) {
     const { job, entry } = task
-    const controller = new AbortController()
-    this.running = { id: task.id, controller }
-    const signal = AbortSignal.any([controller.signal, this.lifetime.signal, this.service.signal])
+    const signal = AbortSignal.any([taskSignal, this.lifetime.signal, this.service.signal])
     const actor = { id: job.authorId, name: job.author }
     const check = () => {
       signal.throwIfAborted()
@@ -421,13 +486,13 @@ export class Imports {
         await this.service.indexImport(actor, job, entry, check, signal, { retry: (entry.attempts || 1) > 1 })
         await this.writer.run(async () => {
           const current = this.current(task)
-          if (current?.status === 'processing') await this.update(current, 'finished')
+          if (current?.status === 'processing' && this.acceptsJobs(job.libraryId)) await this.update(current, 'finished')
         })
       }
     } catch (e) {
       if (!this.lifetime.signal.aborted && !this.service.signal.aborted) await this.writer.run(async () => {
         const current = this.current(task)
-        if (current?.status !== 'processing') return
+        if (current?.status !== 'processing' || !this.acceptsJobs(job.libraryId)) return
         const retryable = !this.removed(job.authorId) &&
           (e instanceof RagError ? e.status >= 500 || [409, 429].includes(e.status) : e.code !== 'ENOENT')
         await this.update(current, 'failed', {
@@ -435,7 +500,6 @@ export class Imports {
         })
       })
     } finally {
-      this.running = undefined
       const current = this.current(task)
       if (!current || !needsBytes(current)) await this.discard(this.taskPath(task))
       if (current?.entry?.discardDocument)
@@ -450,7 +514,7 @@ export class Imports {
     const written = []
     let committed = false
     try {
-      await this.extract(this.path(job.id), job.name, settled, signal, async (member) => {
+      await this.extract(this.path(job), job.name, settled, signal, async (member) => {
         check()
         const old = entries.get(member.ordinal)
         const entry = {
@@ -491,39 +555,71 @@ export class Imports {
   }
 
   async finishRemoval(task) {
-    if (!task?.entry?.discardDocument) return
+    if (!task?.entry?.discardDocument || !this.acceptsJobs(task.job.libraryId)) return
     await this.service.removeImport(task.job, task.entry)
     await this.update(task, 'removed', { discardDocument: false })
+  }
+
+  // Old clients could enqueue private bytes in a public library, including uploads
+  // by other users. Keep their receipts removable without publishing those bytes.
+  async blockIncompatible(job, lib) {
+    const original = job
+    const wrongOwner = ownerOf(lib) !== job.authorId
+    const blocked = new Map()
+    const at = Math.max(Date.now(), this.cursor + 1)
+    for (const task of tasks(job)) {
+      if ((!active(task.status) && task.status !== 'failed') || this.alreadyPublished(task)) continue
+      const doc = task.entry && this.service.repo.docs.get(task.entry.docId)
+      if (!wrongOwner && job.visibility === lib.visibility && (!doc || doc.visibility === lib.visibility)) continue
+      const message = wrongOwner ? '原提交人已无权向此库上传' : '原文件可见范围与知识库不一致，请移除后重新上传'
+      const row = task.entry || job
+      if (task.status === 'failed' && row.message === message && row.retryable === false) continue
+      const change = { message, retryable: false, completedAt: at }
+      if (task.entry) blocked.set(task.entry.ordinal, { ...task.entry, state: 'failed', ...change })
+      else job = { ...job, status: 'failed', staged: false, ...change }
+    }
+    if (blocked.size) job = { ...job, entries: job.entries.map(entry => blocked.get(entry.ordinal) || entry) }
+    if (job === original) return job
+    job = { ...job, updated: at }
+    await this.jobs.put(job.id, job)
+    this.cursor = at
+    return job
   }
 
   async clean() {
     const time = Date.now()
     const keep = new Set()
-    for (const id of this.receiving.keys()) keep.add(this.path(id))
     const orderedKeys = new Set()
     for (let job of this.records()) {
-      if (this.removed(job.authorId) || !this.service.repo.libraries.get(job.libraryId)) {
+      const lib = this.service.repo.libraries.get(job.libraryId)
+      if (lib?.deleting) continue
+      if (this.removed(job.authorId) || !lib) {
         await this.jobs.delete(job.id)
         continue
       }
       for (const row of tasks(job)) if (row.entry?.discardDocument)
         await this.finishRemoval(this.current(row)).catch(() => this.warn())
-      job = this.jobs.get(job.id)
+      job = await this.blockIncompatible(this.jobs.get(job.id), lib)
       const rows = tasks(job)
-      if (rows.some((row) => movable(row.status) || row.status === 'processing')) orderedKeys.add(queueKey(job))
+      if (rows.some((row) => movable(row.status) || row.status === 'processing'))
+        orderedKeys.add(queueKey({ libraryId: job.libraryId, authorId: ownerOf(lib) }))
       if (rows.every((row) => !row.entry?.discardDocument && (row.status === 'removed' || row.status === 'finished')) &&
           job.updated + 7 * day <= time) {
         await this.jobs.delete(job.id)
         continue
       }
       for (const row of rows) if (needsBytes(row, time)) keep.add(this.taskPath(row))
-      if (job.staged && !keep.has(this.path(job.id))) await this.jobs.put(job.id, { ...job, staged: false })
+      if (job.staged && !keep.has(this.path(job))) await this.jobs.put(job.id, { ...job, staged: false })
     }
-    for (const [key] of this.order.entries()) if (!orderedKeys.has(key)) await this.order.delete(key)
+    for (const [key] of this.order.entries()) {
+      if (!orderedKeys.has(key) && !this.service.repo.libraries.get(key.split('_', 1)[0])?.deleting)
+        await this.order.delete(key)
+    }
     for (const name of await readdir(this.root)) {
-      if (!/^[a-f0-9-]{36}(?:\.upload|\.\d+\.member)$/.test(name)) continue
+      const match = stagingFile.exec(name)
+      if (!match) continue
       const path = join(this.root, name)
-      if (!keep.has(path) && !this.receiving.has(name.slice(0, 36))) await this.discard(path)
+      if (!keep.has(path) && !this.receiving.has(match[1])) await this.discard(path)
     }
   }
 }

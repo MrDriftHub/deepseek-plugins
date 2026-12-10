@@ -221,16 +221,37 @@ export class PgVectorStore {
     }))
   }
   async remove(space, profile, generation, dim) {
+    return this.removeMany(space, profile, [generation], dim)
+  }
+  async removeMany(space, profile, generations, dim, signal) {
     validatePgDimension(dim)
     await this.test()
     const table = quote(this.schema) + '.embedding_' + dim
     const { rows } = await this.pool.query('SELECT to_regclass($1) IS NOT NULL AS present', [table])
     if (!rows[0].present) return
-    await this.pool.query('DELETE FROM ' + table + ' WHERE space=$1 AND profile=$2 AND generation=$3', [
-      space,
-      profile,
-      generation,
-    ])
+    for (let offset = 0; offset < generations.length; offset += 128) {
+      const group = generations.slice(offset, offset + 128)
+      let cursor
+      for (;;) {
+        signal?.throwIfAborted()
+        const args = [space, profile, group]
+        if (cursor) args.push(cursor.generation, cursor.ordinal)
+        // Even a single generation can have many vectors. Use the primary key
+        // to advance in bounded transactions without counting or reading embeddings.
+        const { rows } = await this.pool.query(`WITH batch AS (
+            SELECT generation,ordinal FROM ${table}
+            WHERE space=$1 AND profile=$2 AND generation=ANY($3::uuid[])
+              ${cursor ? 'AND (generation,ordinal)>($4::uuid,$5::integer)' : ''}
+            ORDER BY generation,ordinal LIMIT 4096
+          ), removed AS (
+            DELETE FROM ${table} v USING batch b
+            WHERE v.space=$1 AND v.profile=$2 AND v.generation=b.generation AND v.ordinal=b.ordinal
+            RETURNING v.generation,v.ordinal
+          ) SELECT generation,ordinal FROM removed ORDER BY generation DESC,ordinal DESC LIMIT 1`, args)
+        if (!rows.length) break
+        cursor = rows[0]
+      }
+    }
   }
   async close() {
     await this.pool.end()

@@ -184,7 +184,40 @@ export class PostgresChunks {
         [this.db.namespace, sha256(key), key])
     })
   }
-  async prune(live) {
+
+  async deleteLibraryChunks(client, libraryId) {
+    // The library/document index supplies the leading sort keys. Carry the last
+    // document and chunk across statements so deleted rows are never revisited.
+    let cursor
+    for (;;) {
+      const args = [this.scope, libraryId]
+      if (cursor) args.push(cursor.document_id, cursor.chunk_id)
+      const { rows } = await client.query(`WITH batch AS (
+          SELECT document_id,chunk_id FROM ${this.chunks}
+          WHERE scope=$1 AND library_id=$2 ${cursor ? 'AND (document_id,chunk_id)>($3::uuid,$4)' : ''}
+          ORDER BY document_id,chunk_id LIMIT 4096
+        ), removed AS (
+          DELETE FROM ${this.chunks} c USING batch b
+          WHERE c.scope=$1 AND c.library_id=$2 AND c.chunk_id=b.chunk_id
+          RETURNING c.document_id,c.chunk_id
+        ) SELECT document_id,chunk_id FROM removed ORDER BY document_id DESC,chunk_id DESC LIMIT 1`, args)
+      if (!rows.length) return
+      cursor = rows[0]
+    }
+  }
+
+  async prune(live, deletingLibraries) {
+    if (deletingLibraries?.size) {
+      // The whole-library worker owns these generations, including earlier rebuilds.
+      const { rows } = await this.read(`SELECT generation_id FROM ${this.chunks}
+          WHERE scope=$1 AND ordinal=0 AND library_id=ANY($2::uuid[])
+        UNION SELECT id FROM ${this.db.table('rag_documents')} WHERE scope=$1 AND library_id=ANY($2::uuid[])
+        UNION SELECT g.id FROM ${this.db.table('rag_generations')} g
+          JOIN ${this.db.table('rag_documents')} d ON d.scope=g.scope AND d.id=g.document_id
+          WHERE d.scope=$1 AND d.library_id=ANY($2::uuid[])`, [this.scope, [...deletingLibraries]])
+      live = new Set(live)
+      for (const { generation_id } of rows) live.add(generation_id)
+    }
     const { rows } = await this.read(`SELECT generation_id FROM ${this.chunks}
       WHERE scope = $1 AND ordinal = 0 AND NOT(generation_id = ANY($2::uuid[]))`, [this.scope, [...live]])
     for (const { generation_id } of rows) await this.delete(generation_id)
@@ -201,7 +234,7 @@ export class PostgresChunks {
       FROM ${metadata.tables.documents} d JOIN ${metadata.tables.libraries} l ON l.scope=d.scope AND l.id=d.library_id
       WHERE d.scope=$1 AND ($3::uuid IS NULL OR d.library_id=$3)
         AND NOT (d.library_id=ANY($4::uuid[]))
-        AND NOT l.removed AND l.retired_at IS NULL AND NOT COALESCE(l.closing,false)
+        AND NOT l.removed AND l.retired_at IS NULL AND NOT COALESCE(l.closing,false) AND l.deleting IS NOT TRUE
         AND (l.visibility='public' OR COALESCE(l.owner_id,l.author_id)=$2)
         AND COALESCE(d.published, d.status='ready' OR NULLIF(d.index_key,'') IS NOT NULL
           OR (d.active_generation_id IS NOT NULL AND d.rebuild_generation_id IS NOT NULL))

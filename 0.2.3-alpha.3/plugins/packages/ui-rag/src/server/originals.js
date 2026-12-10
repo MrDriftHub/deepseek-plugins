@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readdir, realpath, rmdir, unlink } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
@@ -9,6 +10,11 @@ export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex'
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const validId = new RegExp('^' + uuid + '$')
 const referencePattern = new RegExp('^\\.rag/(' + uuid + ')/(' + uuid + ')\\.(pdf|docx|md|txt)$')
+const originalName = uuid + '\\.(?:pdf|docx|md|txt)'
+const managedName = new RegExp('^' + originalName + '$')
+// fs-local publishes through this owner-only staging directory. A process exit
+// between fsync and publication can leave the staging file without a document.
+const stagingName = new RegExp('^\\.(' + originalName + ')\\.\\d+\\.' + uuid + '\\.tmpdir$')
 
 function idPart(value) {
   requireValue(
@@ -64,7 +70,53 @@ export async function openOriginals(ctx, namespace) {
       await account.dispose()
     }
   })
-  return { ...managed, ...legacyMigration(managed, legacy), close: () => fiber.dispose() }
+  return {
+    ...managed, ...legacyMigration(managed, legacy),
+    removeLibraryDirectories: (libraryId, signal) => removeLibraryDirectories(root, libraryId, signal),
+    close: () => fiber.dispose(),
+  }
+}
+
+// Only the central Host's managed tree has a directory per library. Workspace and
+// legacy filesystem providers share directories across unrelated originals.
+export async function removeLibraryDirectories(root, libraryId, signal) {
+  idPart(libraryId)
+  async function checked(path, operation) {
+    signal.throwIfAborted()
+    try {
+      requireValue(await realpath(path) === path, 409, '知识库目录已变更')
+      return await operation(path)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+  const removeFrom = space => checked(join(space, '.rag', libraryId), async directory => {
+    const entries = await readdir(directory, { withFileTypes: true })
+    for (const entry of entries) {
+      const path = join(directory, entry.name)
+      if (entry.isFile() && managedName.exec(entry.name)?.[0] === entry.name) {
+        await checked(path, unlink)
+        continue
+      }
+      const staging = stagingName.exec(entry.name)
+      requireValue(entry.isDirectory() && staging?.[0] === entry.name, 409, '知识库目录中存在无法识别的文件')
+      await checked(path, async stage => {
+        for (const temp of await readdir(stage, { withFileTypes: true })) {
+          requireValue(temp.isFile() && temp.name === staging[1] + '.tmp', 409, '知识库暂存目录已变更')
+          await checked(join(stage, temp.name), unlink)
+        }
+        await rmdir(stage)
+      })
+    }
+    await rmdir(directory)
+  })
+  await removeFrom(join(root, 'public'))
+  const accounts = join(root, 'accounts')
+  const entries = await checked(accounts, path => readdir(path, { withFileTypes: true }))
+  for (const entry of entries || []) {
+    if ((entry.isDirectory() || entry.isSymbolicLink()) && validId.test(entry.name) && entry.name.length === 36)
+      await removeFrom(join(accounts, entry.name))
+  }
 }
 
 export function legacyMigration(managed, legacy) {

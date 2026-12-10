@@ -89,6 +89,7 @@ const library = z.object({
   name: word,
   description: word,
   closing: z.boolean().optional(),
+  deleting: z.boolean().optional(),
   rebuildJob: z
     .object({ chunking: chunkingSchema, targets: z.array(z.object({ id, generation: id })) })
     .optional(),
@@ -134,6 +135,7 @@ const importJob = z.object({
   kind: z.enum(['document', 'archive']),
   status: z.enum(['queued', 'processing', 'expanded', 'finished', 'failed', 'removed']),
   fileQueue: z.boolean().optional(),
+  scopedUpload: z.boolean().optional(),
   origin: z.enum(['local', 'workspace']).optional(),
   completedAt: z.number().optional(),
   size: z.number().int().positive(),
@@ -220,6 +222,7 @@ export async function openRepository(storage, database) {
       vectors: {
         valueSchema: z.object({
           docId: id,
+          libraryId: id.optional(),
           generation: id,
           key: word,
           dimension: z.number(),

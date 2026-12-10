@@ -34,7 +34,7 @@ export function Page({ api }: { api: Api }) {
   const { notify, toast } = useNotice()
   const lib = libraries.find((l) => l.id === selected)
   const invalidate = useCallback(() => setRefresh((n) => n + 1), [])
-  const { queue, refresh: refreshQueue, queued } = useImportQueue(api, lib?.id || '', notify, invalidate)
+  const { queue, refresh: refreshQueue, queued } = useImportQueue(api, lib?.owned && !lib.deleting ? lib.id : '', notify, invalidate)
   const queueSize = queue.jobs.length
   useEffect(() => {
     let current = true
@@ -47,7 +47,7 @@ export function Page({ api }: { api: Api }) {
         setAuthor(data.user)
         setLibraries(data.libraries)
         if (selected) {
-          if (!data.libraries.some((l) => l.id === selected)) {
+          if (!data.libraries.some((l) => l.id === selected && !l.deleting)) {
             select('')
             return
           }
@@ -74,14 +74,13 @@ export function Page({ api }: { api: Api }) {
     }
   }, [libraries, scope, selected])
   useEffect(() => {
-    if (
-      !selected ||
-      !docs.some((d) => ['queued', 'indexing', 'deleting', 'moving', 'uploading'].includes(d.status))
-    )
-      return
+    const pending = selected
+      ? docs.some((d) => ['queued', 'indexing', 'deleting', 'moving', 'uploading'].includes(d.status))
+      : libraries.some((l) => l.deleting)
+    if (!pending || loading) return
     const timer = setTimeout(invalidate, 1800)
     return () => clearTimeout(timer)
-  }, [docs, selected, invalidate, refresh])
+  }, [docs, libraries, selected, loading, invalidate, refresh])
   useEffect(
     () => () => {
       searchToken.current++
@@ -147,6 +146,16 @@ export function Page({ api }: { api: Api }) {
       notify((e as Error).message, false)
     }
   }
+  async function retryLibraryDeletion(id: string) {
+    try {
+      await api.call('libraries', { action: 'delete', id })
+      notify('正在重试删除')
+    } catch (e) {
+      notify((e as Error).message, false)
+    } finally {
+      invalidate()
+    }
+  }
   function docActions(doc: Doc, l: Library): MenuItem[] {
     const actions: MenuItem[] = []
     if (!['uploading', 'moving', 'deleting'].includes(doc.status))
@@ -167,7 +176,7 @@ export function Page({ api }: { api: Api }) {
                 <Icon kind="back" size={15} />
                 返回
               </button>
-              <div className="uir-upload-action">
+              {lib.owned && <div className="uir-upload-action">
                 <button className="uir-primary" disabled={lib.closing} onClick={() => setDialog({ kind: 'upload' })}>
                   <Icon kind="plus" size={15} />
                   上传
@@ -179,7 +188,7 @@ export function Page({ api }: { api: Api }) {
                   }}>
                   {queueSize}
                 </button>}
-              </div>
+              </div>}
             </div>
           ) : (
             <button className="uir-primary" onClick={() => setDialog({ kind: 'create' })}>
@@ -284,7 +293,7 @@ export function Page({ api }: { api: Api }) {
                     </td>
                     <td>{new Date(doc.updated).toLocaleDateString('zh-CN')}</td>
                     <td>
-                      {doc.owned && <ActionMenu compact label={doc.name + '的更多操作'}
+                      {lib.owned && doc.owned && <ActionMenu compact label={doc.name + '的更多操作'}
                         actions={docActions(doc, lib)} />}
                     </td>
                   </tr>
@@ -325,13 +334,14 @@ export function Page({ api }: { api: Api }) {
                 <span className={'uir-tile tone' + (i % 4)}>
                   <Icon size={19} />
                 </span>
-                <button className="uir-title" onClick={() => select(l.id)}>
+                <button className="uir-title" disabled={l.deleting} onClick={() => select(l.id)}>
                   {l.name}
                 </button>
                 <button
                   className="uir-switch"
                   type="button"
                   role="switch"
+                  disabled={l.deleting}
                   aria-checked={l.enabled}
                   aria-label={l.name + '参与跨库检索'}
                   onClick={() => void toggle(l)}
@@ -339,18 +349,20 @@ export function Page({ api }: { api: Api }) {
                 >
                   <i />
                 </button>
-                <p className="uir-desc" onClick={() => select(l.id)}>
+                <p className="uir-desc" onClick={l.deleting ? undefined : () => select(l.id)}>
                   {l.description}
                 </p>
                 <footer>
                   <span title={l.author}>{l.author}</span>
                   <span>·</span>
-                  <span>{l.count} 份文档</span>
+                  {l.deleting ? <span role="status">{l.deletionError || '删除中…'}</span> : <span>{l.count} 份文档</span>}
                   <span className="uir-visibility">{scopeName(l.visibility)}</span>
-                  {l.owned && (
+                  {l.owned && (!l.deleting || l.deletionError) && (
                     <Menu
                       label={l.name + '的更多操作'}
-                      actions={[
+                      actions={l.deleting ? [
+                        { label: '重试删除', danger: true, run: () => void retryLibraryDeletion(l.id) },
+                      ] : [
                         { label: '编辑', run: () => setDialog({ kind: 'edit', lib: l }) },
                         { label: '删除', danger: true, run: () => setDialog({ kind: 'delete-library', lib: l }) },
                       ]}
@@ -369,11 +381,11 @@ export function Page({ api }: { api: Api }) {
             正在加载…
           </p>
         )}
-        {dialog?.kind === 'upload' && lib && (
+        {dialog?.kind === 'upload' && lib?.owned && (
           <UploadDialog lib={lib} api={api} notify={notify} toast={toast} queued={queued}
             close={() => setDialog(undefined)} />
         )}
-        {dialog?.kind === 'queue' && lib && (
+        {dialog?.kind === 'queue' && lib?.owned && (
           <QueueDialog queue={queue} api={api} notify={notify} toast={toast} refreshed={refreshQueue} queued={queued}
             close={() => setDialog(undefined)} />
         )}

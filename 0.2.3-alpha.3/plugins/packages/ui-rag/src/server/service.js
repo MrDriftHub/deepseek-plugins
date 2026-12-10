@@ -17,6 +17,7 @@ import {
 } from './state.js'
 import { digest, fileReference, referenceId } from './originals.js'
 import { retireAccounts } from './retirement.js'
+import { purgeLibrary } from './library-deletion.js'
 import { embed, indexKey } from './embeddings.js'
 import { parseDocument } from './parse.js'
 import { rerank } from './rerank.js'
@@ -39,7 +40,8 @@ export class KnowledgeBase {
     { engines = vectorStores, parse = parseDocument, lifecycle, administrator } = {},
   ) {
     Object.assign(this, { repo, files, engines, parse, lifecycle, administrator })
-    this.config = new RagSettings(repo, credentials, engines)
+    this.finalizingLibraries = new Set()
+    this.config = new RagSettings(repo, credentials, engines, this.finalizingLibraries)
     this.vectorAccess = new VectorAccess(engines)
     this.writer = new WriteQueue()
     this.chunks = repo.chunks.hydrate ? repo.chunks : new DomainChunks(repo.chunks)
@@ -47,20 +49,23 @@ export class KnowledgeBase {
     this.signal = this.lifetime.signal
     this.worker = null
     this.maintenance = null
+    this.deletions = new Map()
+    this.deletionErrors = new Map()
+    this.indexTasks = new Set()
     this.wake = false
   }
-  library(user, id, owner = false) {
+  library(user, id, owner = false, allowDeleting = false) {
     const lib = this.repo.libraries.get(id)
     if (!canRead(lib, user.id) || (lib.closing && ownerOf(lib) !== user.id)) missing()
+    if (lib.deleting && !(allowDeleting && ownerOf(lib) === user.id)) missing()
     if (owner && ownerOf(lib) !== user.id) throw new RagError(403, '无权修改此知识库')
     return lib
   }
   document(user, id, owner = false) {
     const doc = this.repo.docs.get(id)
     if (!canRead(doc, user.id)) missing()
-    const lib = this.library(user, doc.libraryId)
+    const lib = this.library(user, doc.libraryId, owner)
     if (!this.hasPublication(doc) || ((!this.published(doc) || lib.closing) && !owner)) missing()
-    if (owner && ownerOf(doc) !== user.id) throw new RagError(403, '无权修改此文档')
     return doc
   }
   hasPublication(doc) {
@@ -69,7 +74,7 @@ export class KnowledgeBase {
     return !!doc && (doc.published ?? (doc.status === 'ready' || !!doc.indexKey || !!(doc.generation && doc.rebuild)))
   }
   indexable(doc) {
-    return readableDoc(doc) && (!this.files.adopt || doc.storage === 'managed')
+    return readableDoc(doc) && !this.repo.libraries.get(doc.libraryId)?.deleting && (!this.files.adopt || doc.storage === 'managed')
   }
   published(doc) {
     return this.hasPublication(doc) && this.indexable(doc)
@@ -89,7 +94,7 @@ export class KnowledgeBase {
         counts.set(doc.libraryId, 1 + (counts.get(doc.libraryId) || 0))
     }
     return rows(this.repo.libraries)
-      .filter((lib) => canRead(lib, user.id) && (!lib.closing || ownerOf(lib) === user.id))
+      .filter((lib) => canRead(lib, user.id) && (!(lib.closing || lib.deleting) || ownerOf(lib) === user.id))
       .map((lib) => ({
         id: lib.id,
         name: lib.name,
@@ -97,13 +102,15 @@ export class KnowledgeBase {
         author: lib.author,
         visibility: lib.visibility,
         owned: ownerOf(lib) === user.id,
-        enabled: !disabled.has(lib.id),
+        enabled: !lib.deleting && !disabled.has(lib.id),
+        deleting: !!lib.deleting,
+        deletionError: this.deletionErrors.get(lib.id),
         count: counts.get(lib.id) || 0,
         closing: !!lib.closing,
       }))
   }
   docs(user, libId) {
-    this.library(user, libId)
+    const lib = this.library(user, libId)
     return rows(this.repo.docs)
       .filter((doc) => doc.libraryId === libId && this.listed(doc, user.id))
       .sort((a, b) => b.updated.localeCompare(a.updated))
@@ -111,19 +118,19 @@ export class KnowledgeBase {
         id: doc.id,
         name: doc.name,
         author: doc.author,
-        owned: ownerOf(doc) === user.id,
+        owned: ownerOf(lib) === user.id,
         visibility: doc.visibility,
         updated: doc.updated,
         status: this.files.adopt && !doc.storage && readableDoc(doc) ? 'moving' : doc.status,
         rebuilding: !!doc.rebuild,
         textOnly: doc.status === 'ready' && !doc.indexKey,
-        message: ownerOf(doc) === user.id ? doc.message : undefined,
+        message: ownerOf(lib) === user.id ? doc.message : undefined,
       }))
   }
   async libraryAction(user, action, input, check) {
     return this.writer.run(async () => {
       check()
-      const old = action === 'create' ? null : this.library(user, input.id, action !== 'toggle')
+      const old = action === 'create' ? null : this.library(user, input.id, action !== 'toggle', action === 'delete')
       if (action === 'toggle') {
         requireValue(typeof input.enabled === 'boolean', 400, '开关状态无效')
         const excluded = new Set(this.repo.excluded.get(user.id) || [])
@@ -132,14 +139,14 @@ export class KnowledgeBase {
         await this.repo.excluded.put(user.id, [...excluded])
         return { id: old.id }
       }
+      if (action === 'delete') {
+        if (!old.deleting) await this.repo.libraries.put(old.id, { ...old, deleting: true, rebuildJob: undefined })
+        this.resumeDeletion(old.id)
+        return { id: old.id, deleting: true }
+      }
       const documents = old
         ? rows(this.repo.docs).filter((d) => d.libraryId === old.id && d.retiredAt === undefined)
         : []
-      if (action === 'delete') {
-        requireValue(!documents.length, 409, '请先移除库内文档，各文档由其作者管理')
-        await this.repo.libraries.delete(old.id)
-        return {}
-      }
       choice(action, ['create', 'edit'], '知识库操作')
       const visibility = visibilityOf(input.visibility)
       const lib = {
@@ -152,48 +159,50 @@ export class KnowledgeBase {
         updated: now(),
         visibility,
       }
-      if (old?.closing || (old?.visibility === 'public' && visibility === 'private')) {
-        requireValue(
-          visibility === 'private' && documents.every((d) => ownerOf(d) === user.id),
-          409,
-          '含其他作者的文档，需由作者移出后再设为私有',
-        )
-        requireValue(
-          documents.every((d) => !['deleting', 'uploading'].includes(d.status)),
-          409,
-          '请先完成库内正在处理的文件操作',
-        )
+      if (old && (old.closing || old.visibility !== visibility)) {
+        requireValue(!old.closing || old.visibility === visibility, 409, '请先完成库的可见范围变更')
+        requireValue(documents.every(d => !['deleting', 'uploading'].includes(d.status)), 409, '请先完成库内正在处理的文件操作')
+        // Historical libraries may contain private originals owned by a different account.
+        // A library edit never transfers or publishes those originals.
+        requireValue(documents.every(d => ownerOf(d) === user.id || (d.visibility === 'public' && !d.target)),
+          409, '库内含其他账号的历史私有文件，无法变更可见范围')
         await this.repo.libraries.put(lib.id, { ...lib, closing: true })
-        await this.finishPrivate(lib, this.signal)
+        await this.finishVisibilityChange(lib, this.signal)
       } else await this.repo.libraries.put(lib.id, lib)
       return { id: lib.id }
     })
   }
-  async finishPrivate(lib, signal) {
-    for (const doc of rows(this.repo.docs).filter(
-      (d) => d.libraryId === lib.id && d.retiredAt === undefined,
-    )) {
-      if (doc.visibility === 'public' || doc.target) await this.move(doc, 'private', signal)
+  async finishVisibilityChange(lib, signal) {
+    for (let doc of rows(this.repo.docs).filter(d => d.libraryId === lib.id && d.retiredAt === undefined)) {
+      if (ownerOf(doc) !== ownerOf(lib)) {
+        requireValue(doc.visibility === 'public' && !doc.target, 409, '库内含其他账号的历史私有文件，无法变更可见范围')
+        if (lib.visibility === 'private') {
+          // Public originals have no account component. Keep authorship, and place
+          // the new private copy in the current library owner's managed space.
+          doc = { ...doc, ownerId: ownerOf(lib) }
+          await this.repo.docs.put(doc.id, doc)
+        }
+      }
+      if (doc.visibility !== lib.visibility || doc.target) await this.move(doc, lib.visibility, signal)
     }
     await this.repo.libraries.put(lib.id, { ...lib, closing: false })
   }
   uploadLibrary(user, libId, visibility) {
-    const lib = this.library(user, libId)
+    const lib = this.library(user, libId, true)
     requireValue(!lib.closing, 409, '知识库正在调整可见范围')
-    requireValue(lib.visibility === 'public' || visibility === 'private', 409, '私有库仅接收私有文档')
+    requireValue(visibility === undefined || visibility === lib.visibility, 409, '文件可见范围须与知识库一致')
     return lib
   }
   async upload(user, libId, name, visibility, bytes, check, signal, reservation) {
     name = fileName(name)
-    visibility = visibilityOf(visibility)
     requireValue(bytes.length > 0 && bytes.length <= MAX_BYTES, 413, '文件大小须在 1 字节至 8 MiB 之间')
     const id = await this.writer.run(async () => {
       check()
-      this.uploadLibrary(user, libId, visibility)
+      visibility = this.uploadLibrary(user, libId, visibility).visibility
       const old = reservation && this.repo.docs.get(reservation.docId)
       if (old) {
         requireValue(
-          old.importId === reservation.importId && old.authorId === user.id && old.libraryId === libId,
+          old.importId === reservation.importId && old.authorId === user.id && old.libraryId === libId && old.visibility === visibility,
           409,
           '导入标识冲突',
         )
@@ -253,6 +262,7 @@ export class KnowledgeBase {
   async indexImport(actor, job, entry, check, signal, { retry = false } = {}) {
     check()
     const doc = this.importDocument(job, entry)
+    this.uploadLibrary(actor, job.libraryId, doc?.visibility || job.visibility)
     requireValue(doc && doc.importId === job.id && actor.id === job.authorId, 409, '找不到待入库的文件')
     if (this.hasPublication(doc)) return
     if (doc.status === 'failed' && !retry) throw new RagError(503, doc.message || '索引失败，请重试')
@@ -280,7 +290,7 @@ export class KnowledgeBase {
     if (!entry) return
     return this.writer.run(async () => {
       const doc = this.importDocument(job, entry)
-      if (!doc || doc.importId !== job.id || this.hasPublication(doc)) return
+      if (!doc || this.repo.libraries.get(job.libraryId)?.deleting || doc.importId !== job.id || this.hasPublication(doc)) return
       await this.repo.docs.put(doc.id, { ...doc, status: 'deleting' })
       await this.finishDelete(doc)
     })
@@ -289,14 +299,15 @@ export class KnowledgeBase {
   async move(doc, to, signal) {
     doc = await this.adopt(doc)
     if (doc.visibility === to && !doc.target) return
-    if (doc.target && doc.target !== to) {
-      await this.move(doc, doc.target, signal)
-      doc = this.repo.docs.get(doc.id)
+    this.checkPublication(doc, to)
+    // A historical partial copy can live at either endpoint. To restore the
+    // original scope, move the tentative copy back, then clear its durable intent.
+    const rollback = doc.target && to === doc.visibility
+    const changing = rollback ? doc : {
+      ...doc, published: this.hasPublication(doc), status: 'moving', target: to, updated: now(),
     }
-    if (doc.visibility === to) return
-    const changing = { ...doc, published: this.hasPublication(doc), status: 'moving', target: to, updated: now() }
-    await this.repo.docs.put(doc.id, changing)
-    await this.files.move(doc, doc.visibility, to, signal)
+    if (!rollback) await this.repo.docs.put(doc.id, changing)
+    await this.files.move(doc, rollback ? doc.target : doc.visibility, to, signal)
     this.checkPublication(doc, to)
     const { target, message, ...moved } = changing
     await this.repo.docs.put(doc.id, {
@@ -308,7 +319,13 @@ export class KnowledgeBase {
   }
   checkPublication(doc, visibility) {
     // An interrupted private-to-public move can finish copying after the uploader is revoked.
-    if (visibility !== 'public' || !this.lifecycle) return
+    if (visibility !== 'public') return
+    if (doc.visibility === 'private') {
+      const library = this.repo.libraries.get(doc.libraryId)
+      requireValue(library?.visibility === 'public' && ownerOf(library) === ownerOf(doc),
+        409, '历史私有文档由其所有者保管')
+    }
+    if (!this.lifecycle) return
     const lifecycle = this.lifecycle()
     requireValue(
       lifecycle?.version === 1 && lifecycle.state(ownerOf(doc))?.status === 'active',
@@ -316,10 +333,23 @@ export class KnowledgeBase {
       '账号权限待确认，文档尚未公开',
     )
   }
-  async finishDelete(doc) {
+  resumeDeletion(libraryId) {
+    if (this.deletions.has(libraryId) || this.signal.aborted) return
+    const work = purgeLibrary(this, libraryId)
+      .then(() => this.deletionErrors.delete(libraryId))
+      .catch(error => {
+        if (!this.signal.aborted) this.deletionErrors.set(libraryId, safeError(error))
+      })
+      .finally(() => this.deletions.delete(libraryId))
+    this.deletions.set(libraryId, work)
+  }
+  async removeOriginals(doc) {
     await this.files.remove(doc, doc.visibility, this.signal)
     if (doc.target) await this.files.remove(doc, doc.target, this.signal)
     if (this.files.removeLegacy && !doc.storage) await this.files.removeLegacy(doc, this.signal)
+  }
+  async finishDelete(doc) {
+    await this.removeOriginals(doc)
     await this.chunks.delete(generationOf(doc))
     if (doc.rebuild) await this.chunks.delete(doc.rebuild.generation)
     await this.repo.docs.delete(doc.id)
@@ -334,6 +364,7 @@ export class KnowledgeBase {
     await this.writer.run(async () => {
       check()
       let doc = this.document(user, input.id, true)
+      requireValue(!this.repo.libraries.get(doc.libraryId).closing, 409, '知识库正在调整可见范围')
       const importJob = doc.importId && this.repo.imports?.get(doc.importId)
       requireValue(
         !importJob || importJob.status === 'removed' ||
@@ -355,7 +386,7 @@ export class KnowledgeBase {
         requireValue(readableDoc(doc) || doc.status === 'moving', 409, '请先完成当前文件操作')
         const to = visibilityOf(doc.target || input.visibility),
           lib = this.library(user, doc.libraryId)
-        requireValue(lib.visibility === 'public' || to === 'private', 409, '私有库仅接收私有文档')
+        requireValue(!lib.closing && to === lib.visibility, 409, '文档的可见范围由知识库决定')
         await this.move(doc, to, signal)
         return
       }
@@ -437,7 +468,7 @@ export class KnowledgeBase {
   async rebuildLibrary(user, id, check) {
     await this.writer.run(async () => {
       check()
-      const lib = this.library(user, id)
+      const lib = this.library(user, id, true)
       requireValue(!lib.closing, 409, '知识库正在调整可见范围')
       const chunking = this.repo.settings.get().chunking || defaultChunking
       const targets = rows(this.repo.docs)
@@ -485,10 +516,16 @@ export class KnowledgeBase {
     if (this.maintenance || this.signal.aborted) return this.maintenance
     this.maintenance = this.writer
       .run(async () => {
+        if (restarting) {
+          for (const [key, record] of this.repo.vectors.entries()) {
+            const doc = !record.libraryId && this.repo.docs.get(record.docId)
+            if (doc) await this.repo.vectors.put(key, { ...record, libraryId: doc.libraryId })
+          }
+        }
         await retireAccounts(this, this.lifecycle?.(), this.administrator, time)
         for (let doc of rows(this.repo.docs)) {
           this.signal.throwIfAborted()
-          if (doc.retiredAt !== undefined) continue
+          if (doc.retiredAt !== undefined || this.repo.libraries.get(doc.libraryId)?.deleting) continue
           try {
             if (doc.status === 'deleting') {
               await this.finishDelete(doc)
@@ -496,7 +533,12 @@ export class KnowledgeBase {
             }
             doc = await this.adopt(doc)
             if (doc.status === 'uploading') await this.recoverUpload(doc, this.signal)
-            else if (doc.status === 'moving') await this.move(doc, doc.target, this.signal)
+            else if (doc.status === 'moving') {
+              const library = this.repo.libraries.get(doc.libraryId)
+              const restorePrivate = doc.target === 'public' && doc.visibility === 'private' &&
+                (library?.visibility !== 'public' || ownerOf(library) !== ownerOf(doc))
+              await this.move(doc, restorePrivate ? 'private' : doc.target, this.signal)
+            }
             else if (restarting && doc.status === 'indexing')
               await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
           } catch {
@@ -504,6 +546,10 @@ export class KnowledgeBase {
           }
         }
         for (let lib of rows(this.repo.libraries)) {
+          if (lib.deleting) {
+            this.resumeDeletion(lib.id)
+            continue
+          }
           if (lib.retiredAt !== undefined) continue
           if (lib.rebuildJob) {
             await this.scheduleRebuild(lib)
@@ -511,7 +557,7 @@ export class KnowledgeBase {
           }
           if (lib.closing) {
             try {
-              await this.finishPrivate(lib, this.signal)
+              await this.finishVisibilityChange(lib, this.signal)
             } catch {
               /* edit retries the remaining moves */
             }
@@ -556,6 +602,19 @@ export class KnowledgeBase {
       })
   }
   async index(id, signal = this.signal, checkImport) {
+    const libraryId = this.repo.docs.get(id)?.libraryId
+    if (!libraryId || this.repo.libraries.get(libraryId)?.deleting) return
+    const controller = new AbortController()
+    const work = this.buildIndex(id, AbortSignal.any([signal, controller.signal]), checkImport)
+    const task = { libraryId, controller, work }
+    this.indexTasks.add(task)
+    try {
+      return await work
+    } finally {
+      this.indexTasks.delete(task)
+    }
+  }
+  async buildIndex(id, signal, checkImport) {
     const check = checkImport ?? (() => {})
     const config = this.repo.settings.get(),
       key = indexKey(config)
@@ -579,7 +638,7 @@ export class KnowledgeBase {
       check()
       const current = this.repo.docs.get(id)
       return (
-        current?.status === 'indexing' &&
+        !this.repo.libraries.get(doc.libraryId)?.deleting && current?.status === 'indexing' &&
         current.pending === key &&
         (current.rebuild?.generation || generationOf(current)) === generation
       )
@@ -613,6 +672,7 @@ export class KnowledgeBase {
           requireValue(currentTask(), 409, '文档已更新')
           await this.repo.vectors.put(generation + '-' + key, {
             docId: id,
+            libraryId: doc.libraryId,
             generation,
             key,
             dimension: config.model.dimension,
@@ -664,6 +724,8 @@ export class KnowledgeBase {
   }
   async collect() {
     const isCurrent = (doc, v) =>
+      (v.libraryId && doc && doc.libraryId !== v.libraryId) ||
+      this.repo.libraries.get(doc?.libraryId ?? v.libraryId)?.deleting ||
       doc &&
       doc.retiredAt === undefined &&
       doc.status !== 'deleting' &&
@@ -676,7 +738,7 @@ export class KnowledgeBase {
         await this.writer.run(async () => {
           const current = this.repo.settings.get(),
             doc = this.repo.docs.get(v.docId)
-          if (isCurrent(doc, v)) return
+          if (!this.repo.vectors.get(record) || isCurrent(doc, v)) return
           const section =
             sameVectorDestination(v.store, current.store)
               ? { ...v.store, secret: current.store.secret }
@@ -695,12 +757,16 @@ export class KnowledgeBase {
     }
     await this.writer.run(async () => {
       const live = new Set()
+      const deletingLibraries = new Set(rows(this.repo.libraries).filter(lib => lib.deleting).map(lib => lib.id))
+      for (const [, v] of this.repo.vectors.entries()) {
+        if (deletingLibraries.has(v.libraryId ?? this.repo.docs.get(v.docId)?.libraryId)) live.add(v.generation)
+      }
       for (const doc of rows(this.repo.docs)) {
-        if (doc.retiredAt !== undefined) continue
+        if (doc.retiredAt !== undefined && !deletingLibraries.has(doc.libraryId)) continue
         live.add(generationOf(doc))
         if (doc.rebuild) live.add(doc.rebuild.generation)
       }
-      await this.chunks.prune(live)
+      await this.chunks.prune(live, deletingLibraries)
       await this.repo.metadata?.pruneSuperseded()
       for (const [account, ids] of this.repo.excluded.entries()) {
         const existing = ids.filter((id) => this.repo.libraries.get(id))
@@ -710,7 +776,7 @@ export class KnowledgeBase {
   }
   async close() {
     this.lifetime.abort()
-    await Promise.allSettled([this.worker, this.maintenance])
+    await Promise.allSettled([this.worker, this.maintenance, ...this.deletions.values(), ...Array.from(this.indexTasks, t => t.work)])
     await this.writer.tail
     await this.vectorAccess.close()
   }
@@ -738,7 +804,7 @@ export class KnowledgeBase {
     signal.throwIfAborted()
     if (libraryId) this.library(user, libraryId)
     const libraryAllowed = (library, excluded) =>
-      canRead(library, user.id) && !library.closing && (!libraryId || library.id === libraryId) &&
+      canRead(library, user.id) && !library.deleting && !library.closing && (!libraryId || library.id === libraryId) &&
       (openedLibraryId || !excluded.has(library.id))
     const excluded = () => new Set(this.repo.excluded.get(user.id) || [])
     const scope = this.searchScope(user, libraryId, openedLibraryId ? new Set() : excluded(), libraryAllowed)

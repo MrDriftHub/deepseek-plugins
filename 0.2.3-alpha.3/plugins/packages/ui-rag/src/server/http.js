@@ -164,13 +164,16 @@ export function createHandler(ctx, service, imports) {
           : Object.fromEntries(url.searchParams)
         requireValue(req.headers['content-type'] === 'application/octet-stream', 415, '需要文件内容')
         const stop = () => { if (!req.complete) req.destroy() }
-        signal.addEventListener('abort', stop, { once: true })
+        let receiving
         try {
           output = await imports.submit(
             actor,
             { ...input, origin: 'local' },
-            (limit) => {
+            (limit, active) => {
               requireValue(!(Number(req.headers['content-length']) > limit), 413, `文件大小超过 ${limit / MiB} MiB`)
+              active.throwIfAborted()
+              receiving = active
+              receiving.addEventListener('abort', stop, { once: true })
               return req.iterator({ destroyOnReturn: false })
             },
             check,
@@ -179,15 +182,17 @@ export function createHandler(ctx, service, imports) {
           if (legacy) output = { id: output.documentId }
           else status = 202
         } finally {
-          signal.removeEventListener('abort', stop)
+          receiving?.removeEventListener('abort', stop)
         }
         if (!req.complete) res.setHeader('Connection', 'close')
       } else if (post) {
         const input = await json(req, signal)
         check()
         const librarySearch = /^\/libraries\/([a-f0-9-]{36})\/search$/.exec(route)
-        if (route === '/libraries') output = await service.libraryAction(actor, input.action, input, check)
-        else if (rebuild) output = await service.rebuildLibrary(actor, rebuild[1], check)
+        if (route === '/libraries') {
+          output = await service.libraryAction(actor, input.action, input, check)
+          if (input.action === 'delete' && output.deleting) status = 202
+        } else if (rebuild) output = await service.rebuildLibrary(actor, rebuild[1], check)
         else if (librarySearch)
           output = await service.search(actor, { query: input.query }, check, signal, librarySearch[1])
         else if (route === '/documents')
