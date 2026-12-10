@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { DomainChunks } from './chunks.js'
 import { PostgresChunks } from './postgres-chunks.js'
+import { PostgresCatalog, legacyDocuments } from './postgres-catalog.js'
 import { DOCUMENT_LIMIT, documentTypes } from './upload-formats.js'
 
 export class RagError extends Error {
@@ -169,6 +170,7 @@ const settings = z.object({
   rerank: rerankSchema.default(defaultRerank),
   namespace: id.nullable(),
   chunkStorage: z.literal('postgres').optional(),
+  catalogStorage: z.literal('postgres').optional(),
   routeToken: id.optional(),
   revision: word,
   model: z.object({
@@ -204,9 +206,11 @@ export async function openRepository(storage, database) {
     layout: 'per-record',
     global: { schema: settings, initial: { namespace: null, revision: '0', ...defaults } },
     tables: {
-      libraries: { valueSchema: library },
-      documents: { valueSchema: doc },
-      ...(database ? {} : { chunks: { valueSchema: z.array(section) } }),
+      ...(database ? {} : {
+        libraries: { valueSchema: library },
+        documents: { valueSchema: doc },
+        chunks: { valueSchema: z.array(section) },
+      }),
       excluded: { valueSchema: z.array(id) },
       imports: { valueSchema: importJob },
       import_order: { valueSchema: z.array(id) },
@@ -224,7 +228,7 @@ export async function openRepository(storage, database) {
   try {
     const config = domain.global.get()
     const space = config.namespace || newId()
-    let chunks
+    let chunks, metadata
     if (database) {
       // The domain facility routes each domain independently and exposes no route
       // getter. A fresh token distinguishes this medium even after a cloned backup.
@@ -239,24 +243,33 @@ export async function openRepository(storage, database) {
         await chunks.checkTables()
       } else {
         await chunks.initialize()
-        await chunks.migrate(domain.table('documents'), (value) => z.array(section).parse(value))
-        await domain.global.set({ ...domain.global.get(), chunkStorage: 'postgres' })
+        await chunks.migrate(await legacyDocuments(chunks, doc), (value) => z.array(section).parse(value))
+      }
+      metadata = await new PostgresCatalog(chunks, library, doc, new WriteQueue()).open(domain.global.get())
+      if (!config.catalogStorage || !config.chunkStorage) {
+        // The SQL transaction has already published these flags. Refresh the
+        // domain's synchronous settings cache before handing it to the service.
+        await domain.global.set({ ...domain.global.get(), chunkStorage: 'postgres', catalogStorage: 'postgres' })
       }
     } else {
-      requireValue(!config.chunkStorage, 503, '当前业务存储无法读取已迁移的知识库分块')
+      requireValue(!config.chunkStorage && !config.catalogStorage, 503, '当前业务存储无法读取已迁移的知识库分块')
       if (!config.namespace) await domain.global.set({ ...config, namespace: space })
       chunks = new DomainChunks(domain.table('chunks'))
     }
     return {
       settings: domain.global,
-      libraries: domain.table('libraries'),
-      docs: domain.table('documents'),
+      metadata,
+      libraries: metadata?.libraries ?? domain.table('libraries'),
+      docs: metadata?.docs ?? domain.table('documents'),
       chunks,
       vectors: domain.table('vectors'),
       excluded: domain.table('excluded'),
       imports: domain.table('imports'),
       importOrder: domain.table('import_order'),
-      close: () => domain.close(),
+      close: async () => {
+        await metadata?.close()
+        await domain.close()
+      },
     }
   } catch (e) {
     await domain.close()

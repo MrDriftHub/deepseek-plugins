@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { terms } from './retrieval.js'
+import { encodeCatalogText } from './postgres-catalog.js'
 
 const sha256 = (input) => createHash('sha256').update(input).digest('hex')
 
@@ -194,28 +195,68 @@ export class PostgresChunks {
       [this.db.namespace, Array.from(live, (id) => JSON.stringify(id))]))
   }
 
-  async search(generations, query, limit) {
+  searchScope(metadata, userId, libraryId, excluded, managedOnly) {
+    const params = [this.scope, encodeCatalogText(userId), libraryId || null, [...excluded], managedOnly]
+    const visible = `SELECT d.id, COALESCE(d.active_generation_id,d.id) AS generation_id, d.index_key
+      FROM ${metadata.tables.documents} d JOIN ${metadata.tables.libraries} l ON l.scope=d.scope AND l.id=d.library_id
+      WHERE d.scope=$1 AND ($3::uuid IS NULL OR d.library_id=$3)
+        AND NOT (d.library_id=ANY($4::uuid[]))
+        AND NOT l.removed AND l.retired_at IS NULL AND NOT COALESCE(l.closing,false)
+        AND (l.visibility='public' OR COALESCE(l.owner_id,l.author_id)=$2)
+        AND d.retired_at IS NULL AND d.status NOT IN ('uploading','moving','deleting','archived')
+        AND (d.visibility='public' OR COALESCE(d.owner_id,d.author_id)=$2)
+        AND (NOT $5::boolean OR d.storage='managed')`
+    const inScope = '(c.document_id,c.generation_id) IN (SELECT id,generation_id FROM visible)'
+    return {
+      hasChunks: async () => {
+        const { rowCount } = await this.read(`WITH visible AS (${visible})
+          SELECT 1 FROM ${this.chunks} c WHERE c.scope=$1 AND c.ordinal=0 AND ${inScope} LIMIT 1`, params)
+        return rowCount > 0
+      },
+      searchText: (query, limit) => this.rank(`visible AS (${visible}),`, inScope, params, query, limit),
+      vectorGenerations: async (key) => {
+        const { rows } = await this.read(`WITH visible AS (${visible})
+          SELECT generation_id FROM visible WHERE index_key=$6`, [...params, encodeCatalogText(key)])
+        return rows.map((row) => row.generation_id)
+      },
+      hitDocuments: async (keys) => {
+        if (!keys.length) return new Map()
+        const { rows } = await this.read(`WITH visible AS (${visible})
+          SELECT c.generation_id,c.document_id FROM ${this.chunks} c
+          WHERE c.scope=$1 AND c.chunk_id=ANY($6::text[]) AND ${inScope}`, [...params, keys])
+        return new Map(rows.map((row) => [row.generation_id, row.document_id]))
+      },
+    }
+  }
+
+  search(generations, query, limit) {
+    if (!generations.length) return []
+    return this.rank('', 'c.generation_id = ANY($2::uuid[])', [this.scope, generations], query, limit)
+  }
+  async rank(cte, inScope, params, query, limit) {
     const words = [...new Set(terms(query))]
-    if (!generations.length || !words.length) return []
+    if (!words.length) return []
+    const termParam = '$' + (params.length + 1) + '::text[]'
+    const limitParam = '$' + (params.length + 2)
     // Same authorized corpus, OR semantics and BM25 constants as lexicalSearch.
     // Statistics come from one narrow indexed row per generation. The GIN index
     // retrieves word matches without joining the body table.
-    const { rows } = await this.read(`WITH corpus AS (
+    const { rows } = await this.read(`WITH ${cte} corpus AS MATERIALIZED (
         SELECT sum(generation_chunks)::float8 AS n,
           sum(generation_tokens)::float8 / nullif(sum(generation_chunks),0) AS mean
-        FROM ${this.chunks} WHERE scope = $1 AND generation_id = ANY($2::uuid[]) AND ordinal = 0
+        FROM ${this.chunks} c WHERE c.scope = $1 AND ${inScope} AND ordinal = 0
       ), matches AS MATERIALIZED (
-        SELECT chunk_id,token_count,term_freq FROM ${this.chunks}
-        WHERE scope = $1 AND generation_id = ANY($2::uuid[]) AND term_freq ?| $3::text[]
+        SELECT chunk_id,token_count,term_freq FROM ${this.chunks} c
+        WHERE c.scope = $1 AND ${inScope} AND term_freq ?| ${termParam}
       ), scores AS (
         SELECT chunk_id,token_count,(term_freq ->> word)::float8 AS tf,
           count(*) OVER (PARTITION BY word)::float8 AS df
-        FROM matches CROSS JOIN unnest($3::text[]) AS words(word) WHERE term_freq ? word
+        FROM matches CROSS JOIN unnest(${termParam}) AS words(word) WHERE term_freq ? word
       ) SELECT chunk_id AS key,
         sum(ln(1 + (n - df + 0.5) / (df + 0.5)) * tf * 2.2 /
           (tf + 1.2 * (0.25 + 0.75 * token_count / coalesce(nullif(mean,0),1))))::float8 AS score
-      FROM scores CROSS JOIN corpus GROUP BY chunk_id ORDER BY score DESC, chunk_id COLLATE "C" LIMIT $4`,
-      [this.scope, generations, words, limit])
+      FROM scores CROSS JOIN corpus GROUP BY chunk_id ORDER BY score DESC, chunk_id COLLATE "C" LIMIT ${limitParam}`,
+      [...params, words, limit])
     return rows
   }
 

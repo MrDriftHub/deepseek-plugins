@@ -23,6 +23,30 @@
 
 旧 Alpha.3 镜像可通过文件挂载加载子智能体兼容补丁。将与镜像版本匹配的补丁存放在部署目录的 `overrides/subagent/0.2.3-alpha.3/index.js`，并只读挂载到容器的 `/opt/dsh/node_modules/@deepseek-ai/dsh-subagent/lib/index.js`。重启继承该挂载，重建容器时需重新声明。标准 `start.sh` 只接受三处默认挂载。[挂载校验](docker/start.sh)
 
+### 归档迁移后的 Skills 和知识库 KV 记录
+
+PostgreSQL 业务表完成迁移后，可按插件核对旧记录。以下命令从本版本的源码目录运行，沿用部署提供的环境变量 `DSH_PERSISTENCE_POSTGRES_URL`。将 `dsh` 和 `web` 替换为待处理 Profile 的业务 schema 和 namespace。安装依赖后，涉及 Skills 的核对需先构建插件。
+
+```bash
+pnpm --dir plugins --filter dsh-plugin-ui-skills run build
+node plugins/scripts/archive-plugin-kv.mjs check --schema dsh --namespace web --plugin skills
+node plugins/scripts/archive-plugin-kv.mjs check --schema dsh --namespace web --plugin rag
+```
+
+`check` 使用只读事务。`source.*` 是旧记录数，`skills.*` 和 `rag.*` 是核对通过的可归档记录数，`retained.*` 是会留在原处的记录。Skills 核对商店元数据、ZIP、图标、安装记录及历史计数。RAG 核对知识库、文档和分块，保留现用的导入队列、检索排除项、向量位置以及无法和当前版本对应的旧记录。
+
+确认旧版写入实例均已停用后，用 `archive` 将核对通过的行写入一个新备份文件，并在同一数据库事务中移走这些旧行。将路径改为已存在的私有备份目录下的新文件。文件包含原始数据；请按业务备份管理。每次执行需使用新文件名。
+
+```bash
+node plugins/scripts/archive-plugin-kv.mjs archive --schema dsh --namespace web --plugin skills --file /backup/skills-legacy.jsonl
+```
+
+需要恢复旧 KV 时，在原数据库、schema 和 namespace 下用相同的 `--plugin` 读取备份。工具核对 SHA-256 和行数，只补齐缺失行，遇到相同主键但内容不同会回滚整次恢复。新业务表、已增长的 Skills 计数和已发布的文档版本均独立保留。
+
+```bash
+node plugins/scripts/archive-plugin-kv.mjs restore --schema dsh --namespace web --plugin skills --file /backup/skills-legacy.jsonl
+```
+
 ## 开发
 
 从本版本目录运行。插件源码在 `plugins/packages/`。使用 Node.js 24.22.3 及以上的 24.x，或 26.13.1 及以上版本。使用 pnpm 11.28.5，以下以 `harness-patches` 为例。[插件开发与打包](plugins/README.md)

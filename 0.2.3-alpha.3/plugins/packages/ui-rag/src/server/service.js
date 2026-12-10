@@ -624,6 +624,7 @@ export class KnowledgeBase {
         if (doc.rebuild) live.add(doc.rebuild.generation)
       }
       await this.chunks.prune(live)
+      await this.repo.metadata?.pruneSuperseded()
       for (const [account, ids] of this.repo.excluded.entries()) {
         const existing = ids.filter((id) => this.repo.libraries.get(id))
         if (existing.length !== ids.length) await this.repo.excluded.put(account, existing)
@@ -636,6 +637,23 @@ export class KnowledgeBase {
     await this.writer.tail
     await this.vectorAccess.close()
   }
+  searchScope(user, libraryId, excluded, libraryAllowed) {
+    if (this.repo.metadata)
+      return this.chunks.searchScope(this.repo.metadata, user.id, libraryId, excluded, !!this.files.adopt)
+
+    const libraries = new Set(rows(this.repo.libraries)
+      .filter((library) => libraryAllowed(library, excluded)).map((library) => library.id))
+    const docs = rows(this.repo.docs).filter((doc) =>
+      libraries.has(doc.libraryId) && this.published(doc) && canRead(doc, user.id))
+    const byGeneration = new Map(docs.map((doc) => [generationOf(doc), doc.id]))
+    const readable = [...byGeneration.keys()]
+    return {
+      hasChunks: () => this.chunks.hasAny(readable),
+      searchText: (query, limit) => this.chunks.search(readable, query, limit),
+      vectorGenerations: (key) => docs.filter((doc) => doc.indexKey === key).map(generationOf),
+      hitDocuments: () => byGeneration,
+    }
+  }
   async search(user, input, check, signal, openedLibraryId) {
     const query = string(input.query, 1000, '检索内容')
     const libraryId = openedLibraryId || input.libraryId
@@ -646,32 +664,18 @@ export class KnowledgeBase {
       canRead(library, user.id) && !library.closing && (!libraryId || library.id === libraryId) &&
       (openedLibraryId || !excluded.has(library.id))
     const excluded = () => new Set(this.repo.excluded.get(user.id) || [])
-    const disabled = excluded()
-    const libraries = new Set(rows(this.repo.libraries)
-      .filter((library) => libraryAllowed(library, disabled)).map((library) => library.id))
-    const docs = rows(this.repo.docs).filter((doc) =>
-      libraries.has(doc.libraryId) && this.published(doc) && canRead(doc, user.id))
-    const byGeneration = new Map(docs.map((doc) => [generationOf(doc), doc.id]))
-    const readable = [...byGeneration.keys()]
-    if (!readable.length || !(await this.chunks.hasAny(readable))) return { results: [] }
-    // After asynchronous work, check just the hit's live generation, library
-    // and document ACL. No need to rescan every document to refresh a few hits.
-    const liveDocument = (chunkKey, excludedNow) => {
-      const generation = chunkKey.slice(0, chunkKey.lastIndexOf('/'))
-      const doc = this.repo.docs.get(byGeneration.get(generation))
-      if (this.published(doc) && canRead(doc, user.id) && generationOf(doc) === generation &&
-          libraryAllowed(this.repo.libraries.get(doc.libraryId), excludedNow)) return doc
-    }
+    const scope = this.searchScope(user, libraryId, openedLibraryId ? new Set() : excluded(), libraryAllowed)
+    if (!(await scope.hasChunks())) return { results: [] }
     const cfg = this.repo.settings.get(),
       options = cfg.retrieval,
       key = indexKey(cfg)
     const rankings = []
     if (options.mode !== 'vector')
-      rankings.push(await this.chunks.search(readable, query, options.textCandidates))
-    const generations = docs.filter((d) => d.indexKey === key).map(generationOf)
+      rankings.push(await scope.searchText(query, options.textCandidates))
     let notice = ''
     if (options.mode !== 'text') {
-      if (generations.length && cfg.model.dimension) {
+      const generations = cfg.model.dimension ? await scope.vectorGenerations(key) : []
+      if (generations.length) {
         try {
           const [vector] = await embed(cfg.model, await this.config.key(cfg.model), [query], signal, true)
           rankings.push(
@@ -703,17 +707,29 @@ export class KnowledgeBase {
         ? [1 - options.vectorWeight / 100, options.vectorWeight / 100]
         : undefined
     let order = mixed ? fuse(rankings, poolSize, weights) : rankings[0].slice(0, poolSize)
-    const beforeRead = excluded()
-    order = order.filter((hit) => liveDocument(hit.key, beforeRead))
-    const hits = await this.chunks.hydrate(order.map((hit) => hit.key))
+    const hitDocuments = (ranking) => scope.hitDocuments(ranking.map((hit) => hit.key))
+    const authorizedHits = (ranking, byGeneration) => {
+      check()
+      signal.throwIfAborted()
+      const excludedNow = excluded()
+      const documents = new Map()
+      for (const { key } of ranking) {
+        const generation = key.slice(0, key.lastIndexOf('/'))
+        const doc = this.repo.docs.get(byGeneration.get(generation))
+        if (this.published(doc) && canRead(doc, user.id) && generationOf(doc) === generation &&
+            libraryAllowed(this.repo.libraries.get(doc.libraryId), excludedNow)) documents.set(key, doc)
+      }
+      return documents
+    }
+    const beforeRead = authorizedHits(order, await hitDocuments(order))
+    order = order.filter((hit) => beforeRead.has(hit.key))
+    const hits = await this.chunks.hydrate([...beforeRead.keys()])
     if (cfg.rerank?.model && order.length) {
       try {
         const secret = await this.config.key(cfg.rerank)
-        check()
-        signal.throwIfAborted()
         // Resolve ordinals locally. Only freshly authorized text is sent to the ranker.
-        const beforeRerank = excluded()
-        const eligible = order.filter(({ key }) => hits.has(key) && liveDocument(key, beforeRerank))
+        const beforeRerank = authorizedHits(order, await hitDocuments(order))
+        const eligible = order.filter(({ key }) => hits.has(key) && beforeRerank.has(key))
         if (!eligible.length) return { results: [], notice }
         const ranked = await rerank(
           cfg.rerank,
@@ -731,13 +747,12 @@ export class KnowledgeBase {
         notice = [notice, '重排暂不可用，已按检索得分返回'].filter(Boolean).join('。')
       }
     }
-    check()
-    signal.throwIfAborted()
-    const beforeReturn = excluded()
+    const shortlist = order.slice(0, options.limit)
+    const beforeReturn = authorizedHits(shortlist, await hitDocuments(shortlist))
     const results = []
-    for (const { key: hitKey, score } of order.slice(0, options.limit)) {
+    for (const { key: hitKey, score } of shortlist) {
       const hit = hits.get(hitKey),
-        doc = hit && liveDocument(hitKey, beforeReturn)
+        doc = hit && beforeReturn.get(hitKey)
       if (!doc || !Number.isFinite(score)) continue
       const lib = this.library(user, doc.libraryId)
       results.push({
