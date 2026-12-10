@@ -52,7 +52,7 @@ export async function openOriginals(ctx, namespace) {
       visibility === 'public' ? join(root, 'public') : join(root, 'accounts', idPart(ownerOf(doc)))
     return work(fs, join(space, '.rag', idPart(doc.libraryId)), join, signal)
   })
-  // Only the upgrade path opens an old SSH file. New originals never enter an execution scope.
+  // Early versions stored personal originals in the account's normal SSH home.
   const legacy = originalFiles(async (doc, visibility, signal, work) => {
     if (visibility === 'public') return work(fs, join(root, 'public'), join, signal)
     const service = ctx.get('platform.workspaceExecution.v1')
@@ -71,7 +71,7 @@ export async function openOriginals(ctx, namespace) {
     }
   })
   return {
-    ...managed, ...legacyMigration(managed, legacy),
+    ...managed, legacy, ...legacyMigration(managed, legacy),
     removeLibraryDirectories: (libraryId, signal) => removeLibraryDirectories(root, libraryId, signal),
     close: () => fiber.dispose(),
   }

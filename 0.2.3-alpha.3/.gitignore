@@ -8,6 +8,7 @@
 !/docker/prepare-ssh.ps1
 !/docker/start.sh
 !/docker/start.ps1
+!/docker/rag-storage/
 !/docker/profile/
 /docker/profile/*
 !/docker/profile/package.json

@@ -114,7 +114,7 @@ export interface Config {
 }
 export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval'
 export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有')
-export const original = (id: string) => '/api/ui-rag/files/' + encodeURIComponent(id)
+export const original = (id: string) => '/api/ui-rag/preview/' + encodeURIComponent(id)
 export class Api {
   constructor(private readonly signal: AbortSignal) {}
   async call<T>(path: string, data?: unknown, bytes?: File, signal = this.signal): Promise<T> {

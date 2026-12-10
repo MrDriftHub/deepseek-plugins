@@ -1,10 +1,13 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { readFile } from 'node:fs/promises'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { openRepository, requireValue } from './state.js'
-import { openOriginals } from './originals.js'
+import { openOriginals, referenceId } from './originals.js'
 import { createHandler } from './http.js'
 import { KnowledgeBase } from './service.js'
 import { Imports } from './imports.js'
+import { citation } from './preview.js'
+import { connectOriginals } from './remote-originals.js'
 
 export const name = 'ui-rag'
 export const inject = ['storageDomain', 'credentials', 'webServer']
@@ -30,7 +33,7 @@ export function searchTool(active, service) {
   return defineTool({
     name: 'rag_search',
     description:
-      '检索当前账号启用的知识库，返回片段、作者、位置、得分和可交给 rag_read 的文件路径。省略 query 可列出库名、简介和 ID。',
+      '检索当前账号启用的知识库。回答中用 [文件名](url) 引用命中原文，path 可交给 rag_read 续读。省略 query 可列出库名、简介和 ID。',
     parameters: {
       query: { type: 'string', description: '待查问题或关键词' },
       libraryId: { type: 'string', description: '可选，按知识库简介选择的 ID' },
@@ -46,7 +49,12 @@ export function searchTool(active, service) {
             .filter((l) => l.enabled && !l.closing && !l.deleting)
             .map((l) => ({ id: l.id, name: l.name, description: l.description })),
         }
-      return service.search(actor, args, check, signal)
+      const result = await service.search(actor, args, check, signal)
+      for (const hit of result.results) {
+        const url = citation(active, hit.id, hit.page, service.webOrigin)
+        if (url) hit.url = url
+      }
+      return result
     },
   })
 }
@@ -63,16 +71,21 @@ export function readTool(active, service) {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const { actor, check, signal } = toolSession(active, service, exec)
-      return service.readReference(actor, args, check, signal)
+      const result = await service.readReference(actor, args, check, signal)
+      const url = citation(active, referenceId(result.path), args.page, service.webOrigin)
+      return url ? { ...result, url } : result
     },
   })
 }
 export async function apply(ctx) {
   const repo = await openRepository(ctx.storageDomain, ctx.get('postgresPersistence'))
-  let files
+  let files, old
   try {
-    files = await openOriginals(ctx, repo.settings.get().namespace)
+    const namespace = repo.settings.get().namespace
+    old = await openOriginals(ctx, namespace)
+    files = await connectOriginals(ctx, namespace, old)
   } catch (e) {
+    await old?.close()
     await repo.close()
     throw e
   }
@@ -80,6 +93,8 @@ export async function apply(ctx) {
     lifecycle: () => ctx.get('platform.accountLifecycle.v1'),
     administrator: process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID,
   })
+  service.webOrigin = process.env.DSH_RAG_WEB_ORIGIN || await readFile(dshHomePath('ui-rag-transport', 'web-origin'), 'utf8')
+    .then(value => value.trim()).catch(error => { if (error.code !== 'ENOENT') throw error })
   const imports = new Imports(service, dshHomePath('ui-rag', repo.settings.get().namespace, 'incoming'), {
     authorized: (id) => {
       const auth = ctx.get('userAuth')

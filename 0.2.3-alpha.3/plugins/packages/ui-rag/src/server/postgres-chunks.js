@@ -228,8 +228,8 @@ export class PostgresChunks {
       [this.db.namespace, Array.from(live, (id) => JSON.stringify(id))]))
   }
 
-  searchScope(metadata, userId, libraryId, excluded, managedOnly) {
-    const params = [this.scope, encodeCatalogText(userId), libraryId || null, [...excluded], managedOnly]
+  searchScope(metadata, userId, libraryId, excluded, managedOnly, storage = 'managed') {
+    const params = [this.scope, encodeCatalogText(userId), libraryId || null, [...excluded], managedOnly ? storage : null]
     const visible = `SELECT d.id, COALESCE(d.active_generation_id,d.id) AS generation_id, d.index_key
       FROM ${metadata.tables.documents} d JOIN ${metadata.tables.libraries} l ON l.scope=d.scope AND l.id=d.library_id
       WHERE d.scope=$1 AND ($3::uuid IS NULL OR d.library_id=$3)
@@ -240,7 +240,7 @@ export class PostgresChunks {
           OR (d.active_generation_id IS NOT NULL AND d.rebuild_generation_id IS NOT NULL))
         AND d.retired_at IS NULL AND d.status NOT IN ('uploading','moving','deleting','archived')
         AND (d.visibility='public' OR COALESCE(d.owner_id,d.author_id)=$2)
-        AND (NOT $5::boolean OR d.storage='managed')`
+        AND ($5::text IS NULL OR d.storage=$5)`
     const inScope = '(c.document_id,c.generation_id) IN (SELECT id,generation_id FROM visible)'
     return {
       hasChunks: async () => {

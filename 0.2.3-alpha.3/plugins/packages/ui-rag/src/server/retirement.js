@@ -31,7 +31,7 @@ export async function retireAccounts(service, lifecycle, administrator, time) {
       doc.status !== 'uploading' &&
       doc.retiredAt === undefined
     ) {
-      if (hasCustodian) await repo.docs.put(id, { ...doc, ownerId: administrator })
+      if (hasCustodian) await repo.docs.put(id, { ...doc, ownerId: administrator, sshHome: undefined })
       continue
     }
     if (doc.retiredAt === undefined) {

@@ -1,5 +1,6 @@
 import { posix } from 'node:path'
 import { importSource } from './imports.js'
+import { preview, previewPath } from './preview.js'
 import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
 import { MiB } from './upload-formats.js'
 
@@ -138,20 +139,26 @@ export function createHandler(ctx, service, imports) {
       else if (!post && route === '/documents')
         output = { documents: service.docs(actor, url.searchParams.get('library')) }
       else if (!post && route === '/settings') output = await service.settings()
-      else if (!post && /^\/files\/[a-f0-9-]{36}$/.test(route)) {
-        const { bytes, doc } = await service.original(actor, route.slice(7), check, signal)
-        const kind = extension(doc.name),
-          mode = kind === 'docx' ? 'attachment' : 'inline'
+      else if (!post && /^\/(?:files|preview)\/[a-f0-9-]{36}$/.test(route)) {
+        const [, action, id] = route.split('/')
+        let file
+        if (action === 'preview') file = await preview(ctx, service, actor, id, check, signal)
+        else {
+          const { bytes, doc } = await service.original(actor, id, check, signal)
+          file = { bytes, name: doc.name, type: types[extension(doc.name)] }
+        }
+        const { bytes, name, type } = file
+        const mode = type === types.docx ? 'attachment' : 'inline'
         res.writeHead(200, {
-          'Content-Type': types[kind],
+          'Content-Type': type,
           'Cache-Control': 'private, no-store',
           'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy':
-            kind === 'pdf' ? "frame-ancestors 'self'" : "default-src 'none'; sandbox",
+            type === types.pdf ? "frame-ancestors 'self'" : "default-src 'none'; sandbox",
           'Content-Disposition':
             mode +
             "; filename*=UTF-8''" +
-            encodeURIComponent(doc.name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)),
+            encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)),
           'Content-Length': bytes.length,
         })
         res.end(bytes)
@@ -217,9 +224,7 @@ export function createHandler(ctx, service, imports) {
         else throw new RagError(404, '接口不存在')
       } else throw new RagError(404, '接口不存在')
       if (Array.isArray(output?.results)) {
-        // Browser citations use the authenticated download route, including links in older sessions.
-        for (const hit of output.results)
-          hit.url = base + '/files/' + hit.id + (hit.page ? '#page=' + hit.page : '')
+        for (const hit of output.results) hit.url = previewPath(hit.id, hit.page)
       }
       check()
       send(res, status, output)

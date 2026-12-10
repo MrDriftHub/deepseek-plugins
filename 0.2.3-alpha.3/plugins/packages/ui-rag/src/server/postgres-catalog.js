@@ -33,7 +33,7 @@ function libraryRow(lib) {
 function documentRow(doc) {
   return {
     ...commonRow(doc), library_id: doc.libraryId, size_bytes: doc.size, digest: encode(doc.digest),
-    status: doc.status, storage: doc.storage, published: doc.published, message: encode(doc.message), target_visibility: doc.target,
+    status: doc.status, storage: doc.storage, ssh_home: doc.sshHome, published: doc.published, message: encode(doc.message), target_visibility: doc.target,
     active_generation_id: doc.generation, index_key: encode(doc.indexKey), pending_index_key: encode(doc.pending),
     chunking: json(doc.chunking), import_id: doc.importId, rebuild_generation_id: doc.rebuild?.generation,
   }
@@ -49,7 +49,7 @@ function asRecord(row, table) {
   }
   return { ...record, ...optional({
     libraryId: row.library_id, size: row.size_bytes, digest: decode(row.digest), status: row.status,
-    storage: row.storage, published: row.published, message: decode(row.message), target: row.target_visibility,
+    storage: row.storage, sshHome: row.ssh_home, published: row.published, message: decode(row.message), target: row.target_visibility,
     generation: row.active_generation_id, indexKey: decode(row.index_key), pending: decode(row.pending_index_key),
     chunking: row.chunking, importId: row.import_id,
     rebuild: row.rebuild_generation_id && { generation: row.rebuild_generation_id, chunking: row.rebuild_chunking },
@@ -104,7 +104,7 @@ async function createTables(client, t) {
     scope text NOT NULL,id uuid NOT NULL,library_id uuid NOT NULL,author_id text NOT NULL,author text NOT NULL,
     owner_id text,visibility text NOT NULL CHECK (visibility IN ('public','private')),updated text NOT NULL,
     retired_at double precision,retirement_revision double precision,name text NOT NULL,size_bytes double precision NOT NULL,
-    digest text NOT NULL,status text NOT NULL,storage text,published boolean,message text,target_visibility text,active_generation_id uuid,
+    digest text NOT NULL,status text NOT NULL,storage text,ssh_home text,published boolean,message text,target_visibility text,active_generation_id uuid,
     index_key text,pending_index_key text,chunking json,import_id uuid,rebuild_generation_id uuid,
     PRIMARY KEY(scope,id),FOREIGN KEY(scope,library_id) REFERENCES ${t.libraries}(scope,id))`)
   await client.query(`CREATE TABLE IF NOT EXISTS ${t.generations} (
@@ -182,11 +182,12 @@ export class PostgresCatalog {
       const found = await client.query(`SELECT value FROM ${metadata} WHERE key=$1`, [marker])
       if (found.rows.length && found.rows[0].value !== '1') throw new Error('知识库元数据迁移标识不受支持')
       // Take a table DDL lock only on hosts upgrading a pre-existing catalogue.
-      for (const [table, column] of [[tables.documents, 'published'], [tables.libraries, 'deleting']]) {
+      for (const [table, column, type] of [[tables.documents, 'published', 'boolean'], [tables.libraries, 'deleting', 'boolean'],
+        [tables.documents, 'ssh_home', 'text']]) {
         const existing = await client.query(`SELECT to_regclass($1) AS relation,
           EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass($1) AND attname=$2 AND NOT attisdropped) AS has_column`, [table, column])
         if (existing.rows[0].relation && !existing.rows[0].has_column)
-          await client.query(`ALTER TABLE ${table} ADD COLUMN ${column} boolean`)
+          await client.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
       }
       let legacy
       if (!found.rows.length) {

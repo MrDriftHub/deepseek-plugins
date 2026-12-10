@@ -74,7 +74,10 @@ export class KnowledgeBase {
     return !!doc && (doc.published ?? (doc.status === 'ready' || !!doc.indexKey || !!(doc.generation && doc.rebuild)))
   }
   indexable(doc) {
-    return readableDoc(doc) && !this.repo.libraries.get(doc.libraryId)?.deleting && (!this.files.adopt || doc.storage === 'managed')
+    return readableDoc(doc) && !this.repo.libraries.get(doc.libraryId)?.deleting && this.currentStorage(doc)
+  }
+  currentStorage(doc) {
+    return !this.files.adopt || doc.storage === (this.files.storage || 'managed')
   }
   published(doc) {
     return this.hasPublication(doc) && this.indexable(doc)
@@ -121,7 +124,7 @@ export class KnowledgeBase {
         owned: ownerOf(lib) === user.id,
         visibility: doc.visibility,
         updated: doc.updated,
-        status: this.files.adopt && !doc.storage && readableDoc(doc) ? 'moving' : doc.status,
+        status: !this.currentStorage(doc) && readableDoc(doc) ? 'moving' : doc.status,
         rebuilding: !!doc.rebuild,
         textOnly: doc.status === 'ready' && !doc.indexKey,
         message: ownerOf(lib) === user.id ? doc.message : undefined,
@@ -179,7 +182,7 @@ export class KnowledgeBase {
         if (lib.visibility === 'private') {
           // Public originals have no account component. Keep authorship, and place
           // the new private copy in the current library owner's managed space.
-          doc = { ...doc, ownerId: ownerOf(lib) }
+          doc = { ...doc, ownerId: ownerOf(lib), sshHome: undefined }
           await this.repo.docs.put(doc.id, doc)
         }
       }
@@ -209,10 +212,10 @@ export class KnowledgeBase {
         if (this.indexable(old)) return old.id
         requireValue(old.status === 'uploading' && old.digest === digest(bytes), 409, '文件正在恢复，请稍后重试')
       }
-      const doc = old || {
+      let doc = old || {
         id: reservation?.docId || newId(),
         importId: reservation?.importId,
-        storage: 'managed',
+        storage: this.files.storage || 'managed',
         libraryId: libId,
         name,
         visibility,
@@ -225,7 +228,8 @@ export class KnowledgeBase {
         published: false,
         status: 'uploading',
       }
-      if (!old) await this.repo.docs.put(doc.id, doc)
+      doc = this.files.prepare?.(doc, visibility) || doc
+      if (!old || doc !== old) await this.repo.docs.put(doc.id, doc)
       try {
         await this.files.write(doc, visibility, bytes, signal)
         check()
@@ -299,6 +303,7 @@ export class KnowledgeBase {
   async move(doc, to, signal) {
     doc = await this.adopt(doc)
     if (doc.visibility === to && !doc.target) return
+    doc = this.files.prepare?.(doc, to) || doc
     this.checkPublication(doc, to)
     // A historical partial copy can live at either endpoint. To restore the
     // original scope, move the tentative copy back, then clear its durable intent.
@@ -313,6 +318,7 @@ export class KnowledgeBase {
     await this.repo.docs.put(doc.id, {
       ...moved,
       visibility: to,
+      sshHome: to === 'private' ? moved.sshHome : undefined,
       status: !doc.rebuild && doc.indexKey ? 'ready' : 'queued',
     })
     this.kick()
@@ -346,7 +352,7 @@ export class KnowledgeBase {
   async removeOriginals(doc) {
     await this.files.remove(doc, doc.visibility, this.signal)
     if (doc.target) await this.files.remove(doc, doc.target, this.signal)
-    if (this.files.removeLegacy && !doc.storage) await this.files.removeLegacy(doc, this.signal)
+    if (!this.currentStorage(doc)) await this.files.removeLegacy?.(doc, this.signal)
   }
   async finishDelete(doc) {
     await this.removeOriginals(doc)
@@ -506,9 +512,14 @@ export class KnowledgeBase {
     await this.repo.libraries.put(lib.id, rest)
   }
   async adopt(doc) {
-    if (doc.storage === 'managed' || !this.files.adopt) return doc
+    if (this.currentStorage(doc)) return doc
+    const prepared = this.files.prepare?.(doc, doc.visibility === 'private' ? 'private' : doc.target) || doc
+    if (prepared !== doc) {
+      doc = prepared
+      await this.repo.docs.put(doc.id, doc)
+    }
     await this.files.adopt(doc, this.signal)
-    const managed = { ...doc, storage: 'managed' }
+    const managed = { ...doc, storage: this.files.storage || 'managed' }
     await this.repo.docs.put(doc.id, managed)
     return managed
   }
@@ -782,7 +793,7 @@ export class KnowledgeBase {
   }
   searchScope(user, libraryId, excluded, libraryAllowed) {
     if (this.repo.metadata)
-      return this.chunks.searchScope(this.repo.metadata, user.id, libraryId, excluded, !!this.files.adopt)
+      return this.chunks.searchScope(this.repo.metadata, user.id, libraryId, excluded, !!this.files.adopt, this.files.storage)
 
     const libraries = new Set(rows(this.repo.libraries)
       .filter((library) => libraryAllowed(library, excluded)).map((library) => library.id))
