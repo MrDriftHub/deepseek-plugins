@@ -523,7 +523,7 @@
 .uir-pagination .uir-select > button { justify-content: space-between; padding: 4px 10px; }
 .uir-pagination button[aria-current='page'] {
   color: var(--r-on);
-  background: var(--dsw-alias-state-success-primary, var(--r-fg));
+  background: var(--dsw-alias-button-primary-fill, var(--r-fg));
   border-color: transparent;
 }
 .uir-page-next svg { transform: rotate(180deg); }
