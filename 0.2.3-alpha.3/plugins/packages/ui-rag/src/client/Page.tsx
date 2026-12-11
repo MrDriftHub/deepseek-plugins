@@ -1,25 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Api, original, scopeName, type Doc, type Library, type Hit } from './api'
+import { Api, scopeName, type Doc, type Library, type Hit } from './api'
 import { Highlight, Icon, Menu, Name, useNotice, type MenuItem } from './components'
 import { Dialog, type DialogState } from './dialogs'
 import { Select } from './Select'
 import { QueueDialog, UploadDialog, useImportQueue } from './Upload'
-import { ActionMenu } from './QueueActions'
+import { DocumentList } from './DocumentList'
 
-const statusLabels: Record<string, string> = {
-  queued: '等待索引',
-  indexing: '索引中',
-  ready: '已就绪',
-  failed: '索引失败',
-  moving: '迁移中',
-  deleting: '删除中',
-  uploading: '上传中',
-}
 export function Page({ api }: { api: Api }) {
   const [libraries, setLibraries] = useState<Library[]>([]),
     [author, setAuthor] = useState(''),
-    [selected, setSelected] = useState(''),
-    [docs, setDocs] = useState<Doc[]>([])
+    [selected, setSelected] = useState('')
   const [query, setQuery] = useState(''),
     [scope, setScope] = useState(''),
     [submitted, setSubmitted] = useState(''),
@@ -42,20 +32,11 @@ export function Page({ api }: { api: Api }) {
     setError('')
     api
       .call<{ user: string; libraries: Library[] }>('libraries')
-      .then(async (data) => {
+      .then((data) => {
         if (!current) return
         setAuthor(data.user)
         setLibraries(data.libraries)
-        if (selected) {
-          if (!data.libraries.some((l) => l.id === selected && !l.deleting)) {
-            select('')
-            return
-          }
-          const result = await api.call<{ documents: Doc[] }>(
-            'documents?library=' + encodeURIComponent(selected),
-          )
-          if (current) setDocs(result.documents)
-        }
+        if (selected && !data.libraries.some((l) => l.id === selected && !l.deleting)) select('')
       })
       .catch((e) => {
         if (current) setError(e.message)
@@ -74,13 +55,10 @@ export function Page({ api }: { api: Api }) {
     }
   }, [libraries, scope, selected])
   useEffect(() => {
-    const pending = selected
-      ? docs.some((d) => ['queued', 'indexing', 'deleting', 'moving', 'uploading'].includes(d.status))
-      : libraries.some((l) => l.deleting)
-    if (!pending || loading) return
+    if (selected || loading || !libraries.some((l) => l.deleting)) return
     const timer = setTimeout(invalidate, 1800)
     return () => clearTimeout(timer)
-  }, [docs, libraries, selected, loading, invalidate, refresh])
+  }, [libraries, selected, loading, invalidate, refresh])
   useEffect(
     () => () => {
       searchToken.current++
@@ -98,7 +76,6 @@ export function Page({ api }: { api: Api }) {
     clearSearch()
     setDialog(undefined)
     setQuery('')
-    setDocs([])
     setSelected(id)
   }
   async function search(e: FormEvent) {
@@ -250,59 +227,9 @@ export function Page({ api }: { api: Api }) {
             {error}
           </p>
         )}
-        {lib && hits === null ? (
-          <div className="uir-tablewrap" role="region" aria-label="文档列表" tabIndex={0}>
-            <table className="uir-table">
-              <thead>
-                <tr>
-                  {['文件名', '作者', '可见范围', '索引状态', '更新日期', '操作'].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {docs.map((doc) => (
-                  <tr key={doc.id}>
-                    <td>
-                      <div className="uir-file">
-                        <Icon kind="file" size={16} />
-                        {['moving', 'uploading', 'deleting'].includes(doc.status) ? (
-                          <Name value={doc.name} />
-                        ) : (
-                          <a href={original(doc.id)} target="_blank" rel="noreferrer">
-                            <Name value={doc.name} />
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                    <td>{doc.author}</td>
-                    <td>{scopeName(doc.visibility)}</td>
-                    <td title={doc.message || ''}>
-                      <span className={'uir-status ' + doc.status}>
-                        {doc.rebuilding && ['queued', 'indexing', 'failed'].includes(doc.status)
-                          ? (
-                              { queued: '等待重建', indexing: '重建中', failed: '重建失败' } as Record<
-                                string,
-                                string
-                              >
-                            )[doc.status]
-                          : doc.textOnly
-                            ? '可全文检索'
-                            : statusLabels[doc.status]}
-                      </span>
-                    </td>
-                    <td>{new Date(doc.updated).toLocaleDateString('zh-CN')}</td>
-                    <td>
-                      {lib.owned && doc.owned && <ActionMenu compact label={doc.name + '的更多操作'}
-                        actions={docActions(doc, lib)} />}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!loading && !docs.length && !error && <p className="uir-empty">库内还没有文档</p>}
-          </div>
-        ) : hits !== null ? (
+        {lib && <DocumentList key={lib.id} api={api} lib={lib} visible={hits === null}
+          refresh={refresh} notify={notify} docActions={docActions} />}
+        {hits !== null ? (
           <div className="uir-hits" aria-live="polite">
             {hits.map((h, i) => (
               <a className="uir-hit" key={h.id + '-' + i} href={h.url} target="_blank" rel="noreferrer">
@@ -327,7 +254,7 @@ export function Page({ api }: { api: Api }) {
             ))}
             {!searching && !hits.length && !error && <p className="uir-empty">当前范围内未找到匹配片段</p>}
           </div>
-        ) : (
+        ) : !lib && (
           <ul className="uir-grid">
             {libraries.map((l, i) => (
               <li key={l.id} className="uir-card">

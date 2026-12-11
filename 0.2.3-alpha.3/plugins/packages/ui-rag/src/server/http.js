@@ -137,7 +137,8 @@ export function createHandler(ctx, service, imports) {
       if (!post && route === '/libraries') output = { user: actor.name, libraries: service.list(actor) }
       else if (!post && route === '/imports') output = imports.list(actor, url.searchParams.get('library'), url.searchParams.get('after'))
       else if (!post && route === '/documents')
-        output = { documents: service.docs(actor, url.searchParams.get('library')) }
+        output = await service.documentPage(actor, url.searchParams.get('library'),
+          url.searchParams.get('page'), url.searchParams.get('pageSize'))
       else if (!post && route === '/settings') output = await service.settings()
       else if (!post && /^\/(?:files|preview)\/[a-f0-9-]{36}$/.test(route)) {
         const [, action, id] = route.split('/')

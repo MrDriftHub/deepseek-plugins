@@ -114,21 +114,39 @@ export class KnowledgeBase {
   }
   docs(user, libId) {
     const lib = this.library(user, libId)
+    return this.listedDocuments(user, libId).map(doc => this.documentView(doc, ownerOf(lib) === user.id))
+  }
+  listedDocuments(user, libId) {
     return rows(this.repo.docs)
       .filter((doc) => doc.libraryId === libId && this.listed(doc, user.id))
-      .sort((a, b) => b.updated.localeCompare(a.updated))
-      .map((doc) => ({
-        id: doc.id,
-        name: doc.name,
-        author: doc.author,
-        owned: ownerOf(lib) === user.id,
-        visibility: doc.visibility,
-        updated: doc.updated,
-        status: !this.currentStorage(doc) && readableDoc(doc) ? 'moving' : doc.status,
-        rebuilding: !!doc.rebuild,
-        textOnly: doc.status === 'ready' && !doc.indexKey,
-        message: ownerOf(lib) === user.id ? doc.message : undefined,
-      }))
+      .sort((a, b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id))
+  }
+  documentView(doc, owned) {
+    return {
+      id: doc.id, name: doc.name, author: doc.author, owned, visibility: doc.visibility, updated: doc.updated,
+      status: !this.currentStorage(doc) && readableDoc(doc) ? 'moving' : doc.status,
+      rebuilding: !!doc.rebuild, textOnly: doc.status === 'ready' && !doc.indexKey,
+      message: owned ? doc.message : undefined,
+    }
+  }
+  async documentPage(user, libId, requestedPage, requestedSize) {
+    const lib = this.library(user, libId)
+    const page = Number(requestedPage ?? 1)
+    const pageSize = Number(requestedSize ?? 20)
+    requireValue(Number.isSafeInteger(page) && page >= 1, 400, '页码无效')
+    requireValue(Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= 100, 400, '每页条数须为 1 至 100')
+    if (this.repo.metadata) {
+      const storage = this.files.adopt ? this.files.storage || 'managed' : null
+      const result = await this.repo.metadata.documentPage(lib.id, user.id, storage, page, pageSize)
+      const owned = ownerOf(this.library(user, lib.id)) === user.id && result.owned
+      return { total: result.total, page: result.page, pageSize, documents: result.documents.map(doc => this.documentView(doc, owned)) }
+    }
+    const visible = this.listedDocuments(user, lib.id)
+    const last = Math.max(1, Math.ceil(visible.length / pageSize))
+    const current = Math.min(page, last)
+    const documents = visible.slice((current - 1) * pageSize, current * pageSize)
+      .map(doc => this.documentView(doc, ownerOf(lib) === user.id))
+    return { documents, total: visible.length, page: current, pageSize }
   }
   async libraryAction(user, action, input, check) {
     return this.writer.run(async () => {

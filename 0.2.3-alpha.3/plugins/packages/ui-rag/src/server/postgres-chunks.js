@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { terms } from './retrieval.js'
-import { encodeCatalogText } from './postgres-catalog.js'
+import { encodeCatalogText, publishedDocumentSql } from './postgres-catalog.js'
 
 const sha256 = (input) => createHash('sha256').update(input).digest('hex')
 
@@ -236,8 +236,7 @@ export class PostgresChunks {
         AND NOT (d.library_id=ANY($4::uuid[]))
         AND NOT l.removed AND l.retired_at IS NULL AND NOT COALESCE(l.closing,false) AND l.deleting IS NOT TRUE
         AND (l.visibility='public' OR COALESCE(l.owner_id,l.author_id)=$2)
-        AND COALESCE(d.published, d.status='ready' OR NULLIF(d.index_key,'') IS NOT NULL
-          OR (d.active_generation_id IS NOT NULL AND d.rebuild_generation_id IS NOT NULL))
+        AND ${publishedDocumentSql}
         AND d.retired_at IS NULL AND d.status NOT IN ('uploading','moving','deleting','archived')
         AND (d.visibility='public' OR COALESCE(d.owner_id,d.author_id)=$2)
         AND ($5::text IS NULL OR d.storage=$5)`

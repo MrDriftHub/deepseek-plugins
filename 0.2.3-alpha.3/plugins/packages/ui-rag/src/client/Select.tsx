@@ -31,7 +31,7 @@ export function Select({
   const selected = options.find((o) => o.id === value) || options[0]
   const active = options.find((o) => o.id === activeId) || selected
   const open = !disabled && activeId !== null
-  const panel = root.current?.closest<HTMLElement>(inline ? '.uir-page' : '.uir-dialog,.uir-settings')
+  const panel = root.current?.closest<HTMLElement>(inline ? '.uir-page' : '.uir-dialog,.uir-settings,.uir-document-page')
 
   useLayoutEffect(() => {
     const anchor = root.current,

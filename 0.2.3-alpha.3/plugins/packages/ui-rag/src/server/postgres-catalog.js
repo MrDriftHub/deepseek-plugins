@@ -13,6 +13,8 @@ function decode(value) {
   return typeof value === 'string' && value.startsWith(escapePrefix) ? JSON.parse(value.slice(1)) : value
 }
 export { encode as encodeCatalogText }
+export const publishedDocumentSql = `COALESCE(d.published, d.status='ready' OR NULLIF(d.index_key,'') IS NOT NULL
+  OR (d.active_generation_id IS NOT NULL AND d.rebuild_generation_id IS NOT NULL))`
 const optional = (source) => Object.fromEntries(Object.entries(source).filter(([, value]) => value != null))
 const json = (value) => value == null ? null : JSON.stringify(value)
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
@@ -193,6 +195,11 @@ export class PostgresCatalog {
       if (!found.rows.length) {
         if (settings.catalogStorage) throw new Error('知识库元数据迁移标识缺失，请恢复业务存储备份')
         await createTables(client, tables)
+      }
+      const pageIndex = await client.query('SELECT to_regclass($1) AS existing', [this.chunks.db.table('rag_documents_page_idx')])
+      if (!pageIndex.rows[0].existing) await client.query(`CREATE INDEX IF NOT EXISTS rag_documents_page_idx
+        ON ${tables.documents}(scope,library_id,updated DESC,id) WHERE retired_at IS NULL`)
+      if (!found.rows.length) {
         const occupied = await client.query(`SELECT 1 FROM ${tables.libraries} WHERE scope=$1 LIMIT 1`, [scope])
         if (occupied.rowCount) throw new Error('知识库元数据目标已有记录且缺少迁移标识')
         legacy = {}
@@ -253,6 +260,32 @@ export class PostgresCatalog {
         await this.remove(table, key)
         return records.delete(key)
       }, table === 'libraries' ? key : records.get(key)?.libraryId),
+    }
+  }
+
+  async documentPage(libraryId, userId, storage, page, pageSize) {
+    // Count and clamp against the same snapshot as the page. Inlining lets the
+    // ordered page use the library index independently of the count.
+    const { rows } = await this.chunks.read(`WITH visible AS NOT MATERIALIZED (
+      SELECT d.id,d.name,d.author,d.visibility,d.updated,d.status,d.storage,d.message,d.index_key,d.rebuild_generation_id,
+        COALESCE(l.owner_id,l.author_id)=$3 AS library_owned
+      FROM ${this.tables.documents} d JOIN ${this.tables.libraries} l ON l.scope=d.scope AND l.id=d.library_id
+      WHERE d.scope=$1 AND d.library_id=$2 AND d.retired_at IS NULL AND ${publishedDocumentSql}
+        AND NOT l.removed AND l.retired_at IS NULL AND l.deleting IS NOT TRUE
+        AND (COALESCE(l.owner_id,l.author_id)=$3 OR (l.visibility='public' AND l.closing IS NOT TRUE))
+        AND (COALESCE(d.owner_id,d.author_id)=$3 OR
+          (d.visibility='public' AND d.status NOT IN ('uploading','moving','deleting','archived')
+            AND ($4::text IS NULL OR d.storage=$4)))
+    ), bounds AS (
+      SELECT count(*) AS total, greatest(1,least($5::bigint,(count(*)+$6::int-1)/$6::int)) AS page FROM visible
+    )
+    SELECT b.total,b.page,doc.* FROM bounds b LEFT JOIN LATERAL (
+      SELECT * FROM visible ORDER BY updated DESC,id LIMIT $6::int OFFSET ((b.page-1)*$6::int)
+    ) doc ON true ORDER BY doc.updated DESC,doc.id`,
+    [this.scope, libraryId, encode(userId), storage, page, pageSize])
+    return {
+      page: Number(rows[0].page), total: Number(rows[0].total), owned: rows[0].library_owned === true,
+      documents: rows.filter(row => row.id != null).map(row => asRecord(row, 'documents')),
     }
   }
 

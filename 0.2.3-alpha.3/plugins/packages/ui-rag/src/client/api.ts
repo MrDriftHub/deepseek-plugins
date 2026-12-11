@@ -115,6 +115,9 @@ export interface Config {
 export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval'
 export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有')
 export const original = (id: string) => '/api/ui-rag/preview/' + encodeURIComponent(id)
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
 export class Api {
   constructor(private readonly signal: AbortSignal) {}
   async call<T>(path: string, data?: unknown, bytes?: File, signal = this.signal): Promise<T> {
@@ -132,7 +135,7 @@ export class Api {
       body: bytes || (data === undefined ? undefined : JSON.stringify(data)),
     })
     const result = await response.json().catch(() => ({ error: '服务暂不可用' }))
-    if (!response.ok) throw new Error(result.error || '请求失败')
+    if (!response.ok) throw new ApiError(response.status, result.error || '请求失败')
     return result
   }
 }
