@@ -1,7 +1,7 @@
 import { posix } from 'node:path'
 import { importSource } from './imports.js'
 import { renderDocument } from './parse.js'
-import { serveReader } from './reader-assets.js'
+import { readerPreference, serveReader } from './reader-assets.js'
 import { previewPath } from './preview.js'
 import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
 import { MiB } from './upload-formats.js'
@@ -142,13 +142,14 @@ export function createHandler(ctx, service, imports) {
         output = await service.documentPage(actor, url.searchParams.get('library'),
           url.searchParams.get('page'), url.searchParams.get('pageSize'))
       else if (!post && route === '/settings') output = await service.settings()
+      else if (!post && route === '/reader-theme') output = { preference: readerPreference(ctx) }
       else if (!post && route.startsWith('/reader-assets/')) {
         requireValue(await serveReader(res, route.slice('/reader-assets/'.length)), 404, '资源不存在')
         return
       } else if (!post && /^\/(?:files|preview|reader-content|reader-info)\/[a-f0-9-]{36}$/.test(route)) {
         const [, action, id] = route.split('/')
         if (action === 'preview') {
-          await serveReader(res, 'reader.html')
+          await serveReader(res, 'reader.html', readerPreference(ctx))
           return
         }
         const doc = service.document(actor, id)

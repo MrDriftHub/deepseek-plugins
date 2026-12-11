@@ -2,6 +2,30 @@ const el = selector => document.querySelector(selector)
 const base = '/api/ui-rag/'
 const id = location.pathname.split('/').pop()
 const assets = base + 'reader-assets/'
+const root = document.documentElement
+if (window.frameElement) {
+  const host = window.frameElement.ownerDocument
+  function syncTheme() {
+    root.dataset.theme = host.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'
+    const style = host.defaultView.getComputedStyle(window.frameElement)
+    for (const [property, token] of Object.entries({
+      '--paper':'--dsw-alias-bg-base', '--ink':'--dsw-alias-label-primary', '--line':'--dsw-alias-border-l3',
+      '--primary':'--dsw-alias-button-primary-fill', '--on-primary':'--dsw-alias-label-primary-foreground',
+    })) root.style.setProperty(property, style.getPropertyValue(token).trim())
+  }
+  syncTheme()
+  const observer = new MutationObserver(syncTheme)
+  for (const target of [host.body, host.documentElement]) observer.observe(target, {attributes:true})
+  window.addEventListener('pagehide', () => observer.disconnect(), {once:true})
+} else {
+  async function refreshTheme() {
+    if (document.hidden) return
+    try { root.dataset.theme = (await (await request(base + 'reader-theme')).json()).preference }
+    catch { /* Keep the palette supplied with the page. */ }
+  }
+  document.addEventListener('visibilitychange', refreshTheme)
+  window.addEventListener('focus', refreshTheme)
+}
 const file = base + 'reader-content/' + id
 let pdf, task, painting, sequence = 0, revision, closed = false
 let page = Math.max(1, Number(/^#page=(\d+)$/.exec(location.hash)?.[1]) || 1)
