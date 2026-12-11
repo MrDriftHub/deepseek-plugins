@@ -1,6 +1,8 @@
 import { posix } from 'node:path'
 import { importSource } from './imports.js'
-import { preview, previewPath } from './preview.js'
+import { renderDocument } from './parse.js'
+import { serveReader } from './reader-assets.js'
+import { previewPath } from './preview.js'
 import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
 import { MiB } from './upload-formats.js'
 
@@ -140,29 +142,38 @@ export function createHandler(ctx, service, imports) {
         output = await service.documentPage(actor, url.searchParams.get('library'),
           url.searchParams.get('page'), url.searchParams.get('pageSize'))
       else if (!post && route === '/settings') output = await service.settings()
-      else if (!post && /^\/(?:files|preview)\/[a-f0-9-]{36}$/.test(route)) {
+      else if (!post && route.startsWith('/reader-assets/')) {
+        requireValue(await serveReader(res, route.slice('/reader-assets/'.length)), 404, '资源不存在')
+        return
+      } else if (!post && /^\/(?:files|preview|reader-content|reader-info)\/[a-f0-9-]{36}$/.test(route)) {
         const [, action, id] = route.split('/')
-        let file
-        if (action === 'preview') file = await preview(ctx, service, actor, id, check, signal)
-        else {
-          const { bytes, doc } = await service.original(actor, id, check, signal)
-          file = { bytes, name: doc.name, type: types[extension(doc.name)] }
+        if (action === 'preview') {
+          await serveReader(res, 'reader.html')
+          return
         }
-        const { bytes, name, type } = file
-        const mode = type === types.docx ? 'attachment' : 'inline'
+        const doc = service.document(actor, id)
+        const kind = extension(doc.name)
+        if (action === 'reader-info') {
+          send(res, 200, { name: doc.name, kind, revision: doc.digest })
+          return
+        }
+        const source = await service.original(actor, id, check, signal)
+        if (action === 'reader-content' && ['docx','md'].includes(kind)) {
+          const markup = await renderDocument(doc.name, source.bytes, signal)
+          check()
+          const fresh = service.document(actor, id)
+          requireValue(fresh.digest === source.doc.digest && fresh.visibility === source.doc.visibility, 409, '文档已变更')
+          send(res, 200, { markup })
+          return
+        }
         res.writeHead(200, {
-          'Content-Type': type,
-          'Cache-Control': 'private, no-store',
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy':
-            type === types.pdf ? "frame-ancestors 'self'" : "default-src 'none'; sandbox",
-          'Content-Disposition':
-            mode +
-            "; filename*=UTF-8''" +
-            encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)),
-          'Content-Length': bytes.length,
+          'Content-Type': types[kind], 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Content-Disposition': (action === 'files' ? 'attachment' : 'inline') + "; filename*=UTF-8''" +
+            encodeURIComponent(doc.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)),
+          'Content-Length': source.bytes.length,
         })
-        res.end(bytes)
+        res.end(source.bytes)
         return
       } else if (post && (route === '/imports' || route === '/upload')) {
         const legacy = route === '/upload'

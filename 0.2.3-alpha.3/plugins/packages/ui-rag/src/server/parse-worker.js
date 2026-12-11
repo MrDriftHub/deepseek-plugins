@@ -116,7 +116,10 @@ async function extract(name, bytes) {
   return chunks
 }
 try {
-  parentPort.postMessage({ chunks: await extract(workerData.name, workerData.bytes) })
+  const value = workerData.preview
+    ? await (await import('./reader-markup.js')).renderMarkup(workerData.name, workerData.bytes)
+    : await extract(workerData.name, workerData.bytes)
+  parentPort.postMessage({ value })
 } catch (e) {
   const known = [
     '没有可索引文字，扫描件需先做 OCR',

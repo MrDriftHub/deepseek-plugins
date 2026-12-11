@@ -1,0 +1,100 @@
+const el = selector => document.querySelector(selector)
+const base = '/api/ui-rag/'
+const id = location.pathname.split('/').pop()
+const assets = base + 'reader-assets/'
+const file = base + 'reader-content/' + id
+let pdf, task, painting, sequence = 0, revision, closed = false
+let page = Math.max(1, Number(/^#page=(\d+)$/.exec(location.hash)?.[1]) || 1)
+let zoom = 1
+const article = el('article'), canvas = el('canvas'), status = el('[role=status]')
+el('#back').onclick = () => {
+  if (parent !== window) parent.postMessage('uir-close-reader', location.origin)
+  else if (window.opener || history.length <= 1) { window.close(); if (!window.closed) location.assign('/') }
+  else history.back()
+}
+async function request(path) {
+  const res = await fetch(path, {cache:'no-store'})
+  if (!res.ok || res.redirected) throw new Error([401,403,404].includes(res.status) || res.redirected ? '文档已删除或无权访问' : '文档预览失败')
+  return res
+}
+function fail(error) {
+  closed = true
+  sequence++
+  painting?.cancel()
+  task?.destroy()
+  article.replaceChildren()
+  canvas.width = canvas.height = 0
+  for (const node of [article, canvas, el('nav'), el('#download')]) node.hidden = true
+  el('h1').textContent = document.title = '文档预览'
+  status.textContent = ['文档已删除或无权访问','文档已更新，请重新打开'].includes(error.message) ? error.message : '文档预览失败'
+  status.hidden = false
+}
+async function render() {
+  const serial = ++sequence
+  painting?.cancel()
+  try {
+    const sheet = await pdf.getPage(page)
+    if (serial !== sequence) return
+    const width = Math.max(120, el('main').clientWidth - 40)
+    const size = sheet.getViewport({scale:1})
+    const viewport = sheet.getViewport({scale:Math.min(width / size.width, 1.6) * zoom})
+    const ratio = Math.min(devicePixelRatio || 1, 2, 4096 / Math.max(viewport.width, viewport.height))
+    canvas.width = Math.max(1, Math.round(viewport.width * ratio))
+    canvas.height = Math.max(1, Math.round(viewport.height * ratio))
+    canvas.style.width = viewport.width + 'px'
+    canvas.style.height = viewport.height + 'px'
+    el('#pages').textContent = page + ' / ' + pdf.numPages
+    el('#scale').textContent = Math.round(zoom * 100) + '%'
+    el('#prev').disabled = page === 1
+    el('#next').disabled = page === pdf.numPages
+    el('#smaller').disabled = zoom <= .5
+    el('#larger').disabled = zoom >= 2
+    painting = sheet.render({canvas, viewport, transform:[ratio,0,0,ratio,0,0]})
+    await painting.promise
+    if (serial === sequence) { canvas.hidden = false; status.hidden = true; el('main').scrollTop = 0 }
+  } catch (e) { if (serial === sequence) fail(e) }
+}
+async function info() { return (await request(base + 'reader-info/' + id)).json() }
+async function open() {
+  const doc = await info()
+  revision = doc.revision
+  document.title = el('h1').textContent = doc.name
+  const download = el('#download')
+  download.href = base + 'files/' + id
+  download.download = doc.name
+  download.hidden = false
+  const response = await request(file)
+  if (doc.kind === 'pdf') {
+    const reader = await import(assets + 'pdf.mjs')
+    reader.GlobalWorkerOptions.workerSrc = assets + 'pdf.worker.mjs'
+    if (closed) return
+    task = reader.getDocument({data:new Uint8Array(await response.arrayBuffer()), isEvalSupported:false,
+      cMapUrl:assets+'cmaps/', cMapPacked:true, standardFontDataUrl:assets+'standard_fonts/', wasmUrl:assets+'wasm/'})
+    pdf = await task.promise
+    if (closed) return
+    page = Math.min(page, pdf.numPages)
+    el('nav').hidden = false
+    el('#prev').onclick = () => { if (page > 1) { page--; render() } }
+    el('#next').onclick = () => { if (page < pdf.numPages) { page++; render() } }
+    el('#smaller').onclick = () => { zoom = Math.max(.5, zoom-.25); render() }
+    el('#larger').onclick = () => { zoom = Math.min(2, zoom+.25); render() }
+    await render()
+  } else {
+    if (doc.kind === 'txt') { const text = await response.text(); if (closed) return; article.textContent = text; article.classList.add('plain') }
+    else { const data = await response.json(); if (closed) return; article.innerHTML = data.markup }
+    article.hidden = false
+    status.hidden = true
+  }
+}
+let checking = false
+async function check() {
+  if (!revision || closed || checking || document.hidden) return
+  checking = true
+  try { if ((await info()).revision !== revision) throw new Error('文档已更新，请重新打开') }
+  catch (e) { fail(e) }
+  finally { checking = false }
+}
+document.addEventListener('visibilitychange',check)
+window.addEventListener('focus',check)
+setInterval(check, 15000)
+open().catch(fail)

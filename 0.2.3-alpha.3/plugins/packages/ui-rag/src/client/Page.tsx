@@ -18,6 +18,16 @@ export function Page({ api }: { api: Api }) {
     [searching, setSearching] = useState(false),
     [error, setError] = useState(''),
     [dialog, setDialog] = useState<DialogState | { kind: 'upload' } | { kind: 'queue' }>()
+  const [reader, setReader] = useState('')
+  const readerFrame = useRef<HTMLIFrameElement>(null)
+  useEffect(() => {
+    if (!reader) return
+    function close(e: MessageEvent) {
+      if (e.origin === location.origin && e.source === readerFrame.current?.contentWindow && e.data === 'uir-close-reader') setReader('')
+    }
+    window.addEventListener('message', close)
+    return () => window.removeEventListener('message', close)
+  }, [reader])
   const [refresh, setRefresh] = useState(0),
     searchToken = useRef(0),
     input = useRef<HTMLInputElement>(null)
@@ -135,6 +145,14 @@ export function Page({ api }: { api: Api }) {
   }
   function docActions(doc: Doc, l: Library): MenuItem[] {
     const actions: MenuItem[] = []
+    if (!['moving', 'uploading', 'deleting'].includes(doc.status))
+      actions.push({ label: '下载原件', run: () => {
+        const link = document.createElement('a')
+        link.href = '/api/ui-rag/files/' + encodeURIComponent(doc.id)
+        link.download = doc.name
+        link.click()
+      } })
+    if (!l.owned || !doc.owned) return actions
     if (!['uploading', 'moving', 'deleting'].includes(doc.status))
       actions.push({ label: '编辑', run: () => setDialog({ kind: 'edit-doc', doc, lib: l }) })
     if (['failed', 'moving', 'deleting', 'uploading'].includes(doc.status))
@@ -144,7 +162,8 @@ export function Page({ api }: { api: Api }) {
   }
   return (
     <main className={'uir uir-page' + (lib && hits === null ? ' uir-document-page' : '')}>
-      <div className="uir-content">
+      {reader && <iframe ref={readerFrame} title="文档预览" className="uir-reader" src={reader} />}
+      <div className="uir-content" style={reader ? { display: 'none' } : undefined}>
         <header className="uir-head">
           <h1>{lib?.name || '知识库'}</h1>
           {lib ? (
@@ -228,11 +247,11 @@ export function Page({ api }: { api: Api }) {
           </p>
         )}
         {lib && <DocumentList key={lib.id} api={api} lib={lib} visible={hits === null}
-          refresh={refresh} notify={notify} docActions={docActions} />}
+          refresh={refresh} notify={notify} docActions={docActions} openPreview={setReader} />}
         {hits !== null ? (
           <div className="uir-hits" aria-live="polite">
             {hits.map((h, i) => (
-              <a className="uir-hit" key={h.id + '-' + i} href={h.url} target="_blank" rel="noreferrer">
+              <a className="uir-hit" key={h.id + '-' + i} href={h.url} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setReader(h.url) } }}>
                 <Icon kind="file" size={19} />
                 <div className="uir-hitbody">
                   <div className="uir-hithead">

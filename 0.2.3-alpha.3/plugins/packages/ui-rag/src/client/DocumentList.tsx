@@ -22,12 +22,13 @@ interface DocumentPage {
   pageSize: number
 }
 
-export function DocumentList({ api, lib, visible, refresh, notify, docActions }: {
+export function DocumentList({ api, lib, visible, refresh, notify, docActions, openPreview }: {
   api: Api
   lib: Library
   visible: boolean
   refresh: number
   notify: (text: string, ok?: boolean) => void
+  openPreview: (url: string) => void
   docActions: (doc: Doc, lib: Library) => MenuItem[]
 }) {
   const [result, setResult] = useState<DocumentPage>()
@@ -110,7 +111,7 @@ export function DocumentList({ api, lib, visible, refresh, notify, docActions }:
                     {['moving', 'uploading', 'deleting'].includes(doc.status) ? (
                       <Name value={doc.name} />
                     ) : (
-                      <a href={original(doc.id)} target="_blank" rel="noreferrer">
+                      <a href={original(doc.id)} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openPreview(original(doc.id)) } }}>
                         <Name value={doc.name} />
                       </a>
                     )}
@@ -134,7 +135,7 @@ export function DocumentList({ api, lib, visible, refresh, notify, docActions }:
                 </td>
                 <td>{new Date(doc.updated).toLocaleDateString('zh-CN')}</td>
                 <td>
-                  {lib.owned && doc.owned && <ActionMenu compact label={doc.name + '的更多操作'}
+                  {(lib.owned || !['moving', 'uploading', 'deleting'].includes(doc.status)) && <ActionMenu compact label={doc.name + '的更多操作'}
                     actions={docActions(doc, lib)} />}
                 </td>
               </tr>

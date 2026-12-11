@@ -3,14 +3,25 @@ import { defaultChunking, RagError } from './state.js'
 
 // Parsing a large or malformed office document cannot occupy the Host event loop.
 export async function parseDocument(name, bytes, signal, chunking = defaultChunking, embedSentences) {
+  const parts = await runParser(name, bytes, signal, { chunking })
+  if (chunking.strategy !== 'semantic') return parts
+  const { semanticChunks } = await import('./chunking.js')
+  return semanticChunks(parts, chunking, embedSentences, signal)
+}
+
+export function renderDocument(name, bytes, signal) {
+  return runParser(name, bytes, signal, { preview: true })
+}
+
+async function runParser(name, bytes, signal, options) {
   signal.throwIfAborted()
   const copy = Uint8Array.from(bytes)
   const worker = new Worker(new URL('./parse-worker.js', import.meta.url), {
-    workerData: { name, bytes: copy, chunking },
+    workerData: { name, bytes: copy, ...options },
     transferList: [copy.buffer],
     resourceLimits: { maxOldGenerationSizeMb: 256, stackSizeMb: 4 },
   })
-  const parts = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     let finished = false
     function finish(error, value) {
       if (finished) return
@@ -25,12 +36,9 @@ export async function parseDocument(name, bytes, signal, chunking = defaultChunk
     const timer = setTimeout(() => finish(new RagError(422, '文档解析超时')), 45000)
     signal.addEventListener('abort', abort, { once: true })
     worker.once('message', (result) =>
-      result.chunks ? finish(null, result.chunks) : finish(new RagError(422, result.error)),
+      result.value !== undefined ? finish(null, result.value) : finish(new RagError(422, result.error)),
     )
     worker.once('error', () => finish(new RagError(422, '文档解析失败')))
     worker.once('exit', () => finish(new RagError(422, '文档解析中断')))
   })
-  if (chunking.strategy !== 'semantic') return parts
-  const { semanticChunks } = await import('./chunking.js')
-  return semanticChunks(parts, chunking, embedSentences, signal)
 }
