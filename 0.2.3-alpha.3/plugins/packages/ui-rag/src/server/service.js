@@ -18,6 +18,7 @@ import {
   generationOf,
   safeError,
 } from './state.js'
+import { observe } from './events.js'
 import { webPreviewUrl } from './preview/links.js'
 import { digest, fileReference, referenceId } from './documents/originals.js'
 import { retireAccounts } from './lifecycle/retirement.js'
@@ -38,9 +39,9 @@ export class KnowledgeBase {
     repo,
     files,
     credentials,
-    { engines = vectorStores, parse = parseForIndex, lifecycle, administrator } = {},
+    { engines = vectorStores, parse = parseForIndex, lifecycle, administrator, publish } = {},
   ) {
-    Object.assign(this, { repo, files, engines, parse, lifecycle, administrator })
+    Object.assign(this, { repo, files, engines, parse, lifecycle, administrator, publish })
     this.finalizingLibraries = new Set()
     this.config = new RagSettings(repo, credentials, engines, this.finalizingLibraries)
     this.vectorAccess = new VectorAccess(engines)
@@ -710,7 +711,21 @@ export class KnowledgeBase {
   searchScope(user, libraryId, excluded, libraryAllowed) {
     return searchScope(this, user, libraryId, excluded, libraryAllowed)
   }
-  async search(user, input, check, signal, openedLibraryId, withContext = false) {
-    return searchDocuments(this, user, input, check, signal, openedLibraryId, withContext)
+  async search(user, input, check, signal, openedLibraryId, withContext = false, options = {}) {
+    const { source = 'web', detailed = false } = options
+    return observe(this, 'search', source, signal, async (metrics, requestId) => {
+      const libraryId = openedLibraryId || input.libraryId
+      metrics.scope = openedLibraryId ? 'library' : libraryId ? 'filtered' : 'enabled'
+      const trace = { detailed, metrics, details: {} }
+      const output = await searchDocuments(this, user, input, check, signal, openedLibraryId, withContext, trace)
+      check()
+      signal.throwIfAborted()
+      if (!options.source || source === 'tool') return output
+      const results = output.results.map((hit, i) => ({ ...hit, ...trace.hits[i] }))
+      return {
+        ...output, requestId, results,
+        ...(detailed ? { details: { ...trace.details, ...structuredClone(metrics) } } : {}),
+      }
+    })
   }
 }

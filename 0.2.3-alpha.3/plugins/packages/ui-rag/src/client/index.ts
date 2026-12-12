@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { Api } from './api'
 import { Page } from './Page'
+import { extensionPages, ragSlots } from './extensions'
 import { Settings } from './Settings'
 import { Icon } from './components'
 import css from './style.css?inline'
@@ -55,10 +56,11 @@ export function apply(ctx: Context) {
       previous = key
       if (!member) return
       const controller = new AbortController(),
-        api = new Api(controller.signal)
+        api = new Api(controller.signal),
+        pages = extensionPages(active)
       const stops = [
         active.slots.inject('main', () =>
-          active.slots.register({ name: 'main', key: id, inject: () => ({ api }) }, Page),
+          active.slots.register({ name: 'main', key: id, children: ragSlots, inject: () => ({ api, pages }) }, Page),
         ),
         active.slots.inject('sidebar.panellist', () =>
           active.slots.register({ name: 'sidebar.panellist', id, order: 15, label: () => '知识库' }, Icon),

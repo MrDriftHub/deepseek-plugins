@@ -46,6 +46,10 @@ export interface Doc {
 }
 export interface Hit {
   id: string
+  libraryId: string
+  chunkId: string
+  parentChunkId?: string
+  generation: string
   name: string
   library: string
   author: string

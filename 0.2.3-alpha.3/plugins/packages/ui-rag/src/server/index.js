@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { openRepository } from './state.js'
 import { openOriginals } from './documents/originals.js'
+import { retrievalKey, retrievalService } from './retrieval.js'
 import { createHandler } from './http.js'
 import { KnowledgeBase } from './service.js'
 import { Imports } from './imports/queue.js'
@@ -23,6 +24,7 @@ export async function apply(ctx) {
     throw e
   }
   const service = new KnowledgeBase(repo, files, ctx.credentials, {
+    publish: (event, metrics) => ctx.parallel(event, metrics),
     lifecycle: () => ctx.get('platform.accountLifecycle.v1'),
     administrator: process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID,
   })
@@ -52,6 +54,7 @@ export async function apply(ctx) {
   )
   await service.start()
   await imports.start()
+  ctx.provide(retrievalKey, retrievalService(ctx, service))
   const reconcile = () => {
     void service.maintain()?.catch(() => {
       if (!service.signal.aborted) ctx.logger.warn('知识库归档或文件迁移等待重试')

@@ -1,5 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { requireValue } from './state.js'
+import { observe } from './events.js'
 import { citation } from './preview/links.js'
 
 const output = {
@@ -40,7 +41,7 @@ export function searchTool(active, service) {
             .filter((l) => l.enabled && !l.closing && !l.deleting)
             .map((l) => ({ id: l.id, name: l.name, description: l.description })),
         }
-      const result = await service.search(actor, args, check, signal, undefined, true)
+      const result = await service.search(actor, args, check, signal, undefined, true, { source: 'tool' })
       for (const hit of result.results) {
         const url = citation(active, hit.path, hit.page, service.webOrigin)
         if (url) hit.url = url
@@ -61,10 +62,19 @@ export function readTool(active, service) {
     output,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      const { actor, check, signal } = toolSession(active, service, exec)
-      const result = await service.readReference(actor, args, check, signal)
-      const url = citation(active, result.path, args.page, service.webOrigin)
-      return url ? { ...result, url } : result
+      return observe(service, 'read', 'tool', exec.signal, async metrics => {
+        metrics.stage = 'authorize'
+        const { actor, check, signal } = toolSession(active, service, exec)
+        metrics.stage = 'read'
+        const result = await service.readReference(actor, args, check, signal)
+        const doc = service.documentByPath(actor, result.path)
+        metrics.libraryId = doc.libraryId
+        metrics.documentId = doc.id
+        metrics.characters = Array.from(result.text).length
+        metrics.hasMore = result.nextOffset !== undefined
+        const url = citation(active, result.path, args.page, service.webOrigin)
+        return url ? { ...result, url } : result
+      })
     },
   })
 }

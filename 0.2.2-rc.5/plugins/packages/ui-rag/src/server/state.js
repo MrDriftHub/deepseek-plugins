@@ -16,7 +16,9 @@ export class ImportFailure extends RagError {}
 export function importFailure(stage, error) {
   if (error instanceof ImportFailure) return error
   const detail = error instanceof RagError ? '：' + error.message : ''
-  return new ImportFailure(error instanceof RagError ? error.status : 503, stage + '失败' + detail)
+  const failure = new ImportFailure(error instanceof RagError ? error.status : 503, stage + '失败' + detail)
+  failure.stage = stage
+  return failure
 }
 export function requireValue(ok, status, message) {
   if (!ok) throw new RagError(status, message)

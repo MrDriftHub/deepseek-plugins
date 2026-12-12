@@ -59,6 +59,58 @@
 
 永久删除账号后，插件通过 `platform.accountLifecycle.v1` 核对删除记录和账号状态。公共库和已发布的公共文档交给固定部署管理员管理，作者姓名与 ID 保留。私有资料撤销访问并移除检索索引，受管原件从归档起保留 30 天，到期清理原件和记录。暂时停用账号保留其资料。事件通知、启动和每分钟的复核会继续未完成的清理，暂时离线的向量库也保留待清理记录。升级前已经删号的旧 SSH 私有原件由执行机的账号归档服务处置，缺少逐文件清理回执时 RAG 保留封存记录。
 
+## 扩展接口 v1
+
+扩展以独立的 Cordis Bundle 安装。只使用宿主的槽位、服务和事件，无须导入本包模块。未安装扩展时，知识库保留原有操作，不创建监测表或写入测评记录。
+
+### 客户端槽位
+
+四个操作槽位均为 `list`，用插件专属的 `id` 和 `order` 注册。组件直接从 React props 读取下表所列字段，并通过 `openPage(key, params?)` 打开扩展页。
+
+| 名称 | 位置 | 入口数据 |
+| --- | --- | --- |
+| `rag.home.actions` | 知识库首页「创建」旁 | 无额外字段 |
+| `rag.library.actions` | 可用库详情页「返回」旁 | `library` |
+| `rag.search.actions` | 成功检索的结果顶部，含零命中 | `search`、指定库时的 `library` |
+| `rag.search.hit.actions` | 单条命中的预览链接外 | 同检索结果，另有 `hit`、从 1 开始的 `rank` |
+| `rag.page` | 占用知识库主区域，按 `key` 注册 | 入口数据、`params` 和 `back()` |
+
+`library` 提供 `id`、`name`、`visibility`、`owned`。`search` 包含提交时的 `query`、关联检索事件的 `requestId` 及只读 `hits`。命中项的 `id` 是文档 ID，另有 `libraryId`、`generation`、`chunkId` 和可选的 `parentChunkId`。分块标识只在对应索引版本内有效。扩展应自行鉴权，避免将当前账号的问题和命中正文自动写入日志。
+
+```js
+// 扩展的客户端 apply(ctx) 中。Open 和 Panel 为扩展自己的 React 组件。
+ctx.slots.inject('rag.library.actions', () => ctx.slots.register({
+  name: 'rag.library.actions', id: 'example.open', order: 10,
+}, Open))
+ctx.slots.inject('rag.page', () => ctx.slots.register({
+  name: 'rag.page', key: 'example.panel',
+}, Panel))
+```
+
+`Open({ openPage, library })` 点击时调用 `openPage('example.panel')`。在 `Panel({ back, library, params })` 中调用 `back()` 可返回原位置。移除或替换当前页注册也会自动退出旧页面。槽位随账号授权和 RAG 的启停而注册或撤销。
+
+### Host 检索服务
+
+用 `ctx.inject(['rag.retrieval.v1'], active => { ... })` 管理服务生命周期，通过 `active.get('rag.retrieval.v1')` 获取 `version === 1` 的服务。所有方法返回 Promise。首参必须是宿主认证过的当前请求 Peer。不得从请求正文接受账号或 Peer。异步任务须处理会话撤销、权限变更及服务停用。
+
+| 方法 | 返回内容 |
+| --- | --- |
+| `listLibraries(peer)` | 当前账号可见的库数组，含开关状态与文档计数 |
+| `getLibrary(peer, id)` | 单个可读库的信息 |
+| `getConfig(peer)` | 配置版本、检索模式、融合参数、候选数、返回数、模型标识和维度，不含地址和凭据 |
+| `search(peer, { query, libraryId?, detailed?, signal? })` | `requestId`、`results`、可选 `notice` 和按需返回的 `details` |
+
+指定库时沿用库内检索权限，省略时只检索当前账号已启用的库。`results` 中的 `text` 为命中正文，父子分块可附加父块 `context`。预览使用受鉴权的 `url`。启用 `detailed: true` 后，`details` 包含本次配置、耗时、数量、降级阶段，以及 `text`、`vector`、`fusion`、`rerank`、`final` 五个排名数组。每项包含库、文档、索引版本及分块标识，`rank` 从 1 开始，`score` 为该阶段原始分值。未执行的阶段返回空数组，最终列表对应 `results`。普通网页与聊天工具不返回候选明细。
+
+### Host 事件
+
+通过 `ctx.on('rag/search-finished', handler)` 等订阅。事件在操作结束后异步分发，监听失败不影响业务结果。事件只供实时观察，无持久化、重放或投递保证。监听方需按账号和库权限控制数据展示。
+
+- 公共字段包括 `version`、`requestId`、`timestamp`、`durationMs`、`source`、`stage`、`status`。状态取 `success`、`failed` 或 `cancelled`。事件不含用户问题、正文、文件名、路径、账号、凭据和原始错误消息。
+- `rag/search-finished` 对应已进入检索的网页请求、聊天检索和公开服务调用，来源分别为 `web`、`tool`、`evaluation`。无问题的列库操作不计入检索。`scope` 区分库内、指定范围和启用库，指定库通过鉴权后含 `libraryId`。`config` 为实际使用的配置摘要，`counts` 为各路候选和最终返回数，`timingsMs` 为分阶段耗时，`degraded` 记录降级的阶段。成功降级仍为 `success`。
+- `rag/index-finished` 对应每次文档索引尝试，来源为 `import` 或 `background`。按实际进度包含库、文档、索引版本、分块策略、是否复用分块、分块数和已写入向量数。失败阶段可区分解析、分块、向量化、写入和发布。
+- `rag/read-finished` 对应聊天工具 `rag_read`，来源为 `tool`。读取成功附带库和文档 ID、字符数及是否还有后续正文。
+
 ## 构建和安装
 
 从本版本的 `plugins/` 目录执行。

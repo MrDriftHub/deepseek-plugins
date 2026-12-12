@@ -1,3 +1,4 @@
+import { access } from './access.js'
 import { webPreviewUrl } from './preview/links.js'
 import { posix } from 'node:path'
 import { importSource } from './imports/queue.js'
@@ -7,23 +8,7 @@ import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, 
 import { documentFormats, MiB } from './imports/formats.js'
 
 const base = '/api/ui-rag'
-export function account(ctx, peer, permission = 'system.self.access') {
-  requireValue(peer && !peer.signal.aborted && peer.principal?.kind === 'dshAccount', 401, '请登录')
-  const identity = ctx.get('userAuth')?.identityOf(peer)
-  requireValue(identity, 401, '登录已失效')
-  requireValue(
-    identity.authorization.capabilities.includes(permission) &&
-      (permission === 'system.self.access' || identity.authorization.role === 'admin'),
-    403,
-    '当前账号没有操作权限',
-  )
-  return {
-    id: identity.user.id,
-    name: identity.user.displayName || identity.user.username || identity.user.id,
-    session: identity.session.id,
-    version: identity.authorization.version,
-  }
-}
+export { account } from './access.js'
 async function body(req, limit, signal) {
   requireValue(!(Number(req.headers['content-length']) > limit), 413, '文件或请求过大')
   let size = 0
@@ -125,22 +110,7 @@ export function createHandler(ctx, service, imports) {
         : route.startsWith('/settings')
           ? 'platform.settings.' + (post ? 'write' : 'read')
           : 'system.self.access'
-      const actor = account(ctx, peer, permission)
-      const signal = AbortSignal.any([
-        service.signal,
-        peer.signal,
-        closed.signal,
-        AbortSignal.timeout(120000),
-      ])
-      const check = () => {
-        signal.throwIfAborted()
-        const current = account(ctx, peer, permission)
-        requireValue(
-          current.id === actor.id && current.session === actor.session && current.version === actor.version,
-          403,
-          '账号权限已变更',
-        )
-      }
+      const { actor, check, signal } = access(ctx, service, peer, permission, closed.signal)
       let output, status = 200
       if (!post && route === '/libraries') output = { user: actor.name, libraries: service.list(actor) }
       else if (!post && route === '/imports') output = imports.list(actor, url.searchParams.get('library'), url.searchParams.get('after'))
@@ -226,7 +196,7 @@ export function createHandler(ctx, service, imports) {
           if (input.action === 'delete' && output.deleting) status = 202
         } else if (rebuild) output = await service.rebuildLibrary(actor, rebuild[1], check)
         else if (librarySearch)
-          output = await service.search(actor, { query: input.query }, check, signal, librarySearch[1])
+          output = await service.search(actor, { query: input.query }, check, signal, librarySearch[1], false, { source: 'web' })
         else if (route === '/documents')
           output = await service.docAction(actor, input.action, input, check, signal)
         else if (route === '/imports/actions') output = await imports.action(actor, input, check)
@@ -243,7 +213,7 @@ export function createHandler(ctx, service, imports) {
           )
           if (legacy) output = { id: output.documentId }
           else status = 202
-        } else if (route === '/search') output = await service.search(actor, input, check, signal)
+        } else if (route === '/search') output = await service.search(actor, input, check, signal, undefined, false, { source: 'web' })
         else if (route === '/settings')
           output = await service.settings(input.tab, input, input.test === true, check, signal)
         else throw new RagError(404, '接口不存在')

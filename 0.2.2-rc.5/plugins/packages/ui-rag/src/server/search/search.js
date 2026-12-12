@@ -3,6 +3,7 @@ import { fileReference } from '../documents/originals.js'
 import { embed, indexKey } from '../vectors/embeddings.js'
 import { rerank } from './rerank.js'
 import { fuse } from './retrieval.js'
+import { retrievalConfig, SearchTrace } from './trace.js'
 
 export function searchScope(service, user, libraryId, excluded, libraryAllowed) {
   if (service.repo.metadata)
@@ -22,53 +23,84 @@ export function searchScope(service, user, libraryId, excluded, libraryAllowed) 
   }
 }
 
-export async function searchDocuments(service, user, input, check, signal, openedLibraryId, withContext = false) {
+export async function searchDocuments(service, user, input, check, signal, openedLibraryId, withContext = false, trace) {
+  const audit = trace && new SearchTrace(trace)
+  try {
+    return await retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit)
+  } finally {
+    audit?.step()
+  }
+}
+
+async function retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit) {
   const query = string(input.query, 1000, '检索内容')
   const libraryId = openedLibraryId || input.libraryId
   check()
   signal.throwIfAborted()
-  if (libraryId) service.library(user, libraryId)
+  if (libraryId) {
+    const library = service.library(user, libraryId)
+    if (audit) audit.metrics.libraryId = library.id
+  }
   const libraryAllowed = (library, excluded) =>
     canRead(library, user.id) && !library.deleting && !library.closing && (!libraryId || library.id === libraryId) &&
     (openedLibraryId || !excluded.has(library.id))
   const excluded = () => new Set(service.repo.excluded.get(user.id) || [])
   const scope = service.searchScope(user, libraryId, openedLibraryId ? new Set() : excluded(), libraryAllowed)
-  if (!(await scope.hasChunks())) return { results: [] }
-  const cfg = service.repo.settings.get(),
-    options = cfg.retrieval,
+  const available = await scope.hasChunks()
+  check()
+  signal.throwIfAborted()
+  const cfg = service.repo.settings.get()
+  if (audit) audit.metrics.config = retrievalConfig(cfg)
+  if (!available) return { results: [] }
+  const options = cfg.retrieval,
     key = indexKey(cfg)
   const rankings = []
-  if (options.mode !== 'vector')
-    rankings.push(await scope.searchText(query, options.textCandidates))
+  if (options.mode !== 'vector') {
+    audit?.step('text')
+    const text = await scope.searchText(query, options.textCandidates)
+    rankings.push(text)
+    audit?.record('text', text)
+  }
   let notice = ''
   if (options.mode !== 'text') {
+    check()
+    signal.throwIfAborted()
+    audit?.step('vector')
     const generations = cfg.model.dimension ? await scope.vectorGenerations(key) : []
     if (generations.length) {
       try {
+        audit?.step('embedding')
         const [vector] = await embed(cfg.model, await service.config.key(cfg.model), [query], signal, true)
-        rankings.push(
-          await service.vectorAccess.use(cfg.store, await service.config.key(cfg.store), (v) =>
-            v.search(cfg.namespace, key, generations, vector, options.vectorCandidates),
-          ),
+        audit?.step('vector')
+        const nearest = await service.vectorAccess.use(cfg.store, await service.config.key(cfg.store), (v) =>
+          v.search(cfg.namespace, key, generations, vector, options.vectorCandidates),
         )
+        rankings.push(nearest)
+        audit?.record('vector', nearest)
       } catch (e) {
+        signal.throwIfAborted()
         if (options.mode === 'vector') throw e
+        audit?.metrics.degraded.push(audit.metrics.stage)
         notice = '向量检索暂不可用，本次使用全文检索'
       }
     } else {
       requireValue(options.mode !== 'vector', 409, '当前范围的向量索引尚未就绪')
+      audit?.metrics.degraded.push('vector')
       notice = '向量索引尚未就绪，本次使用全文检索'
     }
   }
   check()
   signal.throwIfAborted()
   const mixed = rankings.length === 2
+  if (mixed) audit?.step('fusion')
   let scoreKind = mixed ? '排序分' : options.mode === 'vector' ? '向量分' : '全文分'
   const weights =
     options.fusion === 'weighted-rrf'
       ? [1 - options.vectorWeight / 100, options.vectorWeight / 100]
       : undefined
   let order = mixed ? fuse(rankings, Infinity, weights) : rankings[0]
+  if (mixed) audit?.record('fusion', order)
+  audit?.step('hydrate')
   const hitDocuments = (ranking) => scope.hitDocuments(ranking.map((hit) => hit.key))
   const authorizedHits = (ranking, byGeneration) => {
     check()
@@ -83,9 +115,14 @@ export async function searchDocuments(service, user, input, check, signal, opene
     }
     return documents
   }
-  const beforeRead = authorizedHits(order, await hitDocuments(order))
+  // A zero-weight branch may contain hits absent from the fused list. Trace
+  // them only on request, without changing rerank limits or hydrating bodies.
+  const candidates = audit?.rankings && mixed && weights?.includes(0) ? rankings.flat() : order
+  const beforeRead = authorizedHits(candidates, await hitDocuments(candidates))
+  const forDetails = audit?.rankings && candidates.filter(hit => beforeRead.has(hit.key))
   order = order.filter((hit) => beforeRead.has(hit.key))
-  const parents = await service.chunks.parentKeys(order.map(hit => hit.key))
+  const parents = await service.chunks.parentKeys([...beforeRead.keys()])
+  const hasParents = order.some(hit => parents.has(hit.key))
   function uniqueParents(ranking) {
     const selected = [], seen = new Set()
     for (const hit of ranking) {
@@ -98,9 +135,10 @@ export async function searchDocuments(service, user, input, check, signal, opene
     return selected
   }
   if (!cfg.rerank?.model) order = uniqueParents(order)
-  else if (mixed && !parents.size) order = order.slice(0, Math.max(options.vectorCandidates, options.textCandidates))
+  else if (mixed && !hasParents) order = order.slice(0, Math.max(options.vectorCandidates, options.textCandidates))
   const hits = await service.chunks.hydrate(order.map(hit => hit.key))
   if (cfg.rerank?.model && order.length) {
+    audit?.step('rerank')
     try {
       const secret = await service.config.key(cfg.rerank)
       // Resolve ordinals locally. Only freshly authorized text is sent to the ranker.
@@ -112,23 +150,28 @@ export async function searchDocuments(service, user, input, check, signal, opene
         secret,
         query,
         eligible.map(({ key }) => hits.get(key).text),
-        parents.size ? eligible.length : options.limit,
+        hasParents ? eligible.length : options.limit,
         signal,
       )
       order = ranked.map(({ index, score }) => ({ key: eligible[index].key, score }))
+      audit?.record('rerank', order)
       scoreKind = '重排分'
     } catch (e) {
       check()
       signal.throwIfAborted()
+      audit?.metrics.degraded.push('rerank')
       notice = [notice, '重排暂不可用，已按检索得分返回'].filter(Boolean).join('。')
     }
   }
+  audit?.step('finalize')
   const eligible = authorizedHits(order, await hitDocuments(order))
   const shortlist = uniqueParents(order.filter(hit => eligible.has(hit.key) && hits.has(hit.key)))
   const contextKeys = withContext ? shortlist.map(hit => parents.get(hit.key)).filter(Boolean) : []
   const contexts = contextKeys.length ? await service.chunks.hydrate(contextKeys) : new Map()
-  const beforeReturn = authorizedHits(shortlist, await hitDocuments(shortlist))
+  const verify = forDetails || shortlist
+  const beforeReturn = authorizedHits(verify, await hitDocuments(verify))
   const results = []
+  const selected = []
   for (const { key: hitKey, score } of shortlist) {
     const hit = hits.get(hitKey),
       doc = hit && beforeReturn.get(hitKey)
@@ -136,6 +179,7 @@ export async function searchDocuments(service, user, input, check, signal, opene
     const parent = contexts.get(parents.get(hitKey))
     if (withContext && parents.has(hitKey) && parent?.role !== 'parent') continue
     const lib = service.library(user, doc.libraryId)
+    if (audit) selected.push({ key: hitKey, score })
     results.push({
       id: doc.id,
       name: doc.name,
@@ -150,5 +194,6 @@ export async function searchDocuments(service, user, input, check, signal, opene
       path: fileReference(doc),
     })
   }
+  audit?.publish(selected, beforeReturn, parents)
   return { results, notice }
 }

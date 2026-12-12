@@ -1,4 +1,5 @@
 import { defaultChunking, generationOf, newId, requireValue, importFailure } from '../state.js'
+import { observe } from '../events.js'
 import { embed, indexKey } from '../vectors/embeddings.js'
 import { ledgerStore } from '../vectors/access.js'
 
@@ -17,6 +18,28 @@ export async function indexDocument(service, id, signal = service.signal, checkI
 }
 
 export async function buildDocumentIndex(service, id, signal, checkImport) {
+  return observe(service, 'index', checkImport ? 'import' : 'background', signal, async metrics => {
+    metrics.documentId = id
+    metrics.libraryId = service.repo.docs.get(id)?.libraryId
+    metrics.stage = 'prepare'
+    try {
+      await build(service, id, signal, checkImport, metrics)
+    } catch (error) {
+      if (Object.hasOwn(stageNames, error?.stage)) metrics.stage = stageNames[error.stage]
+      throw error
+    }
+  })
+}
+
+const stageNames = {
+  '读取已存分块': 'loadChunks', '读取原件': 'read', '文档解析': 'parse',
+  '文本分块': 'chunk', '语义分块': 'chunk', '保存解析正文': 'saveText',
+  '保存文本分块': 'saveChunks', '连接向量存储': 'connect',
+  '登记向量索引': 'register', '文本向量化': 'embedding', '写入向量存储': 'vector',
+  '发布索引状态': 'publish',
+}
+
+async function build(service, id, signal, checkImport, metrics) {
   const check = checkImport ?? (() => {})
   const config = service.repo.settings.get(),
     key = indexKey(config)
@@ -32,9 +55,13 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
     await service.repo.docs.put(id, next)
     return next
   })
-  if (!doc) return
+  if (!doc) { metrics.status = 'cancelled'; return }
   const generation = doc.rebuild?.generation || generationOf(doc)
   const chunking = doc.rebuild?.chunking || doc.chunking || defaultChunking
+  Object.assign(metrics, {
+    generation, strategy: chunking.strategy, revision: config.revision,
+    dimension: config.model.dimension, chunks: 0, vectors: 0,
+  })
   const currentTask = () => {
     signal.throwIfAborted()
     check()
@@ -51,6 +78,7 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
   let stage = '读取已存分块'
   try {
     let chunks = await service.chunks.get(generation)
+    metrics.reusedChunks = !!chunks
     let credential
     const embedTexts = async (texts) => {
       try {
@@ -82,6 +110,7 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
         await service.chunks.put(generation, chunks, doc)
       })
     }
+    metrics.chunks = chunks.length
     if (config.model.dimension) {
       chunks = chunks.filter(chunk => chunk.role !== 'parent')
       stage = '连接向量存储'
@@ -102,10 +131,12 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
       await service.vectorAccess.use(config.store, storeKey, async (store) => {
         for (let start = 0; start < chunks.length; start += 32) {
           requireValue(currentTask(), 409, '文档已更新')
+          stage = '文本向量化'
           const vectors = await embedTexts(chunks.slice(start, start + 32).map((c) => c.text))
           requireValue(currentTask(), 409, '文档已更新')
           stage = '写入向量存储'
           await store.put(config.namespace, key, generation, config.model.dimension, vectors, start)
+          metrics.vectors += vectors.length
         }
       })
       vectorReady = true
@@ -113,10 +144,12 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
   } catch (e) {
     failure = importFailure(stage, e)
     message = failure.message
+    metrics.stage = stageNames[failure.stage] ?? stageNames[stage]
+    metrics.status = 'failed'
   }
   if (service.signal.aborted) return
   const publish = () => service.writer.run(async () => {
-    if (!currentTask()) return
+    if (!currentTask()) { metrics.status = 'cancelled'; return }
     const d = service.repo.docs.get(id),
       changed = indexKey(service.repo.settings.get()) !== key
     const status = changed ? 'queued' : message ? 'failed' : 'ready'
@@ -134,7 +167,11 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
         indexKey: vectorReady ? key : undefined,
       })
     }
-    if (changed) service.wake = true
+    if (changed) {
+      service.wake = true
+      metrics.status = 'cancelled'
+      metrics.stage = 'superseded'
+    } else if (!failure) metrics.stage = 'publish'
   })
 
   // Queue cancellation and first publication take the queue lock in the same

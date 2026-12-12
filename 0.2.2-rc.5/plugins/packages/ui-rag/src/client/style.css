@@ -85,6 +85,12 @@
   overflow: auto;
   background: var(--r-bg);
 }
+.uir-extension-page {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  outline: none;
+}
 .uir-content {
   width: 100%;
   max-width: 1184px;
@@ -117,7 +123,9 @@
 }
 .uir-head-actions {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
   align-items: center;
   gap: 8px;
 }
@@ -407,12 +415,21 @@
   padding: 32px 0;
   color: var(--r-muted);
 }
+.uir-search-actions,
+.uir-hit-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.uir-result {
+  border-bottom: 1px solid var(--r-border);
+}
 .uir-hit {
   display: flex;
   align-items: flex-start;
   gap: 12px;
   padding: 15px 8px;
-  border-bottom: 1px solid var(--r-border);
   color: var(--r-fg);
 }
 .uir-hit:hover {

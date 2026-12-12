@@ -17,7 +17,7 @@
 
 启动后打开 [http://127.0.0.1:3080](http://127.0.0.1:3080)。执行 `docker exec deepseek-harness dsh --version` 应输出 `0.2.2-rc.5`。默认安装 [Web Profile 清单](docker/profile/package.json) 中的 17 个插件，存储供应商由 `.env` 选择。
 
-[知识库插件](plugins/packages/ui-rag/README.md) 按需安装。在 Web Profile 安装并启用本版本的 [ui-rag 归档](tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.34.tgz)。首次启动生成知识库数据空间 ID，随后按 [原件存储部署说明](docker/rag-storage/README.md) 配置 SSH 主机与 Web，完成后再上传文档。
+[知识库插件](plugins/packages/ui-rag/README.md) 按需安装。在 Web Profile 安装并启用本版本的 [ui-rag 归档](tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.35.tgz)。首次启动生成知识库数据空间 ID，随后按 [原件存储部署说明](docker/rag-storage/README.md) 配置 SSH 主机与 Web，完成后再上传文档。
 
 ### 归档迁移后的 Skills 和知识库 KV 记录
 

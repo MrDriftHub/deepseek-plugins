@@ -5,9 +5,10 @@ import { Dialog, type DialogState } from './dialogs'
 import { Select } from './Select'
 import { QueueDialog, UploadDialog, useImportQueue } from './Upload'
 import { DocumentList } from './DocumentList'
+import { libraryInfo, useExtensionPage, type ExtensionProps, type SearchInfo } from './extensions'
 
 // Fusion scores have a query-dependent scale. Use the strongest returned hit as reference.
-function similarity(hit: Hit, hits: Hit[]) {
+function similarity(hit: Hit, hits: readonly Hit[]) {
   let value = hit.score
   if (hit.scoreKind === '全文分') value = value / (1 + value)
   if (hit.scoreKind === '排序分') value = hits[0].score > 0 ? value / hits[0].score : 0
@@ -17,14 +18,14 @@ function similarity(hit: Hit, hits: Hit[]) {
   return (Math.min(1, Math.max(0, value)) * 100).toFixed(2) + '%'
 }
 
-export function Page({ api }: { api: Api }) {
+export function Page({ api, pages, renderSlot }: ExtensionProps & { api: Api }) {
   const [libraries, setLibraries] = useState<Library[]>([]),
     [author, setAuthor] = useState(''),
     [selected, setSelected] = useState('')
   const [query, setQuery] = useState(''),
     [scope, setScope] = useState(''),
     [submitted, setSubmitted] = useState(''),
-    [hits, setHits] = useState<Hit[] | null>(null)
+    [result, setResult] = useState<SearchInfo>()
   const [loading, setLoading] = useState(true),
     [searching, setSearching] = useState(false),
     [error, setError] = useState(''),
@@ -44,6 +45,9 @@ export function Page({ api }: { api: Api }) {
     input = useRef<HTMLInputElement>(null)
   const { notify, toast } = useNotice()
   const lib = libraries.find((l) => l.id === selected)
+  const scoped = lib ?? libraries.find((l) => l.id === scope)
+  const { page, actions, back, container } = useExtensionPage(pages, scoped, result)
+  const searchScope = result && { search: result, library: scoped && libraryInfo(scoped) }
   const invalidate = useCallback(() => setRefresh((n) => n + 1), [])
   const { queue, refresh: refreshQueue, queued } = useImportQueue(api, lib?.owned && !lib.deleting ? lib.id : '', notify, invalidate)
   const queueSize = queue.jobs.length
@@ -89,7 +93,7 @@ export function Page({ api }: { api: Api }) {
   function clearSearch() {
     searchToken.current++
     setSearching(false)
-    setHits(null)
+    setResult(undefined)
     setSubmitted('')
     setError('')
   }
@@ -109,16 +113,19 @@ export function Page({ api }: { api: Api }) {
     const token = ++searchToken.current
     setError('')
     setSearching(true)
-    setHits([])
+    setResult(undefined)
     setSubmitted(query)
     try {
       const path = selected ? 'libraries/' + encodeURIComponent(selected) + '/search' : 'search'
-      const result = await api.call<{ results: Hit[]; notice?: string }>(
+      const result = await api.call<{ results: Hit[]; requestId: string; notice?: string }>(
         path,
         selected ? { query } : { query, libraryId: scope || undefined },
       )
       if (token !== searchToken.current) return
-      setHits(result.results)
+      setResult(Object.freeze({
+        query, requestId: result.requestId,
+        hits: Object.freeze(result.results.map(hit => Object.freeze(hit))),
+      }))
       if (result.notice) notify(result.notice)
     } catch (e) {
       if (token === searchToken.current) setError((e as Error).message)
@@ -169,14 +176,17 @@ export function Page({ api }: { api: Api }) {
     actions.push({ label: '删除', danger: true, run: () => setDialog({ kind: 'delete-doc', doc, lib: l }) })
     return actions
   }
-  return (
-    <main className={'uir uir-page' + (lib && hits === null ? ' uir-document-page' : '')}>
+  // Keep the source view mounted so returning restores the query, pagination and scroll position.
+  const content = (
+    <main hidden={!!page} className={'uir uir-page' + (lib && !submitted ? ' uir-document-page' : '')}>
       {reader && <iframe ref={readerFrame} title="文档预览" className="uir-reader" src={reader} />}
       <div className="uir-content" style={reader ? { display: 'none' } : undefined}>
         <header className="uir-head">
           <h1>{lib?.name || '知识库'}</h1>
           {lib ? (
             <div className="uir-head-actions">
+              {!lib.closing && !lib.deleting &&
+                renderSlot('rag.library.actions', actions({ library: libraryInfo(lib) }))}
               <button className="uir-primary" aria-label="返回知识库" onClick={() => select('')}>
                 <Icon kind="back" size={15} />
                 返回
@@ -196,10 +206,13 @@ export function Page({ api }: { api: Api }) {
               </div>}
             </div>
           ) : (
-            <button className="uir-primary" onClick={() => setDialog({ kind: 'create' })}>
-              <Icon kind="plus" size={15} />
-              创建
-            </button>
+            <div className="uir-head-actions">
+              {renderSlot('rag.home.actions', actions({}))}
+              <button className="uir-primary" onClick={() => setDialog({ kind: 'create' })}>
+                <Icon kind="plus" size={15} />
+                创建
+              </button>
+            </div>
           )}
         </header>
         <form className="uir-search" onSubmit={search}>
@@ -255,35 +268,47 @@ export function Page({ api }: { api: Api }) {
             {error}
           </p>
         )}
-        {lib && <DocumentList key={lib.id} api={api} lib={lib} visible={hits === null}
+        {lib && <DocumentList key={lib.id} api={api} lib={lib} visible={!submitted}
           refresh={refresh} notify={notify} docActions={docActions} openPreview={setReader} />}
-        {hits !== null ? (
+        {submitted ? (
           <div className="uir-hits" aria-live="polite">
-            {hits.map((h, i) => {
+            {searchScope && <div className="uir-search-actions">
+              {renderSlot('rag.search.actions', actions(searchScope))}
+            </div>}
+            {searchScope?.search.hits.map((h, i, hits) => {
               const [path, fragment] = h.url.split('#')
               const params = new URLSearchParams(fragment)
               params.set('q', submitted)
               params.set('hit', h.text.trim().slice(0, 160))
               const href = path + '#' + params.toString()
               return (
-              <a className="uir-hit" key={h.id + '-' + i} href={href} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setReader(href) } }}>
-                <Icon kind="file" size={19} />
-                <div className="uir-hitbody">
-                  <div className="uir-hithead">
-                    <Name value={h.name} />
-                    <div className="uir-meta">
-                      <span title={h.library}>{h.library}</span>
-                      <span>相似度 {similarity(h, hits)}</span>
+                <div className="uir-result" key={searchScope.search.requestId + '-' + i}>
+                  <a className="uir-hit" href={href} onClick={e => {
+                    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+                    e.preventDefault()
+                    setReader(href)
+                  }}>
+                    <Icon kind="file" size={19} />
+                    <div className="uir-hitbody">
+                      <div className="uir-hithead">
+                        <Name value={h.name} />
+                        <div className="uir-meta">
+                          <span title={h.library}>{h.library}</span>
+                          <span>相似度 {similarity(h, hits)}</span>
+                        </div>
+                      </div>
+                      <p>
+                        <Highlight text={h.text} query={submitted} />
+                      </p>
                     </div>
+                  </a>
+                  <div className="uir-hit-actions">
+                    {renderSlot('rag.search.hit.actions', actions({ ...searchScope, hit: h, rank: i + 1 }))}
                   </div>
-                  <p>
-                    <Highlight text={h.text} query={submitted} />
-                  </p>
                 </div>
-              </a>
               )
             })}
-            {!searching && !hits.length && !error && <p className="uir-empty">当前范围内未找到匹配片段</p>}
+            {result && !result.hits.length && !error && <p className="uir-empty">当前范围内未找到匹配片段</p>}
           </div>
         ) : !lib && (
           <ul className="uir-grid">
@@ -331,7 +356,7 @@ export function Page({ api }: { api: Api }) {
             ))}
           </ul>
         )}
-        {!lib && hits === null && !loading && !libraries.length && !error && (
+        {!lib && !submitted && !loading && !libraries.length && !error && (
           <p className="uir-empty">还没有可访问的知识库</p>
         )}
         {loading && !libraries.length && (
@@ -364,5 +389,15 @@ export function Page({ api }: { api: Api }) {
         {dialog?.kind !== 'upload' && dialog?.kind !== 'queue' && toast}
       </div>
     </main>
+  )
+  return (
+    <>
+      {content}
+      {page && (
+        <main ref={container} tabIndex={-1} className="uir-extension-page">
+          {renderSlot('rag.page', { ...page.origin, params: page.params, back }, { entryKey: page.key })}
+        </main>
+      )}
+    </>
   )
 }
