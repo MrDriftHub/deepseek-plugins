@@ -57,6 +57,7 @@ async function readChunks(ctx, service, peer, input, metrics) {
     return { name: doc.name, text: chunk.text }
   })
   metrics.characters = total
+  metrics.hasMore = false
   return rows
 }
 

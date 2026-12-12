@@ -50,7 +50,7 @@ export function useMonitor(t: Translate, tab: MonitorTab | undefined, scope?: Mo
     <Select<Query['status']> icon="list" label={t('monitorStatus')} value={query.status}
       onChange={status => change({ status })}
       options={[{ id: 'all', name: t('monitorAll') }, ...statuses
-        .filter(status => status !== 'degraded' || query.kind === 'search')
+        .filter(status => status !== 'degraded' || query.kind !== 'index')
         .map(id => ({ id, name: t(monitorKey(id)) + (data ? ' (' + data.summary[id] + ')' : '') }))]} />
     <Select<Query['window']> icon="calendar" label={t('period')} value={query.window}
       onChange={window => change({ window })} options={periods.map(id => ({ id, name: t(monitorKey(id)) }))} />

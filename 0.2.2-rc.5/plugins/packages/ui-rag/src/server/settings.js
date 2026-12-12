@@ -5,6 +5,7 @@ import {
   defaultChunking,
   defaultRerank,
   newId,
+  promptSchema,
   requireValue,
   string,
 } from './state.js'
@@ -74,6 +75,11 @@ function draft(tab, input, engines, old) {
     )
     return result.data
   }
+  if (tab === 'prompt') {
+    const result = promptSchema.safeParse(input)
+    requireValue(result.success, 400, '请输入有效的提示词，最多 4000 个字符')
+    return result.data
+  }
   choice(tab, ['retrieval'], '配置页')
   const next = {
     mode: choice(input.mode, ['hybrid', 'vector', 'text'], '检索模式'),
@@ -81,6 +87,7 @@ function draft(tab, input, engines, old) {
     vectorWeight: integer(input.vectorWeight ?? old.retrieval.vectorWeight ?? 50, 0, 100, '向量权重'),
     vectorCandidates: integer(input.vectorCandidates, 1, 200, '向量候选数'),
     textCandidates: integer(input.textCandidates, 1, 200, '全文候选数'),
+    readMaxCharacters: integer(input.readMaxCharacters ?? old.retrieval.readMaxCharacters ?? 6000, 1, 100000, '单次读取字符上限（1–100000）'),
     limit: integer(input.limit, 1, 50, '返回片段数'),
   }
   requireValue(
@@ -95,6 +102,7 @@ export function settingsView(settings, engines) {
   const publicPart = ({ secret, profile, destination, ...rest }) => ({ ...rest, hasSecret: !!secret })
   return {
     revision: settings.revision,
+    prompt: { text: settings.prompt?.text ?? '' },
     model: publicPart(settings.model),
     store: publicPart(settings.store),
     engines: Object.fromEntries(
@@ -104,7 +112,7 @@ export function settingsView(settings, engines) {
       ]),
     ),
     chunking: settings.chunking || defaultChunking,
-    retrieval: { ...settings.retrieval, vectorWeight: settings.retrieval.vectorWeight ?? 50 },
+    retrieval: { readMaxCharacters: 6000, ...settings.retrieval, vectorWeight: settings.retrieval.vectorWeight ?? 50 },
     rerank: publicPart(settings.rerank || defaultRerank),
   }
 }

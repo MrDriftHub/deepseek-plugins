@@ -6,7 +6,7 @@ import { retrievalKey, retrievalService } from './retrieval.js'
 import { createHandler } from './http.js'
 import { KnowledgeBase } from './service.js'
 import { Imports } from './imports/queue.js'
-import { searchTool, readTool } from './tools.js'
+import { searchTool, readTool, registerPrompt } from './tools.js'
 import { fileProjection } from './session-files.js'
 import { connectOriginals } from './documents/remote-originals.js'
 
@@ -84,6 +84,7 @@ export async function apply(ctx) {
     'ui-rag: authenticated HTTP routes',
   )
   ctx.inject(['tools', 'userAuth', 'platform.sessionOwnership.v1'], (active) => {
+    registerPrompt(active, service)
     active.effect(() => active.tools.register(searchTool(active, service)), 'ui-rag: session retrieval tool')
     active.effect(() => active.tools.register(readTool(active, service)), 'ui-rag: session original reader')
   })

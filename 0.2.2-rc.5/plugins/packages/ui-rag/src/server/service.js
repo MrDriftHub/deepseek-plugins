@@ -18,7 +18,8 @@ import {
   generationOf,
   safeError,
 } from './state.js'
-import { observe } from './events.js'
+import { characters, observe } from './events.js'
+import { describeWindow, readingRange, textWindow } from './documents/text-window.js'
 import { webPreviewUrl } from './preview/links.js'
 import { digest, fileReference, referenceId } from './documents/originals.js'
 import { retireAccounts } from './lifecycle/retirement.js'
@@ -452,6 +453,10 @@ export class KnowledgeBase {
     if (fileReference(doc) !== path) missing()
     return doc
   }
+  parsedCharacters(doc) {
+    if (this.repo.metadata) return this.repo.metadata.parsedCharacters(doc)
+    if (typeof doc.parsedText === 'string') return characters(doc.parsedText)
+  }
   async previewText(user, doc, check, signal) {
     const text = this.repo.metadata
       ? await this.repo.metadata.readParsedText(doc, undefined, 0, 2_100_000)
@@ -463,7 +468,7 @@ export class KnowledgeBase {
     requireValue(text != null, 409, '文档尚无解析正文，请重新入库')
     return text
   }
-  async readReference(user, { path, page, offset = 0 }, check, signal) {
+  async readReference(user, { path, page, startLine, endLine, offset }, check, signal) {
     const permitted = () => {
       check()
       signal.throwIfAborted()
@@ -472,32 +477,26 @@ export class KnowledgeBase {
       return doc
     }
     const doc = permitted()
-    requireValue(Number.isSafeInteger(offset) && offset >= 0 && offset <= 2_100_000, 400, '起始位置无效')
+    const range = readingRange({ startLine, endLine, offset }, this.repo.settings.get().retrieval.readMaxCharacters ?? 6000)
     if (page !== undefined)
       requireValue(
         Number.isSafeInteger(page) && page > 0 && page <= 2147483647 && extension(doc.name) === 'pdf',
         400,
         '请指定有效的 PDF 页码',
       )
-    const limit = 6000
-    let text
-    if (this.repo.metadata) {
-      text = await this.repo.metadata.readParsedText(doc, page, offset, limit + 1)
-    } else if (typeof doc.parsedText === 'string') {
-      const body = page === undefined ? doc.parsedText : doc.parsedText.split('\f')[page - 1] ?? ''
-      text = Array.from(body).slice(offset, offset + limit + 1).join('')
-    }
+    const window = this.repo.metadata
+      ? await this.repo.metadata.readWindow(doc, page, range)
+      : textWindow(page === undefined || doc.parsedText == null
+        ? doc.parsedText : doc.parsedText.split('\f')[page - 1] ?? '', range)
     const current = permitted()
     requireValue(current.digest === doc.digest, 409, '文档已更新，请重新读取')
-    requireValue(text != null, 409, '文档尚无解析正文，请重新入库')
-    const characters = Array.from(text)
+    requireValue(window != null, 409, '文档尚无解析正文，请重新入库')
     return {
       path,
       name: current.name,
       library: this.library(user, current.libraryId).name,
       author: current.author,
-      text: characters.slice(0, limit).join(''),
-      ...(characters.length > limit ? { nextOffset: offset + limit } : {}),
+      ...describeWindow(window, range),
     }
   }
   async settings(tab, body, test, check, signal) {
@@ -726,7 +725,7 @@ export class KnowledgeBase {
     const { source = 'web', detailed = false } = options
     return observe(this, 'search', source, signal, async (metrics, requestId) => {
       metrics.scope = openedLibraryId ? 'library' : input.libraryId !== undefined || input.libraryIds !== undefined ? 'filtered' : 'enabled'
-      const trace = { detailed, metrics, details: {} }
+      const trace = { detailed, metrics, details: {}, tool: source === 'tool' }
       const output = await searchDocuments(this, user, input, check, signal, openedLibraryId, withContext, trace, options.overrides)
       check()
       signal.throwIfAborted()
@@ -736,6 +735,11 @@ export class KnowledgeBase {
       const libraryIds = trace.scope.libraryIds.filter(id => searchable(this.repo.libraries.get(id), user.id, disabled))
       requireValue(input.libraryIds === undefined || libraryIds.length === trace.scope.libraryIds.length,
         403, '所选知识库已变更')
+      if (source === 'tool') {
+        // Count only the two body fields actually sent to the model, after ranking and authorization.
+        metrics.characters = output.results.reduce((n, hit) =>
+          n + characters(hit.text) + (hit.context ? characters(hit.context) : 0), 0)
+      }
       if (!options.source || source === 'tool') return output
       const results = output.results.map((hit, i) => ({ ...hit, ...trace.hits[i] }))
       return {

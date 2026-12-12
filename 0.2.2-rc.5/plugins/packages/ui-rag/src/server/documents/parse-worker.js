@@ -79,7 +79,7 @@ async function extract(name, bytes) {
     const body = await recursiveBody(documents, kind)
     if (!body.text.trim()) throw new Error('没有可索引文字，扫描件需先做 OCR')
     stage = '文本分块'
-    const chunks = splitRecursiveBody(body, config)
+    const chunks = splitRecursiveBody(body, config, workerData.includeText)
     return workerData.includeText ? { chunks, parsedText: body.text } : chunks
   }
   if (kind === 'pdf') {
@@ -108,21 +108,25 @@ async function extract(name, bytes) {
   }
   if (!sections.length) throw new Error('没有可索引文字，扫描件需先做 OCR')
   stage = '文本分块'
-  const chunks =
-    config.strategy === 'semantic'
-      ? semanticUnits(sections, config.size, kind === 'txt')
-      : await splitSections(sections, config)
-  if (!chunks.length) throw new Error('没有可索引文字，扫描件需先做 OCR')
-  if (!workerData.includeText) return chunks
   let parsedText
-  if (kind === 'pdf') {
-    const pages = []
-    for (const section of sections) pages[section.page - 1] = section.text.replaceAll('\f', '\n')
-    parsedText = pages.join('\f')
-  } else {
-    parsedText = sections.map(section => section.text).join('\n\n')
+  if (workerData.includeText) {
+    parsedText = ''
+    let page = 1
+    for (const section of sections) {
+      if (kind === 'pdf') {
+        parsedText += '\f'.repeat(section.page - page)
+        page = section.page
+        section.text = section.text.replaceAll('\f', '\n')
+      } else if (parsedText) parsedText += '\n\n'
+      section.start = parsedText.length
+      parsedText += section.text
+    }
   }
-  return { chunks, parsedText }
+  const chunks = config.strategy === 'semantic'
+    ? semanticUnits(sections, config.size, kind === 'txt')
+    : await splitSections(sections, config)
+  if (!chunks.length) throw new Error('没有可索引文字，扫描件需先做 OCR')
+  return workerData.includeText ? { chunks, parsedText } : chunks
 }
 try {
   const value = workerData.preview

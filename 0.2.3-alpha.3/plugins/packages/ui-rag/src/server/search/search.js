@@ -5,6 +5,7 @@ import { rerank } from './rerank.js'
 import { fuse } from './retrieval.js'
 import { retrievalConfig, SearchTrace } from './trace.js'
 import { resolveScope, searchable } from './scope.js'
+import { passageInfo } from '../documents/chunk-stats.js'
 
 export function searchScope(service, user, libraryIds) {
   if (service.repo.metadata)
@@ -200,6 +201,7 @@ async function retrieve(service, user, input, check, signal, openedLibraryId, wi
       author: doc.author,
       text: hit.text,
       locator: hit.locator,
+      ...(audit?.output.tool ? passageInfo(hit, hitKey, parent) : {}),
       ...(hit.page ? { page: hit.page } : {}),
       ...(parent ? { context: parent.text } : {}),
       score,

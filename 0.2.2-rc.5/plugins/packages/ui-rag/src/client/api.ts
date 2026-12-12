@@ -87,6 +87,7 @@ export interface Rerank {
 export interface Retrieval {
   mode: 'hybrid' | 'vector' | 'text'
   vectorCandidates: number
+  readMaxCharacters: number
   textCandidates: number
   limit: number
   fusion: 'rrf' | 'weighted-rrf'
@@ -119,8 +120,9 @@ export interface Config {
     }
   >
   retrieval: Retrieval
+  prompt: { text: string }
 }
-export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval'
+export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval' | 'prompt'
 export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有')
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }

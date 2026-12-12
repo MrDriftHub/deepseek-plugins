@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { requireValue } from './state.js'
-import { characters, observe } from './events.js'
+import { observe } from './events.js'
 import { resolveScope } from './search/scope.js'
 import { citation } from './preview/links.js'
 
@@ -9,14 +9,46 @@ const output = {
   render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
 }
 
+function sessionActor(active, session) {
+  const ownership = active.get('platform.sessionOwnership.v1')
+  const id = session && ownership?.version === 1 && ownership.accountOfSession(session)
+  const identity = id && active.get('userAuth')?.authorizeUser(id, 'system.self.access')
+  if (!id || identity?.user?.id !== id) return
+  return { id, name: identity.user.displayName || identity.user.username }
+}
+
+function hasEnabledLibrary(active, service, session) {
+  if (!session || service.signal.aborted) return false
+  try {
+    const actor = sessionActor(active, session)
+    return !!actor && service.list(actor, false).some(lib => lib.enabled && !lib.closing && !lib.deleting)
+  } catch {
+    // An unavailable account service must not interrupt non-RAG conversations.
+    return false
+  }
+}
+
+export function registerPrompt(active, service) {
+  active.inject(['systemPrompt'], ctx => {
+    ctx.systemPrompt.section({
+      name: 'ui-rag:instructions',
+      order: ctx.systemPrompt.getSectionOrder('TOOL_WEB_SEARCH'),
+      interpolate: false,
+      text: ({ agent, scope, toolSet }) => {
+        const text = service.repo.settings.get().prompt?.text
+        if (!text || !agent || !ctx.tools.get('rag_search', scope, toolSet)) return ''
+        return hasEnabledLibrary(ctx, service, agent.session?.id) ? text : ''
+      },
+    })
+  })
+}
+
 function toolSession(active, service, exec) {
   const session = exec.agent?.session?.id
   const identify = () => {
-    const ownership = active.get('platform.sessionOwnership.v1')
-    const id = session && ownership?.version === 1 && ownership.accountOfSession(session)
-    const identity = id && active.get('userAuth')?.authorizeUser(id, 'system.self.access')
-    requireValue(identity?.user?.id === id && !!id, 403, '会话没有可用的知识库身份')
-    return { id, name: identity.user.displayName || identity.user.username }
+    const actor = sessionActor(active, session)
+    requireValue(actor, 403, '会话没有可用的知识库身份')
+    return actor
   }
   const actor = identify()
   const check = () => requireValue(identify().id === actor.id, 403, '会话权限已变更')
@@ -26,7 +58,7 @@ export function searchTool(active, service) {
   return defineTool({
     name: 'rag_search',
     description:
-      '检索当前账号启用的知识库。text 是命中片段，context 存在时提供所在父块的上下文。回答中用 [文件名](url) 引用命中原文，path 可交给 rag_read 续读。省略 query 可列出库名、简介和 ID。',
+      '检索当前账号启用的知识库。text 为命中片段，context 为可选父块。chunkIndex 从 1 开始，otherChunks、otherCharacters 为当前块以外的块数和字符数。用 path 与全文行号 startLine、endLine 调用 rag_read 扩读。回答中用 [文件名](url) 引用原文。省略 query 可列出库名、简介和 ID。',
     parameters: {
       query: { type: 'string', description: '待查问题或关键词' },
       libraryId: { type: 'string', description: '指定单个已启用知识库的 ID' },
@@ -59,10 +91,12 @@ export function searchTool(active, service) {
 export function readTool(active, service) {
   return defineTool({
     name: 'rag_read',
-    description: '读取知识库文档的纯文本正文；有后续内容时返回 nextOffset。',
+    description: '读取知识库解析正文。可按 rag_search 的全文行号取上下文，返回实际行区间、linesRead、remainingLines 和字符数。达到上限时用 nextOffset 续读，长行可能分次返回。',
     parameters: {
       path: { type: 'string', required: true, description: 'rag_search 返回的 .rag 文件路径' },
-      page: { type: 'integer', description: '可选，只读 PDF 的指定页，从 1 开始' },
+      page: { type: 'integer', description: '仅读 PDF 指定页，页码从 1 开始。指定后按页内行号读取；使用检索返回的全文行号时请省略 page' },
+      startLine: { type: 'integer', description: '起始行，从 1 开始，默认首行' },
+      endLine: { type: 'integer', description: '终止行，包含该行，默认末行' },
       offset: { type: 'integer', description: '续读时传入上次的 nextOffset，其他参数保持一致' },
     },
     output,
@@ -76,7 +110,7 @@ export function readTool(active, service) {
         const doc = service.documentByPath(actor, result.path)
         metrics.libraryId = doc.libraryId
         metrics.documentId = doc.id
-        metrics.characters = characters(result.text)
+        metrics.characters = result.charactersRead
         metrics.hasMore = result.nextOffset !== undefined
         const url = citation(active, result.path, args.page, service.webOrigin)
         return url ? { ...result, url } : result

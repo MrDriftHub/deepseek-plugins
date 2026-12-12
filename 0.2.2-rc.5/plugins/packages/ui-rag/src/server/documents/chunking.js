@@ -12,11 +12,14 @@ class UnicodeRecursiveSplitter extends RecursiveCharacterTextSplitter {
   }
 }
 
-function* fixedWindows(text, size, overlap) {
+function* fixedWindows(text, size, overlap, base = 0) {
   const chars = Array.from(text)
+  let position = base
   for (let start = 0; start < chars.length; start += size - overlap) {
-    yield chars.slice(start, start + size).join('')
+    const body = chars.slice(start, start + size).join('')
+    yield { text: body, start: position }
     if (start + size >= chars.length) break
+    position += overlap ? chars.slice(start, start + size - overlap).join('').length : body.length
   }
 }
 
@@ -26,7 +29,7 @@ function* bySeparator(text, config) {
   while (start < text.length) {
     const next = text.indexOf(delimiter, start)
     const end = next < 0 ? text.length : next + delimiter.length
-    yield* fixedWindows(text.slice(start, end), config.size, config.overlap)
+    yield* fixedWindows(text.slice(start, end), config.size, config.overlap, start)
     start = end
   }
 }
@@ -59,14 +62,16 @@ function* tokenWindows(text, config, encoder) {
     }
     return low
   }
-  let start = 0
+  let start = 0, position = 0
   while (start < chars.length) {
     const span = fit(chars.length - start, config.size, (n) => chars.slice(start, start + n).join(''))
     requireValue(span > 0, 422, 'Token 长度不足以容纳一个字符')
     const end = start + span
-    yield chars.slice(start, end).join('')
+    yield { text: chars.slice(start, end).join(''), start: position }
     if (end === chars.length) break
-    start = end - fit(span - 1, config.overlap, (n) => chars.slice(end - n, end).join(''))
+    const next = end - fit(span - 1, config.overlap, (n) => chars.slice(end - n, end).join(''))
+    position += chars.slice(start, next).join('').length
+    start = next
   }
 }
 
@@ -79,7 +84,7 @@ export async function splitSections(sections, config) {
     separators,
   })
   const encoder = config.strategy === 'token' && (await localEncoder(config.encoding))
-  for (const { text, ...anchor } of sections) {
+  for (const { text, start, ...anchor } of sections) {
     let parts
     switch (config.strategy) {
       case 'fixed':
@@ -98,10 +103,15 @@ export async function splitSections(sections, config) {
       default:
         parts = await recursive.splitText(text)
     }
-    for (const part of parts) {
+    let cursor = 0
+    for (const window of parts) {
+      const part = typeof window === 'string' ? window : window.text
       if (!part.trim()) continue
       requireValue(result.length < chunkLimit, 422, '切片过多，请拆分后上传')
-      result.push({ ...anchor, text: part })
+      const offset = typeof window === 'string' ? text.indexOf(part, cursor) : window.start
+      if (offset >= 0) cursor = offset + part.length
+      result.push({ ...anchor, text: part, ...(start !== undefined && offset >= 0
+        ? { start: start + offset, end: start + offset + part.length } : {}) })
     }
   }
   return result
@@ -111,12 +121,13 @@ export async function splitSections(sections, config) {
 export function semanticUnits(sections, size, plainText) {
   const segmenter = new Intl.Segmenter('zh', { granularity: 'sentence' })
   const units = []
-  for (const [index, { text, ...anchor }] of sections.entries()) {
-    for (const { segment } of segmenter.segment(text)) {
-      for (const part of fixedWindows(segment, size, 0)) {
+  for (const [index, { text, start, ...anchor }] of sections.entries()) {
+    for (const { segment, index: local } of segmenter.segment(text)) {
+      for (const { text: part, start: offset } of fixedWindows(segment, size, 0, local)) {
         if (!part.trim()) continue
         requireValue(units.length < 16000, 422, '语义分块句子过多，请拆分后上传')
-        units.push({ ...anchor, group: plainText ? 0 : index, text: part })
+        units.push({ ...anchor, group: plainText ? 0 : index, text: part,
+          ...(start !== undefined ? { start: start + offset, end: start + offset + part.length } : {}) })
       }
     }
   }
@@ -148,7 +159,9 @@ export async function semanticChunks(units, config, embedSentences, signal) {
     if (chunks.length >= chunkLimit) throw new RagError(422, '切片过多，请拆分后上传')
     const locator =
       first.locator === previous.locator ? first.locator : first.locator + ' – ' + previous.locator
-    chunks.push({ locator, ...(first.page ? { page: first.page } : {}), text: text.trim() })
+    chunks.push({ locator, ...(first.page ? { page: first.page } : {}), text: text.trim(),
+      ...(first.start !== undefined ? { start: first.start + text.length - text.trimStart().length,
+        end: previous.end - (text.length - text.trimEnd().length) } : {}) })
     first = undefined
     text = ''
     length = 0

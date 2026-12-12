@@ -17,9 +17,9 @@
 
 启动后打开 [http://127.0.0.1:3080](http://127.0.0.1:3080)。执行 `docker exec deepseek-harness dsh --version` 应输出 `0.2.2-rc.3`。默认安装 [Web Profile 清单](docker/profile/package.json) 中的 17 个插件，存储供应商由 `.env` 选择。
 
-[知识库插件](plugins/packages/ui-rag/README.md) 按需安装。在 Web Profile 安装并启用本版本的 [ui-rag 归档](tgz/dsh-plugin-ui-rag-0.2.2-rc.3-0.1.41.tgz)。首次启动生成知识库数据空间 ID，随后按 [原件存储部署说明](docker/rag-storage/README.md) 配置 SSH 主机与 Web，完成后再上传文档。
+[知识库插件](plugins/packages/ui-rag/README.md) 按需安装。在 Web Profile 安装并启用本版本的 [ui-rag 归档](tgz/dsh-plugin-ui-rag-0.2.2-rc.3-0.1.44.tgz)。首次启动生成知识库数据空间 ID，随后按 [原件存储部署说明](docker/rag-storage/README.md) 配置 SSH 主机与 Web，完成后再上传文档。
 
-[知识库测评](plugins/packages/ui-rag-eval/README.md) 从侧栏直接打开。启用知识库后可安装同版本的 [ui-rag-eval 归档](tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.3-0.1.12.tgz)，默认显示综合大屏，支持按文档生成问题，题集和报告归当前账号所有，运行时可选单库、多库或全部已启用库。
+[知识库测评](plugins/packages/ui-rag-eval/README.md) 从侧栏直接打开。启用知识库后可安装同版本的 [ui-rag-eval 归档](tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.3-0.1.13.tgz)，默认显示综合大屏，支持按文档生成问题，题集和报告归当前账号所有，运行时可选单库、多库或全部已启用库。
 
 运行监测已并入知识库测评。「测评报告」之后的「检索」「索引」「读取」按权限显示。升级前先从 Web Profile 移除原独立监测包，保留监测数据，再安装合并后的测评包。
 

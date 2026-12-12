@@ -1,15 +1,10 @@
 import { newId, now } from './state.js'
 
-// Count Unicode code points consistently without allocating an array of a whole document.
-export function characters(text) {
-  let count = 0
-  for (const _ of text) count++
-  return count
-}
+export { characters } from './documents/chunk-stats.js'
 
 // Only operation metadata belongs here. Never forward input, errors, results,
 // storage addresses, or caller identity to the Host event bus.
-export async function observe(service, operation, source, signal, run) {
+export async function observe(service, operation, source, signal, run, enrich) {
   const requestId = newId()
   const start = performance.now()
   const metrics = {}
@@ -28,6 +23,13 @@ export async function observe(service, operation, source, signal, run) {
       // Run observers outside the request, queue lock and DB transaction.
       // Cordis parallel isolates a rejected listener from its siblings.
       setImmediate(async () => {
+        if (enrich && status === 'success') {
+          try {
+            await enrich(event)
+          } catch {
+            // Optional statistics must not suppress a completed request.
+          }
+        }
         try {
           await service.publish('rag/' + operation + '-finished', event)
         } catch {

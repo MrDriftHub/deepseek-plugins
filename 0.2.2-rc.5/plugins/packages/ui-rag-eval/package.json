@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-rag-eval",
-  "version": "0.2.2-rc.5-0.1.12",
+  "version": "0.2.2-rc.5-0.1.13",
   "description": "Evaluate Top K retrieval and monitor search, indexing and document reads in DSH Web.",
   "private": true,
   "type": "module",

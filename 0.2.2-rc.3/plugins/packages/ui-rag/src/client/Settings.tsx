@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Api, type Config, type Chunking, type Section, type Model, type Store, type Retrieval, type Rerank } from './api'
 import { Select } from './Select'
 import { FieldTitle } from './FieldTitle'
+import { PromptField } from './PromptField'
 import { ChunkFields, ChunkStrategy } from './ChunkFields'
 import { useNotice } from './components'
 const tabs: [Section, string][] = [
@@ -10,6 +11,7 @@ const tabs: [Section, string][] = [
   ['store', '向量存储'],
   ['chunking', '文档分块'],
   ['retrieval', '检索'],
+  ['prompt', '提示词'],
 ]
 const rankProviders = {
   custom: { name: '自托管', address: 'http://rerank:8080/v1/rerank', model: 'BAAI/bge-reranker-v2-m3' },
@@ -274,6 +276,8 @@ export function Settings({ api }: { api: Api }) {
                 busy={busy}
                 change={chunkChange}
               />
+            ) : tab === 'prompt' ? (
+              <PromptField value={data.prompt.text} change={text => setData({ ...data, prompt: { text } })} />
             ) : (
               <>
                 <fieldset>
@@ -362,6 +366,13 @@ export function Settings({ api }: { api: Api }) {
                     </Field>
                   </div>
                 )}
+                <Field label="单次读取字符上限" hint="rag_read 每次最多返回的正文字符数，范围 1–100000，默认 6000。超出时可续读。">
+                  <input
+                    type="number" min={1} max={100000} step={1} required
+                    value={retrieval.readMaxCharacters || ''}
+                    onChange={e => retrieveChange({ readMaxCharacters: Number(e.target.value) })}
+                  />
+                </Field>
               </>
             )}
           </fieldset>

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { annotateChunks } from '../documents/chunk-stats.js'
 import { terms } from '../search/retrieval.js'
 import { encodeCatalogText, publishedDocumentSql } from './postgres-catalog.js'
 
@@ -55,14 +56,19 @@ export class PostgresChunks {
     const { rows } = await this.read('SELECT to_regclass($1) AS chunks, to_regclass($2) AS bodies',
       [this.chunks, this.bodies])
     if (!rows[0].chunks || !rows[0].bodies) throw new Error('知识库分块表缺失，请恢复业务存储备份')
-    const columns = await this.read("SELECT 1 FROM pg_attribute WHERE attrelid=$1::regclass AND attname='parent_chunk_id' AND NOT attisdropped", [this.chunks])
-    if (!columns.rowCount) await this.transaction(client => this.addHierarchyColumns(client))
+    const columns = await this.read(`SELECT 1 FROM pg_attribute WHERE attrelid=$1::regclass
+      AND attname IN ('parent_chunk_id','document_chunks','document_characters','chunk_characters',
+        'document_lines','start_line','end_line') AND NOT attisdropped`, [this.chunks])
+    if (columns.rowCount !== 7) await this.transaction(client => this.addChunkColumns(client))
   }
 
-  addHierarchyColumns(client) {
+  addChunkColumns(client) {
     return client.query(`ALTER TABLE ${this.chunks}
       ADD COLUMN IF NOT EXISTS parent_chunk_id text, ADD COLUMN IF NOT EXISTS chunk_role text,
-      ADD COLUMN IF NOT EXISTS start_offset integer, ADD COLUMN IF NOT EXISTS end_offset integer`)
+      ADD COLUMN IF NOT EXISTS start_offset integer, ADD COLUMN IF NOT EXISTS end_offset integer,
+      ADD COLUMN IF NOT EXISTS document_chunks integer, ADD COLUMN IF NOT EXISTS document_characters integer,
+      ADD COLUMN IF NOT EXISTS chunk_characters integer, ADD COLUMN IF NOT EXISTS document_lines integer,
+      ADD COLUMN IF NOT EXISTS start_line integer, ADD COLUMN IF NOT EXISTS end_line integer`)
   }
 
   async initialize() {
@@ -75,7 +81,7 @@ export class PostgresChunks {
         generation_chunks integer, generation_tokens bigint,
         PRIMARY KEY (scope, chunk_id), UNIQUE (scope, generation_id, ordinal)
       )`)
-      await this.addHierarchyColumns(client)
+      await this.addChunkColumns(client)
       await client.query(`CREATE TABLE IF NOT EXISTS ${this.bodies} (
         scope text NOT NULL, chunk_id text NOT NULL, body json NOT NULL,
         PRIMARY KEY (scope, chunk_id),
@@ -87,6 +93,39 @@ export class PostgresChunks {
       await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_generation_stats_idx
         ON ${this.chunks} (scope, generation_id) INCLUDE (generation_chunks, generation_tokens) WHERE ordinal = 0`)
     })
+  }
+
+  // Each legacy generation was written atomically. Check its first chunk
+  // through the existing index, then migrate one document per guarded
+  // transaction. A restart resumes from the remaining generations.
+  async backfillStats(documents) {
+    const eligible = `d.scope=$1 AND d.status='ready' AND d.retired_at IS NULL
+      AND d.rebuild_generation_id IS NULL AND d.parsed_text IS NOT NULL`
+    const { rows } = await this.read(`SELECT d.id,c.generation_id FROM ${documents} d
+      JOIN ${this.chunks} c ON c.scope=d.scope AND c.document_id=d.id
+        AND c.generation_id=coalesce(d.active_generation_id,d.id) AND c.ordinal=0
+      WHERE ${eligible} AND c.document_chunks IS NULL`, [this.scope])
+    for (const { id, generation_id: generation } of rows) {
+      await this.transaction(async client => {
+        const { rows: [doc] } = await client.query(`SELECT d.parsed_text FROM ${documents} d
+          WHERE ${eligible} AND d.id=$2 AND coalesce(d.active_generation_id,d.id)=$3 FOR UPDATE`,
+          [this.scope, id, generation])
+        if (!doc) return
+        const parts = await this.sections(client, generation)
+        if (!parts.length || parts.some(p => p.stats)) return
+        annotateChunks(parts, doc.parsed_text)
+        const { totalChunks, totalCharacters, totalLines } = parts[0].stats
+        const result = await client.query(`UPDATE ${this.chunks} c SET
+            document_chunks=$4,document_characters=$5,document_lines=$6,
+            chunk_characters=s.chars,start_line=s.first_line,end_line=s.last_line
+          FROM unnest($7::int[], $8::int[], $9::int[]) WITH ORDINALITY AS s(chars,first_line,last_line,n)
+          WHERE c.scope=$1 AND c.document_id=$2 AND c.generation_id=$3
+            AND c.ordinal=s.n-1 AND c.document_chunks IS NULL`,
+          [this.scope, id, generation, totalChunks, totalCharacters, totalLines,
+            parts.map(p => p.stats.chunkCharacters), parts.map(p => p.stats.startLine), parts.map(p => p.stats.endLine)])
+        if (result.rowCount !== parts.length) throw new Error('知识库历史分块统计校验失败')
+      })
+    }
   }
 
   async migrate(documents, parse) {
@@ -140,12 +179,18 @@ export class PostgresChunks {
         const ordinal = start + index
         return { ordinal, chunk_id: generation + '/' + ordinal, locator: JSON.stringify(chunk.locator),
           page: chunk.page, chunk_role: chunk.role, start_offset: chunk.start, end_offset: chunk.end,
+          document_chunks: chunk.stats?.totalChunks, document_characters: chunk.stats?.totalCharacters,
+          chunk_characters: chunk.stats?.chunkCharacters, document_lines: chunk.stats?.totalLines,
+          start_line: chunk.stats?.startLine, end_line: chunk.stats?.endLine,
           parent_chunk_id: chunk.parentOrdinal === undefined ? null : generation + '/' + chunk.parentOrdinal, token_count: words.length, term_freq: frequencies }
       })
       await client.query(`INSERT INTO ${this.chunks}
-        (scope, library_id, document_id, generation_id, ordinal, chunk_id, locator, page, token_count, term_freq, chunk_role, parent_chunk_id, start_offset, end_offset)
-        SELECT $1,$2,$3,$4,ordinal,chunk_id,locator,page,token_count,term_freq,chunk_role,parent_chunk_id,start_offset,end_offset FROM jsonb_to_recordset($5::jsonb)
-        AS x(ordinal integer,chunk_id text,locator text,page integer,token_count integer,term_freq jsonb,chunk_role text,parent_chunk_id text,start_offset integer,end_offset integer)`,
+        (scope, library_id, document_id, generation_id, ordinal, chunk_id, locator, page, token_count, term_freq, chunk_role, parent_chunk_id, start_offset, end_offset,
+          document_chunks,document_characters,chunk_characters,document_lines,start_line,end_line)
+        SELECT $1,$2,$3,$4,ordinal,chunk_id,locator,page,token_count,term_freq,chunk_role,parent_chunk_id,start_offset,end_offset,
+          document_chunks,document_characters,chunk_characters,document_lines,start_line,end_line FROM jsonb_to_recordset($5::jsonb)
+        AS x(ordinal integer,chunk_id text,locator text,page integer,token_count integer,term_freq jsonb,chunk_role text,parent_chunk_id text,start_offset integer,end_offset integer,
+          document_chunks integer,document_characters integer,chunk_characters integer,document_lines integer,start_line integer,end_line integer)`,
         [this.scope, doc.libraryId, doc.id, generation, JSON.stringify(data)])
       // JSON strings preserve NUL and unpaired UTF-16 code units from older
       // uploads, which PostgreSQL TEXT or JSONB cannot round-trip.
@@ -163,7 +208,7 @@ export class PostgresChunks {
   }
 
   async sections(client, generation) {
-    const { rows } = await client.query(`SELECT c.locator,c.page,c.chunk_role,c.parent_chunk_id,c.start_offset,c.end_offset,b.body FROM ${this.chunks} c
+    const { rows } = await client.query(`SELECT ${sectionColumns} FROM ${this.chunks} c
       JOIN ${this.bodies} b USING (scope,chunk_id)
       WHERE c.scope = $1 AND c.generation_id = $2 ORDER BY c.ordinal`, [this.scope, generation])
     return rows.map(section)
@@ -314,7 +359,7 @@ export class PostgresChunks {
   }
   async hydrate(keys) {
     if (!keys.length) return new Map()
-    const { rows } = await this.read(`SELECT c.chunk_id,c.locator,c.page,c.chunk_role,c.parent_chunk_id,c.start_offset,c.end_offset,b.body FROM ${this.chunks} c
+    const { rows } = await this.read(`SELECT c.chunk_id,${sectionColumns} FROM ${this.chunks} c
       JOIN ${this.bodies} b USING (scope,chunk_id)
       WHERE c.scope = $1 AND c.chunk_id = ANY($2::text[])`, [this.scope, keys])
     return new Map(rows.map((r) => [r.chunk_id, section(r)]))
@@ -326,7 +371,15 @@ function sameSections(copy, source) {
     v.text === source[i].text && v.page === source[i].page && v.locator === source[i].locator && v.role === source[i].role && v.parentOrdinal === source[i].parentOrdinal && v.start === source[i].start && v.end === source[i].end)
 }
 
+const sectionColumns = `c.locator,c.page,c.chunk_role,c.parent_chunk_id,c.start_offset,c.end_offset,
+  c.document_chunks,c.document_characters,c.chunk_characters,c.document_lines,c.start_line,c.end_line,b.body`
+
 function section(row) {
-  return { text: row.body, locator: JSON.parse(row.locator), ...(row.chunk_role ? { role: row.chunk_role, start: row.start_offset, end: row.end_offset } : {}),
+  return { text: row.body, locator: JSON.parse(row.locator), ...(row.chunk_role ? { role: row.chunk_role } : {}),
+    ...(row.start_offset != null ? { start: row.start_offset, end: row.end_offset } : {}),
+    ...(row.document_chunks != null ? { stats: {
+      totalChunks: row.document_chunks, totalCharacters: row.document_characters, chunkCharacters: row.chunk_characters,
+      totalLines: row.document_lines, ...(row.start_line != null ? { startLine: row.start_line, endLine: row.end_line } : {}),
+    } } : {}),
     ...(row.parent_chunk_id ? {parentOrdinal: Number(row.parent_chunk_id.split('/')[1])} : {}), ...(row.page === null ? {} : { page: row.page }) }
 }

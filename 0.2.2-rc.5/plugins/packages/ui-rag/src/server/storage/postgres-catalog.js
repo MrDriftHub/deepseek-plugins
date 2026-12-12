@@ -260,6 +260,7 @@ export class PostgresCatalog {
       }
       return loaded
     })
+    await this.chunks.backfillStats(tables.documents)
     this.records = records
     this.libraries = this.table('libraries', records.libraries)
     this.docs = this.table('documents', records.documents)
@@ -285,9 +286,45 @@ export class PostgresCatalog {
   }
 
   async saveParsedText(doc, text) {
-    await this.chunks.read(`UPDATE ${this.tables.documents} SET parsed_text=$4
+    const saved = await this.chunks.read(`UPDATE ${this.tables.documents} SET parsed_text=$4
       WHERE scope=$1 AND id=$2 AND digest=$3 AND parsed_text IS NULL`,
     [this.scope, doc.id, encode(doc.digest), text])
+    if (!saved.rowCount) return this.readParsedText(doc, undefined, 0, 2_100_000)
+  }
+
+  async parsedCharacters(doc) {
+    const { rows } = await this.chunks.read(`SELECT char_length(parsed_text) AS characters
+      FROM ${this.tables.documents} WHERE scope=$1 AND id=$2 AND digest=$3`,
+    [this.scope, doc.id, encode(doc.digest)])
+    return rows[0]?.characters ?? undefined
+  }
+
+  // Locate the line range in PostgreSQL so even a very large document only
+  // sends the requested character window and counters back to the Host.
+  async readWindow(doc, page, { startLine, endLine, offset, limit }) {
+    const { rows } = await this.chunks.read(`WITH source AS MATERIALIZED (
+        SELECT CASE WHEN $4::int IS NULL THEN parsed_text ELSE split_part(parsed_text,chr(12),$4) END AS body
+        FROM ${this.tables.documents} WHERE scope=$1 AND id=$2 AND digest=$3 AND parsed_text IS NOT NULL
+      ), lines AS MATERIALIZED (
+        SELECT body, char_length(body) AS n,
+          CASE WHEN $5::int > 1 OR $6::int IS NOT NULL THEN string_to_array(translate(body,chr(12),chr(10)),chr(10)) END AS parts
+        FROM source
+      ), bounds AS (
+        SELECT body, n, CASE WHEN n=0 THEN 0 ELSE coalesce(cardinality(parts),
+          n-char_length(translate(body,chr(10)||chr(12),''))+1) END AS total,
+          CASE WHEN $5=1 THEN 0 ELSE least(n,1+char_length(array_to_string(parts[1:$5-1],chr(10)))) END AS lo,
+          CASE WHEN $6 IS NULL OR $6>=cardinality(parts) THEN n
+            ELSE char_length(array_to_string(parts[1:$6],chr(10))) END AS hi
+        FROM lines
+      ), selected AS (
+        SELECT n,total,hi-lo AS length,substring(body FROM lo+1 FOR least($7::int,hi-lo)) AS prefix,
+          substring(body FROM lo+1+$7 FOR least($8::int,greatest(0,hi-lo-$7))) AS result,
+          CASE WHEN lo+$7+$8<hi THEN substring(body FROM lo+1+$7+$8 FOR 1) ELSE '' END AS following
+        FROM bounds
+      ) SELECT n AS "totalCharacters",total AS "totalLines",length,result AS text,right(prefix,1) AS previous,following,
+        char_length(prefix)-char_length(translate(prefix,chr(10)||chr(12),'')) AS skipped FROM selected`,
+    [this.scope, doc.id, encode(doc.digest), page ?? null, startLine, endLine ?? null, offset, limit])
+    return rows[0]
   }
 
   async readParsedText(doc, page, offset, limit) {

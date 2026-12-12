@@ -89,6 +89,7 @@ function sendOriginal(res, { doc, bytes }, disposition) {
 // Only the content request reads the document. The reader shell, revision
 // checks, assets and downloads are separate routes. PDF paging happens locally.
 function servePreview(res, service, { actor, check, signal }, resolveDocument) {
+  let renderedDoc
   return observe(service, 'read', 'preview', signal, async metrics => {
     metrics.stage = 'authorize'
     const doc = resolveDocument()
@@ -102,6 +103,7 @@ function servePreview(res, service, { actor, check, signal }, resolveDocument) {
       return send(res, 200, { text })
     }
     const source = await service.original(actor, doc.id, check, signal)
+    if (format === 'markup' || format === 'pdf') renderedDoc = source.doc
     if (format === 'markup') {
       const markup = await renderDocument(doc.name, source.bytes, signal)
       check()
@@ -111,6 +113,11 @@ function servePreview(res, service, { actor, check, signal }, resolveDocument) {
     }
     if (format === 'text') metrics.characters = characters(new TextDecoder().decode(source.bytes))
     sendOriginal(res, source, 'inline')
+  }, async event => {
+    // The viewer receives the complete document. For HTML/PDF count the indexed
+    // text of this revision, never markup or binary bytes. No extra parsing.
+    event.hasMore = false
+    if (renderedDoc) event.characters = await service.parsedCharacters(renderedDoc)
   })
 }
 

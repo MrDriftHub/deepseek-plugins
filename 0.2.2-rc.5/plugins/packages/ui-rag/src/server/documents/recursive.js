@@ -47,8 +47,8 @@ function locate(anchors, offset) {
   return anchors[low]
 }
 
-export function splitRecursiveBody(body, config) {
-  const parts = splitWindows(body, config)
+export function splitRecursiveBody(body, config, positions = false) {
+  const parts = splitWindows(body, config, 0, positions || config.strategy === 'parent-child')
   if (config.strategy !== 'parent-child') return parts
   const children = []
   for (const [index, parent] of parts.entries()) {

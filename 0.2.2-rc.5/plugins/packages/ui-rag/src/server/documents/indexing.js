@@ -1,5 +1,6 @@
 import { defaultChunking, generationOf, newId, requireValue, importFailure } from '../state.js'
 import { observe } from '../events.js'
+import { annotateChunks } from './chunk-stats.js'
 import { embed, indexKey } from '../vectors/embeddings.js'
 import { ledgerStore } from '../vectors/access.js'
 
@@ -100,13 +101,16 @@ async function build(service, id, signal, checkImport, metrics) {
       stage = '保存解析正文'
       await service.writer.run(async () => {
         requireValue(currentTask(), 409, '文档已更新')
-        if (service.repo.metadata) await service.repo.metadata.saveParsedText(doc, parsed.parsedText)
+        let existing
+        if (service.repo.metadata) existing = await service.repo.metadata.saveParsedText(doc, parsed.parsedText)
         else {
           const current = service.repo.docs.get(id)
+          existing = current.parsedText
           if (!current.parsedText) await service.repo.docs.put(id, { ...current, parsedText: parsed.parsedText })
         }
         stage = '保存文本分块'
-        chunks = parsed.chunks
+        const body = existing ?? parsed.parsedText
+        chunks = annotateChunks(parsed.chunks, body, body === parsed.parsedText)
         await service.chunks.put(generation, chunks, doc)
       })
     }

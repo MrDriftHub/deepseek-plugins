@@ -15,7 +15,12 @@
 .rag-eval .re-monitor-event [data-status="degraded"] { color: var(--dsw-alias-state-warning-primary, var(--amber)); }
 .rag-eval .re-monitor-event [data-status="cancelled"] { color: var(--muted); }
 .rag-eval .re-monitor-table th:first-child { width: 22%; }
-.rag-eval .re-monitor-table th:nth-child(6) { width: 16%; }
+.rag-eval .re-monitor-table th:nth-last-child(2) { width: 16%; }
+.rag-eval .re-monitor-table:not([data-kind="index"]) th:first-child { width: 19%; }
+.rag-eval .re-monitor-table:not([data-kind="index"]) th:nth-child(3) { width: 14%; }
+.rag-eval .re-monitor-table th[data-re-tip] { cursor: help; }
+.rag-eval[data-medium]:not([data-compact]) .re-monitor-table :is(th,td) { padding-inline: 6px; }
+.rag-eval[data-medium]:not([data-compact]) .re-monitor-table :is(th,td):last-child { width: 58px; }
 .rag-eval .re-monitor-table th { white-space: normal; }
 .rag-eval .re-monitor-event { cursor: pointer; }
 .rag-eval .re-monitor-event:hover, .rag-eval .re-monitor-event[data-expanded] { background: var(--soft); }

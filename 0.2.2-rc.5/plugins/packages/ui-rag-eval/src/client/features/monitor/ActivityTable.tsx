@@ -8,9 +8,9 @@ import type { Activity, Kind } from './events'
 export const duration = (n: number) => n > 0 && n < 0.01 ? '<0.01' : Number(n.toFixed(2))
 const countKeys = ['text', 'vector', 'fusion', 'rerank'] as const
 const columns: Record<Kind, Key[]> = {
-  search: ['monitorSource', 'method', 'monitorReturned'],
+  search: ['monitorSource', 'monitorToolName', 'method', 'monitorReturned'],
   index: ['monitorStrategy', 'monitorChunks', 'monitorVectors'],
-  read: ['monitorSource', 'monitorCharacters', 'monitorHasMore'],
+  read: ['monitorSource', 'monitorToolName', 'monitorCharacters', 'monitorHasMore'],
 }
 
 function Details({ item, t, source }: { item: Activity, t: Translate, source: string }) {
@@ -51,9 +51,9 @@ interface RowProps {
 function Row({ item, t, expanded, toggle }: RowProps) {
   const time = date(Date.parse(item.timestamp))
   const source = t(item.kind === 'read' ? readSourceKey(item.source) : monitorKey(item.source))
-  const cells = item.kind === 'search' ? [source, item.mode && t(monitorKey(item.mode)), item.counts?.returned]
+  const cells = item.kind === 'search' ? [source, item.tool, item.mode && t(monitorKey(item.mode)), item.counts?.returned]
     : item.kind === 'index' ? [item.strategy && t(monitorKey(item.strategy)), item.chunks, item.vectors]
-    : [source, item.characters, item.hasMore == null ? undefined : t(item.hasMore ? 'monitorYes' : 'monitorNo')]
+    : [source, item.tool, item.characters, item.hasMore == null ? undefined : t(item.hasMore ? 'monitorYes' : 'monitorNo')]
   const id = 're-record-' + item.requestId
   return <>
     <tr className="re-monitor-event" data-expanded={expanded || undefined} onClick={toggle}>
@@ -66,15 +66,19 @@ function Row({ item, t, expanded, toggle }: RowProps) {
         <Icon name="next" />
       </button></td>
     </tr>
-    {expanded && <tr id={id} className="re-monitor-extra"><td colSpan={7}><Details item={item} t={t} source={source} /></td></tr>}
+    {expanded && <tr id={id} className="re-monitor-extra"><td colSpan={columns[item.kind].length + 4}><Details item={item} t={t} source={source} /></td></tr>}
   </>
 }
 
 export function ActivityTable({ t, label, kind, items }: { t: Translate; label: string; kind: Kind; items: Activity[] }) {
   const [expanded, setExpanded] = useState<string>()
   const headers: Key[] = ['monitorTime', ...columns[kind], 'monitorStatus', 'latency', 'monitorDetails']
-  return <table className="re-monitor-table" aria-label={label}>
-    <thead><tr>{headers.map(key => <th key={key} scope="col">{t(key)}</th>)}</tr></thead>
+  return <table className="re-monitor-table" aria-label={label} data-kind={kind}>
+    <thead><tr>{headers.map(key => {
+      const hint = key === 'monitorHasMore' ? t('monitorHasMoreHint')
+        : key === 'monitorCharacters' ? t('monitorCharactersHint') : undefined
+      return <th key={key} scope="col" data-re-tip={hint} tabIndex={hint ? 0 : undefined} aria-description={hint}>{t(key)}</th>
+    })}</tr></thead>
     <tbody>{items.map(item => <Row key={item.requestId} item={item} t={t} expanded={expanded === item.requestId}
       toggle={() => setExpanded(previous => previous === item.requestId ? undefined : item.requestId)} />)}
     </tbody>

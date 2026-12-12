@@ -20,6 +20,7 @@ const record = z.discriminatedUnion('kind', [
   base.extend({
     kind: z.literal('search'),
     source: z.enum(['web', 'tool', 'evaluation']),
+    characters: count.optional(),
     scope: z.enum(['library', 'filtered', 'enabled']),
     mode: z.enum(['text', 'vector', 'hybrid']).optional(),
     dimension: count.optional(),
@@ -74,7 +75,7 @@ const pageNumber = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.int()
 const parameters = z.strictObject({
   libraryId: z.uuid().optional(),
   kind: z.enum(kinds).default('search'),
-  source: z.enum(['all', ...readSources]).optional(),
+  source: z.enum(['all', 'aiSearch', ...readSources]).optional(),
   window: z.enum(Object.keys(windows)).default('24h'),
   status: z.enum(['all', ...base.shape.status.options]).default('all'),
   page: pageNumber.default(1),
@@ -88,14 +89,30 @@ export function parseQuery(searchParams) {
   return parameters.safeParse(input).data
 }
 
+// A tool search that returned passages is also a read. Keep one journal entry,
+// one request ID and the same access scope in both views.
+function returnedPassages(item) {
+  return item.kind === 'search' && item.source === 'tool' && item.counts.returned > 0 &&
+    (item.status === 'success' || item.status === 'degraded')
+}
+
+function activity({ libraryId, ...item }, kind) {
+  if (item.source !== 'tool') return item
+  if (item.kind === 'read') return { ...item, tool: 'rag_read' }
+  if (kind === 'read') return { ...item, kind, source: 'aiSearch', tool: 'rag_search', hasMore: false }
+  return { ...item, tool: 'rag_search' }
+}
+
 export function report(records, { kind, window, libraryId, source = 'all', status, page, pageSize }, now = Date.now()) {
   const from = new Date(now - windows[window]).toISOString()
   const summary = { total: 0, success: 0, degraded: 0, failed: 0, cancelled: 0, averageMs: 0, p95Ms: 0 }
   const durations = [], selected = []
   let sum = 0
   for (const item of records) {
-    if (item.kind !== kind || item.timestamp < from || (libraryId && item.libraryId !== libraryId)) continue
-    if (source !== 'all' && item.source !== source) continue
+    if (item.timestamp < from || (libraryId && item.libraryId !== libraryId)) continue
+    const passageRead = kind === 'read' && returnedPassages(item)
+    if (item.kind !== kind && !passageRead) continue
+    if (source !== 'all' && (passageRead ? 'aiSearch' : item.source) !== source) continue
     summary.total++
     summary[item.status]++
     sum += item.durationMs
@@ -112,6 +129,6 @@ export function report(records, { kind, window, libraryId, source = 'all', statu
   const total = selected.length
   const current = Math.min(page, Math.max(1, Math.ceil(total / pageSize)))
   const events = selected.slice((current - 1) * pageSize, current * pageSize)
-    .map(({ libraryId, ...item }) => item)
+    .map(item => activity(item, kind))
   return { page: current, pageSize, total, summary, events }
 }

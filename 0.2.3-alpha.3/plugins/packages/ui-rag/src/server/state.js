@@ -104,6 +104,10 @@ const library = z.object({
     .optional(),
 })
 const section = z.object({ text: word, locator: word, page: z.number().optional(),
+  stats: z.object({
+    totalCharacters: z.int().nonnegative(), totalLines: z.int().nonnegative(), totalChunks: z.int().nonnegative(),
+    chunkCharacters: z.int().nonnegative(), startLine: z.int().positive().optional(), endLine: z.int().positive().optional(),
+  }).optional(),
   role: z.enum(['parent','child']).optional(), parentOrdinal: z.number().int().nonnegative().optional(),
   start: z.number().int().nonnegative().optional(), end: z.number().int().nonnegative().optional() })
 const doc = z.object({
@@ -169,7 +173,11 @@ const rerankSchema = z.object({
   address: word,
   secret: word,
 })
+export const promptSchema = z.object({
+  text: z.string().max(4000).regex(/^[^\0]*$/).trim(),
+})
 export const defaults = {
+  prompt: { text: '' },
   chunking: defaultChunking,
   rerank: defaultRerank,
   model: { provider: 'openai', address: '', model: '', dimension: 0, secret: '' },
@@ -178,12 +186,14 @@ export const defaults = {
     mode: 'hybrid',
     vectorCandidates: 30,
     textCandidates: 30,
+    readMaxCharacters: 6000,
     limit: 6,
     fusion: 'rrf',
     vectorWeight: 50,
   },
 }
 const settings = z.object({
+  prompt: promptSchema.default(defaults.prompt),
   chunking: chunkingSchema.default(defaultChunking),
   rerank: rerankSchema.default(defaultRerank),
   namespace: id.nullable(),
@@ -212,6 +222,7 @@ const settings = z.object({
     mode: z.enum(['hybrid', 'vector', 'text']),
     vectorCandidates: z.number(),
     textCandidates: z.number(),
+    readMaxCharacters: z.int().min(1).max(100000).default(6000),
     limit: z.number(),
     fusion: z.enum(['rrf', 'weighted-rrf']),
     vectorWeight: z.number().min(0).max(100).default(50),

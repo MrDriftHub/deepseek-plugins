@@ -5,7 +5,7 @@ import type { MonitorKey } from '../../shared/monitor-locales'
 export const kinds = { retrieval: 'search', indexing: 'index', reading: 'read' } as const
 export const periods = ['1h', '24h', '7d'] as const
 export const statuses = ['success', 'degraded', 'failed', 'cancelled'] as const
-export const readSources = ['tool', 'preview', 'generation', 'report', 'plugin'] as const
+export const readSources = ['tool', 'aiSearch', 'preview', 'generation', 'report', 'plugin'] as const
 export type Kind = typeof kinds[MonitorTab]
 type Status = typeof statuses[number]
 
@@ -24,6 +24,7 @@ export interface Activity {
   durationMs: number
   status: Status
   source: MonitorKey
+  tool?: 'rag_read' | 'rag_search'
   stage: MonitorKey
   scope?: MonitorKey
   mode?: MonitorKey
