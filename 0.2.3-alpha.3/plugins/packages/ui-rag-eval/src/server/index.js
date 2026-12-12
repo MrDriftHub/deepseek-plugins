@@ -1,4 +1,5 @@
-import { openStore } from './postgres.js'
+import { openMonitor } from './monitor/events.js'
+import { openStore } from './storage/postgres.js'
 import { ensure, EvaluationError } from './protocol.js'
 import { Evaluation } from './service.js'
 import { evaluationTool } from './tools.js'
@@ -27,7 +28,7 @@ async function read(req, signal) {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8')) } catch { throw new EvaluationError(400, 'invalid') }
 }
 
-function handler(ctx, app) {
+function handler(ctx, execute) {
   return async (req, res, peer) => {
     const controller = new AbortController()
     const disconnect = () => { if (!res.writableEnded) controller.abort() }
@@ -41,11 +42,10 @@ function handler(ctx, app) {
       res.end(JSON.stringify(data))
     }
     try {
-      const body = await read(req, controller.signal)
-      send(200, await app.execute(peer, body, controller.signal))
+      send(200, await execute(peer, req, controller.signal))
     } catch (error) {
       if (error instanceof EvaluationError) send(error.status, { error: error.code })
-      else if ([401, 403, 404].includes(error.status)) send(403, { error: 'denied' })
+      else if ([401, 403, 404].includes(error?.status)) send(403, { error: 'denied' })
       else send(503, { error: 'unavailable' })
     } finally {
       res.off('close', disconnect)
@@ -62,9 +62,11 @@ export async function apply(ctx) {
     () => ({ llm: ctx.get('llm'), defaults: ctx.get('agentDefaultModel'), settings: ctx.get('globalModelSettings') }))
   ctx.effect(() => () => app.close(), 'ui-rag-eval: stop jobs and close storage')
   await app.runs.recover()
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/api/ui-rag-eval', auth: 'required', handler: handler(ctx, app),
-  }), 'ui-rag-eval: authenticated requests')
+  const register = (path, execute) => ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path, auth: 'required', handler: handler(ctx, execute),
+  }), 'ui-rag-eval: ' + path)
+  register('/api/ui-rag-monitor/events', await openMonitor(ctx, rag))
+  register('/api/ui-rag-eval', async (peer, req, signal) => app.execute(peer, await read(req, signal), signal))
   ctx.inject(['tools', 'platform.sessionOwnership.v1'], active => {
     active.effect(() => active.tools.register(evaluationTool(active, app)), 'ui-rag-eval: peer-bound operations')
   })

@@ -7,11 +7,15 @@ import { createHandler } from './http.js'
 import { KnowledgeBase } from './service.js'
 import { Imports } from './imports/queue.js'
 import { searchTool, readTool } from './tools.js'
+import { fileProjection } from './session-files.js'
 import { connectOriginals } from './documents/remote-originals.js'
 
 export const name = 'ui-rag'
 export const inject = ['storageDomain', 'credentials', 'webServer']
 export async function apply(ctx) {
+  ctx.inject(['sessionProjections'], async active => {
+    await active.sessionProjections.register(fileProjection)
+  })
   const repo = await openRepository(ctx.storageDomain, ctx.get('postgresPersistence'))
   let files, old
   try {

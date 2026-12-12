@@ -26,6 +26,8 @@
 
 交付镜像通过 `platform.subagentExecution.v1` 接入官方子 Agent 的创建、恢复和唤醒。子 Agent 使用各自的执行绑定，共用已验证主会话的账户 SSH 连接，初始目录须在该会话的工作区内。子 Agent 的工具审批显示在所属主会话。撤销账号时先排空派生运行，再关闭主会话的连接。升级已有部署时需同时更新本版镜像与插件归档。
 
+Web 查看子智能体历史时，中央服务根据官方会话头的父子关系追溯到已确认归属的主会话。`platform.sessionOwnership.v1.subagentHistory` 只提供当前账号可读的子会话与直接父会话 ID。打开历史不会启动子智能体，也不授予发送消息、中断、文件或终端权限。缺少上级会话、归属冲突或主会话已删除时拒绝读取。
+
 企业 Profile 为此入口设置 `officialProviders: true` 时，原生 Bash、文件工具、工作目录和交互终端可以沿用官方实现。Profile 在这些消费者所在的配置作用域内停用本地 `fs`、`shell`、`subprocess`、`sandbox` 提供方，由适配器提供同名服务。适配器沿用 `sandboxPolicy` 的默认模式。工具调用和原生目录校验携带绑定的 Agent，终端控制器从已经授权的 Agent 上下文选取提供方。缺少账号作用域的独立 HTTP 文件请求需要自己的授权和文件入口。
 
 Debian helper 提供真实的 Shell 和路径，当前会话授权及工作目录检查由原生终端接口负责，实际启动仍由该会话的 SSH 连接完成。探测结果只存于连接内存。取消或断线后，操作按连接错误处理，其他账号和会话的连接各自独立。
@@ -36,7 +38,9 @@ Debian helper 提供真实的 Shell 和路径，当前会话授权及工作目�
 
 ### 原生工作区与会话接口
 
-`central-session-state` 在所选中央数据库保存账号、工作区与会话的归属，发布 `platform.sessionOwnership.v1`。`central-workspace-controller` 通过 SSH 作用域校验目录并发布 `platform.workspaceOwnership.v1`。`central-session-controller` 消费这些状态，仅为已验证账号在自己的工作区创建会话，历史记录由启用的中央 `sessionPersistence` 保存。
+`central-session-state` 在所选中央数据库保存账号、工作区与会话的归属，发布 `platform.sessionOwnership.v1`。`central-workspace-controller` 通过 SSH 作用域校验目录并发布 `platform.workspaceOwnership.v1`。`central-session-controller` 消费这些状态，为已验证账号在自己的工作区创建会话，历史记录由启用的中央 `sessionPersistence` 保存。
+
+启用可选服务 `platform.ordinaryChat.v1` 时，登录用户可通过原生 `session/create` 发起普通会话。请求省略工作区、目录和会话 ID，平台生成会话 ID 并通过 `platform.workspaceOwnership.v1.ensureAccountHome` 校验或初始化账号主目录。会话记录归属该账号，标记为 `kind: ordinary`，不登记工作区。`platform.sessionOwnership.v1.isOrdinarySession(accountId, sessionId)` 可核对归属。普通会话的文件访问和预览限制在该账号的会话目录，禁止开启终端和派生执行。服务停用后保留历史，拒绝恢复普通会话的写入和执行。
 
 工作区重命名、移除、排序和会话顺序写入当前账号的中央工作区记录。记录保留稳定登录名，`platform.workspaceOwnership.v1.accountHome(accountId)` 向受信生命周期消费者提供已绑定目录，账号删除后仍可核对归档目标。登录名与持久绑定不符时拒绝执行。会话固定和归档沿用官方工作区服务保存的状态及其活动检查，收据和订阅只返回当前账号的数据。移除工作区登记会保留 Linux 目录、账号绑定、首次创建标记和会话记录。原账号可以继续打开历史会话，重新登记同一目录后可在工作区中找回这些会话。
 

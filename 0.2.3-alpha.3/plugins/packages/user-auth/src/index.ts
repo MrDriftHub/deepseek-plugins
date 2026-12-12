@@ -14,6 +14,9 @@ import type { UserIdentityService, PersonalSystemStatus, AuthAuthorization, Auth
 import { handleManagement } from './management.js'
 import { mountIdentityControl } from './control.js'
 import { publishAccountChange } from './revocation.js'
+import { accountAsset, type AccountSlotsV1 } from './appearance.js'
+
+export type { AccountSlotsV1 } from './appearance.js'
 
 export { Config, AuthCore, AuthError, DesktopAuthentication }
 export type { DesktopIdentity } from './desktop.js'
@@ -28,6 +31,36 @@ export const accountLifecycleKey = 'platform.accountLifecycle.v1'
 declare module '@deepseek-ai/cordis' {
   interface Context { userAuth: UserIdentityService; [accountLifecycleKey]: AccountLifecycleV1 }
   interface Events {
+    /**
+     * Provide the account title and icons.
+     * @param collect - Supply one static, public declaration synchronously.
+     * @mode emit
+     */
+    'user-auth/brand'(collect: (slot: AccountSlotsV1['brand']) => void): void
+    /**
+     * Provide the page background.
+     * @param collect - Supply one static, public declaration synchronously.
+     * @mode emit
+     */
+    'user-auth/background'(collect: (slot: AccountSlotsV1['background']) => void): void
+    /**
+     * Provide account color tokens.
+     * @param collect - Supply one static, public declaration synchronously.
+     * @mode emit
+     */
+    'user-auth/palette'(collect: (slot: AccountSlotsV1['palette']) => void): void
+    /**
+     * Provide disabled provider labels and icons.
+     * @param collect - Supply one static, public declaration synchronously.
+     * @mode emit
+     */
+    'user-auth/providers'(collect: (slot: AccountSlotsV1['providers']) => void): void
+    /**
+     * Provide the image in the existing illustration panel.
+     * @param collect - Supply one static, public declaration synchronously.
+     * @mode emit
+     */
+    'user-auth/visual'(collect: (slot: AccountSlotsV1['visual']) => void): void
     /**
      * Resolve the personal system after durable login identity is established.
      * @param identity - Verified public account and its active login session.
@@ -542,6 +575,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
       ['/auth/auth.js', '../public/auth.js', 'text/javascript; charset=utf-8'],
       ['/auth/account-interactions.js', '../public/account-interactions.js', 'text/javascript; charset=utf-8'],
       ['/auth/auth.css', './auth.css', 'text/css; charset=utf-8'],
+      ['/auth/appearance.css', '../public/appearance.css', 'text/css; charset=utf-8'],
     ]) assets.set(path!, { type: type!, body: await readFile(new URL(file!, import.meta.url)) })
     for (const file of ['renderer.js', 'code-fill.js', 'artwork.js', 'atlas.webp']) {
       assets.set('/auth/whale/' + file, { type: file.endsWith('.webp') ? 'image/webp' : 'text/javascript; charset=utf-8', body: await readFile(new URL('./auth-whale/' + file, import.meta.url)) })
@@ -567,12 +601,13 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
         }
         const asset = assets.get(path)
         if (asset !== undefined && (request.method === 'GET' || request.method === 'HEAD')) {
+          const body = accountAsset(active, path, asset.body)
           response.writeHead(200, {
             'content-type': asset.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
             'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
             'referrer-policy': 'no-referrer',
           })
-          response.end(request.method === 'HEAD' ? undefined : asset.body)
+          response.end(request.method === 'HEAD' ? undefined : body)
           return
         }
         const token = sessionCookie(request, cookieName)

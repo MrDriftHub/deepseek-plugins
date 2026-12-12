@@ -6,6 +6,7 @@ import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import { storageBackendServiceKey, type KvFacet, type KvUnit, type StorageBackend } from '@deepseek-ai/dsh-storage'
 import z from '@deepseek-ai/schemastery'
 import { assertAccountId } from './policy.js'
+import { SubagentHistory } from './subagent-history.js'
 import { parseShutdownQueue, type ShutdownQueue } from './shutdown-queue.js'
 import { EnvironmentError } from './types.js'
 
@@ -37,7 +38,10 @@ export interface SessionOwnershipV1 {
   readonly accountScopedCreates: boolean
   hasSessionHistory(accountId: string): boolean
   sessionIds(accountId: string): readonly string[]
+  /** Child and immediate parent, exclusively for non-activating history reads. */
+  subagentHistory(accountId: string): Iterable<readonly [string, string]>
   ownsSession(accountId: string, sessionId: string): boolean
+  isOrdinarySession(accountId: string, sessionId: string): boolean
   /** Central runtime callers must already hold an authenticated Agent or Session capability. */
   accountOfSession(sessionId: string): string | undefined
   sessionIdsForWorkspace(accountId: string, workspaceId: string): readonly string[]
@@ -45,12 +49,11 @@ export interface SessionOwnershipV1 {
   sessionIdsAtPath(accountId: string, cwd: string): readonly string[]
 }
 
-interface SessionOwner {
+type SessionOwner = {
   readonly accountId: string
-  readonly workspaceId: string
   readonly cwd: string
   readonly ready: boolean
-}
+} & ({ readonly kind: 'ordinary'; readonly workspaceId?: never } | { readonly kind?: never; readonly workspaceId: string })
 export interface SessionDeletionReceipt {
   readonly accountId: string
   readonly deletion: 'deleting' | 'deleted'
@@ -65,9 +68,10 @@ const unitName = 'dsh_central_session_ownership'
 
 function persistedOwner(value: unknown): SessionOwner {
   if (value === null || typeof value !== 'object') throw unavailable()
-  const { accountId, workspaceId, cwd, ready } = value as Record<string, unknown>
-  if (typeof accountId !== 'string' || typeof workspaceId !== 'string' || workspaceId === ''
-    || typeof cwd !== 'string' || !cwd.startsWith('/') || typeof ready !== 'boolean') throw unavailable()
+  const { kind, accountId, workspaceId, cwd, ready } = value as Record<string, unknown>
+  if (typeof accountId !== 'string' || typeof cwd !== 'string' || !cwd.startsWith('/') || typeof ready !== 'boolean') throw unavailable()
+  if (kind === 'ordinary' && workspaceId === undefined) return { accountId: assertAccountId(accountId), kind, cwd, ready }
+  if (kind !== undefined || typeof workspaceId !== 'string' || workspaceId === '') throw unavailable()
   return { accountId: assertAccountId(accountId), workspaceId, cwd, ready }
 }
 
@@ -92,6 +96,7 @@ function matches(header: SessionHeader | undefined, sessionId: string, owner: Se
 
 /** Only durable ready rows contribute to Remote permissions or browser projections. */
 export class CentralSessionDirectory {
+  private history?: SubagentHistory
   private readonly accounts = new Map<string, Set<string>>()
   private tail: Promise<void> = Promise.resolve()
   private failed = false
@@ -104,7 +109,7 @@ export class CentralSessionDirectory {
     private readonly unit: KvUnit,
     private readonly owners: Map<string, SessionOwner>,
     private readonly deletions: Map<string, SessionDeletionReceipt>,
-    private readonly changed: () => void,
+    private readonly notify: () => void,
     private readonly providerAvailable: () => boolean,
     private readonly shutdownQueues: Map<string, StoredShutdownQueue>,
   ) {
@@ -159,17 +164,42 @@ export class CentralSessionDirectory {
     }
   }
 
-  activate(ctx: Context): void {
+  private changed(): void {
+    this.history?.invalidate()
+    this.notify()
+  }
+
+  async activate(ctx: Context): Promise<void> {
     this.assertReadable()
     if (this.producing) throw unavailable()
+    const history = new SubagentHistory((id, cwd) => {
+      const owner = this.owners.get(id)
+      return owner?.ready && owner.workspaceId !== undefined && owner.cwd === cwd ? owner.accountId : undefined
+    }, id => this.owners.has(id) || this.deletions.has(id))
+    // Subscribe before the single startup scan so a short-lived child cannot fall in the gap.
+    ctx.on('session/created', session => {
+      if (ctx.sessions.get(session.id) === session && history.observe(session.header) && this.history === history) {
+        this.changed()
+      }
+    }, { global: true })
+    for (const session of ctx.sessions.list()) history.observe(session.header)
+    for (const stored of await ctx.sessionPersistence.list()) history.observe(stored.header)
+    ctx.fiber.assertActive()
+    this.assertReadable()
     ctx.effect(() => {
+      this.history = history
       this.producing = true
       this.changed()
       return () => {
+        this.history = undefined
         this.producing = false
         this.changed()
       }
     }, 'central session creation authority')
+  }
+
+  subagentParent(accountId: string, sessionId: string): string | undefined {
+    return this.readable ? this.history?.parents(accountId)?.get(sessionId) : undefined
   }
 
   projection(): SessionOwnershipV1 {
@@ -182,15 +212,21 @@ export class CentralSessionDirectory {
         return directory.ids(accountId).length > 0
       },
       sessionIds: (accountId: string) => directory.ids(accountId),
+      subagentHistory: (accountId: string) => directory.readable
+        ? directory.history?.parents(accountId)?.entries() ?? [] : [],
       ownsSession: (accountId: string, sessionId: string) => directory.record(accountId, sessionId) !== undefined,
+      isOrdinarySession: (accountId: string, sessionId: string) => directory.record(accountId, sessionId)?.kind === 'ordinary',
       accountOfSession: (sessionId: string) => {
         const row = directory.readable ? directory.owners.get(sessionId) : undefined
         return row?.ready ? row.accountId : undefined
       },
       sessionIdsForWorkspace: (accountId: string, workspaceId: string) => directory.ids(accountId)
-        .filter(sessionId => directory.owners.get(sessionId)?.workspaceId === workspaceId),
+        .filter(sessionId => !!workspaceId && directory.owners.get(sessionId)?.workspaceId === workspaceId),
       sessionIdsAtPath: (accountId: string, cwd: string) => directory.ids(accountId)
-        .filter(sessionId => directory.owners.get(sessionId)?.cwd === cwd),
+        .filter(sessionId => {
+          const row = directory.owners.get(sessionId)
+          return row?.kind !== 'ordinary' && row?.cwd === cwd
+        }),
     })
   }
 
@@ -200,11 +236,12 @@ export class CentralSessionDirectory {
     return row?.ready && row.accountId === accountId ? { ...row } : undefined
   }
 
-  reserve(sessionId: string, accountId: string, workspaceId: string, cwd: string): Promise<void> {
+  reserve(sessionId: string, accountId: string, workspaceId: string | undefined, cwd: string): Promise<void> {
     assertAccountId(accountId)
     return this.mutate(async () => {
       if (this.owners.has(sessionId) || this.deletions.has(sessionId)) throw unavailable()
-      await this.persist(sessionId, { accountId, workspaceId, cwd, ready: false })
+      const target = workspaceId === undefined ? { kind: 'ordinary' as const } : { workspaceId }
+      await this.persist(sessionId, persistedOwner({ accountId, ...target, cwd, ready: false }))
     })
   }
 
@@ -293,7 +330,7 @@ export class CentralSessionDirectory {
   recordShutdownQueue(queue: ShutdownQueue): Promise<void> {
     this.assertReadable()
     const owner = this.record(queue.accountId, queue.sessionId)
-    if (owner?.workspaceId !== queue.workspaceId || owner.cwd !== queue.cwd) throw unavailable()
+    if (!owner || owner.kind !== queue.kind || owner.workspaceId !== queue.workspaceId || owner.cwd !== queue.cwd) throw unavailable()
     // Begin the KV operation in the signal handler, before the provider starts closing.
     // A second regular stop can begin before deletion of the prior mark settles.
     // Use a different key so that deletion cannot remove the new queue snapshot.

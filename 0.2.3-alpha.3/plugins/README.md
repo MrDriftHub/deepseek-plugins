@@ -16,11 +16,11 @@
 | [persistence-mongodb](packages/persistence-mongodb/README.md) | MongoDB 应用状态与会话持久化 | 基础候选 |
 | [fs-mongodb](packages/fs-mongodb/README.md) | MongoDB GridFS 文件与附件供应商 | 基础候选 |
 | [fs-s3](packages/fs-s3/README.md) | S3 兼容文件与附件供应商 | 基础候选 |
-| [ui-brand](packages/ui-brand/README.md) | 侧栏与新会话首页品牌 | 基础候选 |
+| [ui-brand](packages/ui-brand/README.md) | 方序主题，提供登录页、侧栏和对话首页外观及工作台明暗配色 | 基础候选 |
+| [ui-chat](packages/ui-chat/README.md) | 在侧栏文件夹旁提供「新建对话」，沿用原生会话与预览，按账号、日期和会话隔离文件 | 可选 |
 | [ui-data-management](packages/ui-data-management/README.md) | 归档和恢复个人会话，使用已安装后端支持的永久删除能力 | 可选 |
 | [ui-rag](packages/ui-rag/README.md) | 公共和私有知识库、文档导入、带原文引用的混合检索 | 可选 |
-| [ui-rag-eval](packages/ui-rag-eval/README.md) | 综合大屏、个人题集、批量生成、跨库测评、逐题报告 | 可选 |
-| [ui-rag-monitor](packages/ui-rag-monitor/README.md) | 检索、索引及读取的运行监测和阶段详情 | 可选 |
+| [ui-rag-eval](packages/ui-rag-eval/README.md) | 综合大屏、个人题集、批量生成、跨库测评、逐题对照与运行监测 | 可选 |
 | [ui-skills](packages/ui-skills/README.md) | 技能目录、发布、账户内安装与加载 | 可选 |
 | [tool_databases](packages/tool_databases/README.md) | PostgreSQL 连接、对象浏览、查询和图表 | 可选 |
 | [chart-image](packages/chart-image/README.md) | 在中央 Host 渲染 PNG/SVG，将文件写入当前会话的工作区 | 可选 |
@@ -60,9 +60,9 @@ node plugins/scripts/check-packages.mjs harness-patches
 | `chart-image` | [dsh-plugin-chart-image-0.2.3-alpha.3-1.0.5.tgz](../tgz/dsh-plugin-chart-image-0.2.3-alpha.3-1.0.5.tgz) |
 | `utils_prompt-enhancer` | [dsh-plugin-utils_prompt-enhancer-0.2.3-alpha.3-0.2.26.tgz](../tgz/dsh-plugin-utils_prompt-enhancer-0.2.3-alpha.3-0.2.26.tgz) |
 | `tool_databases` | [dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.38.tgz](../tgz/dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.38.tgz) |
+| `ui-chat` | [dsh-plugin-ui-chat-0.2.3-alpha.3-0.2.1.tgz](../tgz/dsh-plugin-ui-chat-0.2.3-alpha.3-0.2.1.tgz) |
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.3-alpha.3-0.1.4.tgz](../tgz/dsh-plugin-ui-data-management-0.2.3-alpha.3-0.1.4.tgz) |
-| `ui-rag` | [dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.40.tgz](../tgz/dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.40.tgz) |
-| `ui-rag-eval` | [dsh-plugin-ui-rag-eval-0.2.3-alpha.3-0.1.8.tgz](../tgz/dsh-plugin-ui-rag-eval-0.2.3-alpha.3-0.1.8.tgz) |
-| `ui-rag-monitor` | [dsh-plugin-ui-rag-monitor-0.2.3-alpha.3-0.1.1.tgz](../tgz/dsh-plugin-ui-rag-monitor-0.2.3-alpha.3-0.1.1.tgz) |
+| `ui-rag` | [dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.42.tgz](../tgz/dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.42.tgz) |
+| `ui-rag-eval` | [dsh-plugin-ui-rag-eval-0.2.3-alpha.3-0.1.12.tgz](../tgz/dsh-plugin-ui-rag-eval-0.2.3-alpha.3-0.1.12.tgz) |
 | `ui-skills` | [dsh-plugin-ui-skills-0.2.3-alpha.3-0.0.33.tgz](../tgz/dsh-plugin-ui-skills-0.2.3-alpha.3-0.0.33.tgz) |
 | `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.3-alpha.3-0.1.9.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.3-alpha.3-0.1.9.tgz) |

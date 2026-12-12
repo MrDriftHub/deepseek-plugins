@@ -17,6 +17,8 @@ interface SessionOwnershipV1 {
   readonly version: 1
   readonly accountScopedCreates: boolean
   sessionIds(accountId: string): readonly string[]
+  subagentHistory?(accountId: string): Iterable<readonly [string, string]>
+  isOrdinarySession?(accountId: string, sessionId: string): boolean
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -29,6 +31,7 @@ declare module '@deepseek-ai/cordis' {
 const workspaceOwnership = 'platform.workspaceOwnership.v1'
 const workspaceExecution = 'platform.workspaceExecution.v1'
 const sessionOwnership = 'platform.sessionOwnership.v1'
+const ordinaryChat = 'platform.ordinaryChat.v1'
 const attachmentAuthority = 'platform.attachmentScope.v1'
 const scheduleAvailability = 'platform.scheduleAvailability.v1'
 const directoryPickerAvailability = 'platform.directoryPickerAvailability.v1'
@@ -71,6 +74,17 @@ const ownWorkspaceSessionChanges: RemoteAccessRole<'session'> = {
 }
 const workspaceSessionCreation: RemoteAccessRole<'workspace'> = {
   name: 'workspace-session-creation', resource: 'workspace', actions: ['session/create'],
+}
+// Only an unaddressed native create may use the global binding. Explicit
+// directories and session identifiers must still pass their own resource checks.
+const ordinarySessionCreation: RemoteAccessRole<'global'> = {
+  name: 'account-ordinary-session-create', resource: 'global', actions: ['session/create'],
+}
+const createWithoutWorkspace: RemoteAccessCondition<'global'> = ({ args }) => {
+  if (args === undefined) return { kind: 'allow' }
+  const request = args.request as { workspaceId?: unknown; cwd?: unknown; sessionId?: unknown } | undefined
+  return request && request.workspaceId === undefined && request.cwd === undefined && request.sessionId === undefined
+    ? { kind: 'allow' } : { kind: 'deny', reason: 'ordinary-session-only' }
 }
 const ownedSession: RemoteAccessRole<'session'> = {
   name: 'owned-session', resource: 'session', actions: [
@@ -136,6 +150,25 @@ const accountSchedule: RemoteAccessRole<'global'> = {
 }
 const accountSessionFollow: RemoteAccessRole<'session'> = {
   name: 'account-session-follow', resource: 'session', actions: ['session/follow'],
+}
+// A child does not inherit the root's commands, file access, terminal or workspace membership.
+const subagentHistory: RemoteAccessRole<'session'> = {
+  name: 'account-subagent-history', resource: 'session',
+  actions: ['session/follow', 'session/page', 'session/events', 'session/projections'],
+}
+
+function directChildOf(parentSessionId: string): RemoteAccessCondition<'session'> {
+  return ({ action, resource, args }) => {
+    if (args === undefined) return { kind: 'allow' }
+    const request = args.request as { sessionId?: unknown; address?: {
+      kind?: unknown; parentSessionId?: unknown; childSessionId?: unknown
+    } } | undefined
+    const address = request?.address
+    const matches = action === 'session/projections'
+      ? request?.sessionId === resource.id
+      : address?.kind === 'subagent' && address.childSessionId === resource.id && address.parentSessionId === parentSessionId
+    return matches ? { kind: 'allow' } : { kind: 'deny', reason: 'unsupported-session-address' }
+  }
 }
 const accountSessionAttachment: RemoteAccessRole<'session'> = {
   name: 'account-session-attachment', resource: 'session', actions: ['session/attachment'],
@@ -252,6 +285,10 @@ export function apply(ctx: Context): void {
         : []
       const scopedCreate = sessions?.version === 1 && sessions.accountScopedCreates === true
       if (scopedCreate) bindings.push({ role: accountModelCatalog, resource: { kind: 'global' } })
+      const ordinary = ctx.get(ordinaryChat) as { version?: number } | undefined
+      if (scopedCreate && typeof sessions.isOrdinarySession === 'function' && ordinary?.version === 1) {
+        bindings.push({ role: ordinarySessionCreation, resource: { kind: 'global' }, condition: createWithoutWorkspace })
+      }
       const agentPresets = (ctx.get(agentPresetsAvailability) as { version?: number } | undefined)?.version === 1
       if (agentPresets) bindings.push({ role: accountAgentPresetCatalog, resource: { kind: 'global' } })
       const trajectoryAllowed = identity.authorization.role === 'admin' && identity.authorization.capabilities.includes('feature.trajectory')
@@ -277,6 +314,12 @@ export function apply(ctx: Context): void {
         if (scopedWorkspaceWrites) bindings.push({ role: ownedWorkspaceChanges, resource })
         if (scopedCreate) bindings.push({ role: workspaceSessionCreation, resource })
       }
+      if (scopedCreate && sessions.subagentHistory) {
+        for (const [child, parent] of sessions.subagentHistory(identity.user.id)) {
+          bindings.push({ role: subagentHistory, resource: { kind: 'session', id: child as SessionId },
+            condition: directChildOf(parent) })
+        }
+      }
       for (const id of sessionIds) {
         const resource = { kind: 'session' as const, id: id as SessionId }
         bindings.push({ role: ownedSession, resource })
@@ -290,7 +333,9 @@ export function apply(ctx: Context): void {
         if (scopedFileUpload) bindings.push({ role: accountSessionFileUpload, resource, condition: scopedBinaryUploadOnly })
         if (scopedFiles) bindings.push({ role: accountWorkspaceFiles, resource })
         if (scopedOffice) bindings.push({ role: accountOfficePreview, resource })
-        if (scopedTerminal) bindings.push({ role: accountSessionTerminal, resource })
+        if (scopedTerminal && !sessions?.isOrdinarySession?.(identity.user.id, id)) {
+          bindings.push({ role: accountSessionTerminal, resource })
+        }
       }
       return bindings
     },
@@ -298,6 +343,10 @@ export function apply(ctx: Context): void {
   ctx.on('platform/workspace-ownership-changed', () => ctx.remoteAccess.invalidate())
   ctx.on('platform/session-ownership-changed', () => ctx.remoteAccess.invalidate())
   ctx.on('user-auth/session-revoked', () => ctx.remoteAccess.invalidate())
+  ctx.inject([ordinaryChat], active => {
+    active.remoteAccess.invalidate()
+    active.effect(() => () => active.remoteAccess.invalidate())
+  })
   ctx.inject(['accountApprovals'], active => {
     active.remoteAccess.invalidate()
     active.effect(() => () => active.remoteAccess.invalidate())

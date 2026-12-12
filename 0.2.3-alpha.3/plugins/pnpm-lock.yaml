@@ -571,6 +571,8 @@ importers:
 
   packages/ui-brand: {}
 
+  packages/ui-chat: {}
+
   packages/ui-data-management: {}
 
   packages/ui-model:
@@ -685,12 +687,6 @@ importers:
         version: 4.6.6
 
   packages/ui-rag-eval:
-    dependencies:
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-
-  packages/ui-rag-monitor:
     dependencies:
       zod:
         specifier: 4.6.6

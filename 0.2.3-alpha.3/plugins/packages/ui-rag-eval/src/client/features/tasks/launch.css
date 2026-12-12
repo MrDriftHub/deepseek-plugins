@@ -1,0 +1,34 @@
+.rag-eval .re-tasks th:first-child { width: 24%; }
+.rag-eval .re-tasks th:nth-child(2) { width: 18%; }
+.rag-eval .re-tasks th:nth-child(3) { width: 17%; }
+.rag-eval .re-tasks th:nth-child(4) { width: 9%; }
+.rag-eval .re-tasks th:nth-child(5) { width: 11%; }
+.rag-eval .re-scope-label { display: flex; align-items: baseline; gap: 8px; }
+.rag-eval .re-scope-label small:last-child { margin-left: auto; }
+.rag-eval .re-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 1220px) {
+  .rag-eval .re-tasks th:first-child { width: 21%; }
+  .rag-eval .re-tasks th:nth-child(2) { width: 16%; }
+}
+.rag-eval .re-launch .re-buttons small { margin-right: auto; }
+.rag-eval .re-launch .re-buttons .re-bones { display: block; width: 7em; margin: 3px 0; }
+.rag-eval .re-picks { min-width: 0; }
+.rag-eval .re-pick-tools, .rag-eval .re-pick-nav, .rag-eval .re-pick-list label {
+  display: flex; align-items: center; gap: 8px;
+}
+.rag-eval .re-pick-tools .re-search { flex: 1; width: auto; min-width: 0; }
+.rag-eval .re-pick-tools [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.rag-eval .re-pick-list { margin: 6px 0; min-height: 160px; }
+.rag-eval .re-pick-list > small { display: block; text-align: center; padding-top: 64px; }
+.rag-eval .re-pick-list label { padding: 0 6px; height: 32px; border-radius: 6px; cursor: pointer; }
+.rag-eval .re-pick-list label:hover { background: var(--soft); }
+.rag-eval .re-pick-list[aria-busy=true] label { background: transparent; cursor: progress; }
+.rag-eval .re-pick-list input { flex: none; width: 15px; height: 15px; accent-color: var(--accent); }
+.rag-eval .re-pick-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rag-eval .re-pick-list small { flex: none; margin-left: auto; }
+.rag-eval .re-pick-nav small:first-child { margin-right: auto; }
+.rag-eval .re-pick-nav .re-icon { min-height: 26px; height: 26px; width: 26px; }
+@media (max-width: 430px) {
+  .rag-eval .re-pair { grid-template-columns: minmax(0, 1fr); }
+  .rag-eval .re-launch .re-buttons { flex-wrap: wrap; }
+}

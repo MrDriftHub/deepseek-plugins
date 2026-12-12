@@ -62,7 +62,37 @@ Host 消费者通过 `userAuth.authorizeSession(sessionId, capability)` 或可�
 
 验收覆盖官方 Web Profile 登录和注册、管理员与普通成员的资源隔离、会话撤权，以及连接现有中央数据库和独立 SSH 执行机的双账号测试。
 
-自助改密需要当前密码，成功后撤销旧会话。登录注册复用官方 MIT 欢迎页鲸鱼渲染器与图集，构建保留源码摘要和许可证。
+自助改密需要当前密码，成功后撤销旧会话。未启用品牌插件时，登录注册复用官方 MIT 欢迎页鲸鱼渲染器与图集，构建保留源码摘要和许可证。
+
+## 公开账号页外观槽位
+
+登录、注册、系统准备和账号页由本插件渲染。桌面端登录卡片等宽分栏，680px 及以下沿用原有单栏。账号表单、密码显隐、找回提示、校验、提交、审核和跳转均由账号插件维护。主题不参与认证。
+
+独立 Host 插件通过 Cordis 同步事件填充各个槽位。每个事件只接收一个回调，提供方在回调中提交一次带有 `version: 1` 的静态对象。字段类型见导出的 `AccountSlotsV1`。各槽位可来自不同的插件。未提供、重复提交、值无效或监听器同步抛错时，仅对应槽位回到默认值。监听器随插件卸载撤销，刷新页面生效。登录页面和样式表按请求读取声明，请在插件启用期间返回稳定值。
+
+| 事件名 | 字段 | 未提供时 |
+| --- | --- | --- |
+| `user-auth/brand` | 应用名称 `name`（最多 48 字符）、图标 `icon` 和可选的 `touchIcon` | 原有页签与图标 |
+| `user-auth/background` | 卡片外的底色 `color` 或背景图 `src`，可同时设置 | 默认浅灰底 |
+| `user-auth/palette` | `colors` 对象，可逐项指定 `surface`、`text`、`muted`、`border`、`primary`、`hover`、`link` | 各项沿用默认值 |
+| `user-auth/providers` | `items` 数组，最多三项，每项包含唯一的 `id`、`label`（最多 32 字符）和可选的 `icon`。传空数组隐藏该组及分隔线 | Apple、Google、Meta 三个禁用按钮 |
+| `user-auth/visual` | `type: 'image'` 搭配 `src`，可选 `motion: 'none' 或 'drift'`、`position`（0 至 100 的整数，横向取景百分比）、`still`（低动态偏好下的静态替代图）。`type: 'none'` 仅留空右栏 | 账号插件自带动画 |
+
+```js
+ctx.on('user-auth/background', put => put({ version: 1, color: '#faf6ee' }))
+ctx.on('user-auth/visual', put => put({
+  version: 1, type: 'image', src: '/assets/scene.webp', motion: 'drift', position: 80,
+}))
+ctx.on('user-auth/providers', put => put({
+  version: 1, items: [{ id: 'enterprise', label: '企业账号', icon: '/assets/mark.svg' }],
+}))
+```
+
+供应商仅开放展示，保留禁用状态及原有提示。只支持账号密码认证，不能通过外观声明开通第三方登录。`id` 以小写英文字母开头，限 32 位小写字母、数字、下划线及连字符。名称和标签不能为空，禁止控制字符和尖括号。色值为六位十六进制，如 `#1a5b91`。
+
+图片由提供方公开发布为同源匿名静态资源，使用以单个斜杠开头的站内路径，最长 256 字符。目录名只用英文字母、数字、下划线或连字符，文件名可含点分隔的版本号。允许 PNG、SVG、WebP、AVIF、JPEG、JPG、ICO 和 GIF。禁止链接参数、锚点、路径转义及 `/auth/`、`/api/`、`/plugins/`、`/system/` 下的地址。系统开启减少动态效果时，关闭内置漂移动效。使用自身带动画的图片时需另提供静态 `still`。
+
+事件不传递请求、身份、输入内容和凭据。槽位不接受额外字段、布局、脚本、HTML、跳转链接或外部样式表。
 
 ## Model Experience
 

@@ -1,4 +1,5 @@
 /** Enterprise adapters for the public rc.3 execution services. */
+import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import { FileSystem, type FsTarget } from '@deepseek-ai/dsh-fs'
@@ -12,6 +13,43 @@ import { EnvironmentError } from './types.js'
 type ScopeFor = (caller: Context) => SshExecutionScope
 type SandboxModeSource = () => SandboxMode
 
+export interface OrdinaryToolFiles {
+  readonly root: string
+  readonly catalog?: { readonly path?: string }
+  readonly signal: AbortSignal
+}
+
+function outside(): never {
+  throw new EnvironmentError('EXECUTION_TARGET_MISMATCH', '普通对话只能访问本次对话目录中的普通文件和目录。')
+}
+
+function localPath(root: string, path: string, cwd?: string): string {
+  if (/[\\\0\r\n]/.test(path) || path.split('/').includes('..')) outside()
+  const absolute = posix.resolve(root, cwd ?? '.', path)
+  if (absolute !== root && !absolute.startsWith(root + '/')) outside()
+  return absolute
+}
+
+/** Do not trust displayPath, path prefixes alone, or the target of a
+ * previously resolved link. lstat also catches dangling links on creation. */
+async function checkedTarget(fs: FileSystem, files: OrdinaryToolFiles, path: string, signal = files.signal) {
+  const { root } = files
+  files.signal.throwIfAborted()
+  const base = await fs.resolve(root, { signal })
+  if (fs.processPath(base) !== root || (await fs.lstat(root, undefined, signal))?.type !== 'directory') outside()
+  if (path === root) return base
+  let parent = root
+  for (const component of posix.relative(root, path).split('/')) {
+    parent += '/' + component
+    const entry = await fs.lstat(parent, undefined, signal)
+    if (!entry) break
+    if (entry.type !== 'file' && entry.type !== 'directory') outside()
+  }
+  const target = await fs.resolve(path, { signal })
+  if (!fs.contains(base, target) || fs.processPath(target) !== path) outside()
+  return target
+}
+
 export function providerForScope<Key extends ExecutionProvider>(scope: SshExecutionScope, key: Key): Context[Key] {
   const provider = scope.context.get(key)
   if (provider === undefined) {
@@ -23,7 +61,8 @@ export function providerForScope<Key extends ExecutionProvider>(scope: SshExecut
 export class AccountFileSystem extends FileSystem {
   private readonly targets = new WeakMap<FsTarget, SshExecutionScope>()
 
-  constructor(ctx: Context, private readonly scopeFor: ScopeFor, private readonly mode: SandboxModeSource) {
+  constructor(ctx: Context, private readonly scopeFor: ScopeFor, private readonly mode: SandboxModeSource,
+    private readonly toolFiles: () => OrdinaryToolFiles | undefined = () => undefined) {
     super(ctx)
   }
 
@@ -31,7 +70,16 @@ export class AccountFileSystem extends FileSystem {
 
   async resolve(...args: Parameters<FileSystem['resolve']>) {
     const scope = this.scopeFor(this.ctx)
-    const target = await providerForScope(scope, 'fs').resolve(...args)
+    const fs = providerForScope(scope, 'fs')
+    const files = this.toolFiles()
+    let target: FsTarget
+    if (!files) target = await fs.resolve(...args)
+    else if (files.catalog && posix.resolve(files.root, args[1]?.cwd ?? '.', args[0]) !== files.root) {
+      target = await fs.resolve(...args)
+      if (fs.processPath(target) !== files.catalog.path) outside()
+    } else {
+      target = await checkedTarget(fs, files, localPath(files.root, args[0], args[1]?.cwd), args[1]?.signal)
+    }
     this.targets.set(target, scope)
     return target
   }
@@ -41,12 +89,38 @@ export class AccountFileSystem extends FileSystem {
     if (targets.some(target => this.targets.get(target) !== scope)) {
       throw new EnvironmentError('EXECUTION_TARGET_MISMATCH', 'File target does not belong to the selected SSH scope')
     }
-    return providerForScope(scope, 'fs')
+    const fs = providerForScope(scope, 'fs')
+    const files = this.toolFiles()
+    if (files) for (const target of targets) {
+      const path = fs.processPath(target)
+      if (files.catalog ? path !== files.root && files.catalog.path !== path : localPath(files.root, path) !== path) outside()
+    }
+    return fs
+  }
+
+  private async use<T>(targets: FsTarget[], write: boolean, operate: (fs: FileSystem) => Promise<T>): Promise<T> {
+    const fs = this.forTargets(...targets)
+    const files = this.toolFiles()
+    if (files?.catalog && write) outside()
+    if (files) {
+      for (const target of targets) {
+        const path = fs.processPath(target)
+        if (files.catalog && path !== files.root) continue
+        if (write && path === files.root) outside()
+        if ((await checkedTarget(fs, files, path)).targetKey !== target.targetKey) outside()
+      }
+      // Pin the binding across the asynchronous checks and any SSH reconnect.
+      this.forTargets(...targets)
+    }
+    return operate(fs)
   }
 
   processPath(target: FsTarget) { return this.forTargets(target).processPath(target) }
   override processPathFromHostPath(hostPath: string): string | undefined {
-    return executionAttachmentPath(hostPath)
+    const path = executionAttachmentPath(hostPath)
+    const files = this.toolFiles()
+    if (path && files && localPath(files.root, path) !== path) outside()
+    return path
   }
   fileUrl(target: FsTarget) {
     const provider = this.forTargets(target)
@@ -56,28 +130,44 @@ export class AccountFileSystem extends FileSystem {
   }
   contains(parent: FsTarget, child: FsTarget) { return this.forTargets(parent, child).contains(parent, child) }
 
-  lstat(...args: Parameters<FileSystem['lstat']>) {
-    return providerForScope(this.scopeFor(this.ctx), 'fs').lstat(...args)
+  async lstat(...args: Parameters<FileSystem['lstat']>) {
+    const fs = providerForScope(this.scopeFor(this.ctx), 'fs')
+    const files = this.toolFiles()
+    if (!files) return fs.lstat(...args)
+    if (files.catalog && args[0] !== files.root) {
+      if (files.catalog.path === undefined || args[0] !== files.catalog.path) outside()
+      return fs.lstat(...args)
+    }
+    const path = localPath(files.root, args[0], args[1]?.cwd)
+    await checkedTarget(fs, files, path, args[2])
+    return fs.lstat(path, undefined, args[2])
   }
-  stat(...args: Parameters<FileSystem['stat']>) { return this.forTargets(args[0]).stat(...args) }
-  readText(...args: Parameters<FileSystem['readText']>) { return this.forTargets(args[0]).readText(...args) }
-  streamText(...args: Parameters<FileSystem['streamText']>) { return this.forTargets(args[0]).streamText(...args) }
-  readBytes(...args: Parameters<FileSystem['readBytes']>) { return this.forTargets(args[0]).readBytes(...args) }
-  readByteRange(...args: Parameters<FileSystem['readByteRange']>) { return this.forTargets(args[0]).readByteRange(...args) }
-  override watch(...args: Parameters<FileSystem['watch']>) { return this.forTargets(args[0]).watch(...args) }
+  stat(...args: Parameters<FileSystem['stat']>) { return this.use([args[0]], false, fs => fs.stat(...args)) }
+  readText(...args: Parameters<FileSystem['readText']>) { return this.use([args[0]], false, fs => fs.readText(...args)) }
+  streamText(...args: Parameters<FileSystem['streamText']>) { return this.use([args[0]], false, fs => fs.streamText(...args)) }
+  readBytes(...args: Parameters<FileSystem['readBytes']>) { return this.use([args[0]], false, fs => fs.readBytes(...args)) }
+  readByteRange(...args: Parameters<FileSystem['readByteRange']>) { return this.use([args[0]], false, fs => fs.readByteRange(...args)) }
+  override watch(...args: Parameters<FileSystem['watch']>) { return this.use([args[0]], false, fs => fs.watch(...args)) }
 
   async listDir(...args: Parameters<FileSystem['listDir']>) {
     const scope = this.scopeFor(this.ctx)
-    const entries = await this.forTargets(args[0]).listDir(...args)
+    const files = this.toolFiles()
+    const entries = await this.use([args[0]], false, async fs => {
+      const children = await fs.listDir(...args)
+      if (!files) return children
+      const directory = fs.processPath(args[0])
+      return children.filter(({ name, target }) => name !== '.' && name !== '..' && !/[/\\\0\r\n]/.test(name)
+        && fs.contains(args[0], target) && fs.processPath(target) === directory + '/' + name)
+    })
     for (const { target } of entries) this.targets.set(target, scope)
     return entries
   }
 
-  writeText(...args: Parameters<FileSystem['writeText']>) { return this.forTargets(args[0]).writeText(...args) }
-  editText(...args: Parameters<FileSystem['editText']>) { return this.forTargets(args[0]).editText(...args) }
-  patchText(...args: Parameters<FileSystem['patchText']>) { return this.forTargets(args[0]).patchText(...args) }
-  deleteFile(...args: Parameters<FileSystem['deleteFile']>) { return this.forTargets(args[0]).deleteFile(...args) }
-  moveFile(...args: Parameters<FileSystem['moveFile']>) { return this.forTargets(args[0], args[1]).moveFile(...args) }
+  writeText(...args: Parameters<FileSystem['writeText']>) { return this.use([args[0]], true, fs => fs.writeText(...args)) }
+  editText(...args: Parameters<FileSystem['editText']>) { return this.use([args[0]], true, fs => fs.editText(...args)) }
+  patchText(...args: Parameters<FileSystem['patchText']>) { return this.use([args[0]], true, fs => fs.patchText(...args)) }
+  deleteFile(...args: Parameters<FileSystem['deleteFile']>) { return this.use([args[0]], true, fs => fs.deleteFile(...args)) }
+  moveFile(...args: Parameters<FileSystem['moveFile']>) { return this.use([args[0], args[1]], true, fs => fs.moveFile(...args)) }
 }
 
 export class AccountSubprocess extends SubprocessRuntime {
@@ -117,9 +207,13 @@ class AccountShell extends ShellExecutor {
 }
 
 export function mountExecutionAdapters(ctx: Context, mode: SandboxModeSource, scopeFor: ScopeFor,
-  bashWorkdir: () => string | undefined): void {
-  new AccountFileSystem(ctx, scopeFor, mode)
-  new AccountSubprocess(ctx, scopeFor)
-  new AccountSandbox(ctx, scopeFor)
-  new AccountShell(ctx, scopeFor, mode, bashWorkdir)
+  bashWorkdir: () => string | undefined, toolFiles: () => OrdinaryToolFiles | undefined = () => undefined): void {
+  const processScope = (caller: Context) => {
+    if (toolFiles()) throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', '普通对话无法执行系统命令。')
+    return scopeFor(caller)
+  }
+  new AccountFileSystem(ctx, scopeFor, mode, toolFiles)
+  new AccountSubprocess(ctx, processScope)
+  new AccountSandbox(ctx, processScope)
+  new AccountShell(ctx, processScope, mode, bashWorkdir)
 }

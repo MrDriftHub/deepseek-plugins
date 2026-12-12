@@ -16,6 +16,10 @@ const pollIntervalMs = 2_000
 export interface WorkspaceFileRequest {
   readonly execution: SshExecutionScope
   readonly workspaceRoot: string
+  /** Optional narrower read boundary for an account-only conversation. */
+  readonly fileRoot?: string
+  /** Earlier outputs of this same Session can still occur in its history. */
+  readonly ordinaryRoot?: (path: string) => string | undefined
   readonly signal: AbortSignal
   readonly searchExecutable?: WorkspaceSearchExecutable
   check(): void
@@ -36,7 +40,8 @@ function checkPath(request: WorkspaceFileRequest, path: string): void {
   if (isAttachmentInputPath(path)) {
     throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
   }
-  if (!posix.isAbsolute(path) || path.includes('\0') || !isPathInside(request.execution.home, path)) {
+  const root = request.ordinaryRoot ? request.ordinaryRoot(path) : request.execution.home
+  if (!root || !posix.isAbsolute(path) || path.includes('\0') || !isPathInside(root, path)) {
     throw new RemoteError('workspace-file/outside-workspace', 'Path is outside the account home directory', { path })
   }
 }
@@ -102,7 +107,7 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
     return entries.filter(entry => {
       const physical = this.processPath(entry.target)
       return !isAttachmentInputPath(posix.join(directory, entry.name))
-        && !isAttachmentInputPath(physical) && isPathInside(request.execution.home, physical)
+        && !isAttachmentInputPath(physical) && isPathInside(request.fileRoot ?? request.execution.home, physical)
     })
   }
 

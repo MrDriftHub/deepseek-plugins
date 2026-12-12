@@ -1,0 +1,30 @@
+.uir-session-files button {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: var(--dsw-font-xs-13, 13px/20px system-ui);
+  color: var(--dsw-alias-label-primary);
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.uir-session-files button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.uir-session-files button:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.uir-session-files .uir-session-fold, .uir-session-error {
+  font: var(--dsw-font-xxs-12, 12px/18px system-ui);
+  color: var(--dsw-alias-label-tertiary);
+}
+.uir-session-error { padding-inline: 8px; }
+.uir-session-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uir-session-reader { display: block; width: 100%; height: 100%; flex: 1; min-height: 0; min-width: 0; border: 0; }

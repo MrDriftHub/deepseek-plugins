@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-ui-brand",
-  "version": "0.2.3-alpha.3-0.0.1",
-  "description": "Fangxu sidebar and conversation branding for DSH.",
+  "version": "0.2.3-alpha.3-0.0.4",
+  "description": "Fangxu ink landscape theme for the web workspace and sign-in page.",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -18,13 +18,13 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
+  "files": ["index.js", "appearance.json", "public", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-theme",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-conversation"

@@ -101,7 +101,7 @@ ctx.slots.inject('rag.page', () => ctx.slots.register({
 | `listDocuments(peer, { libraryId, query?, page?, pageSize?, signal? })` | 指定库内当前账号可见的文档，返回 `{ documents, page, pageSize, total }`，每项仅含 `id`、`libraryId` 和 `name` |
 | `resolveDocuments(peer, { libraryId, documentIds, signal? })` | 最多 100 个文档 ID。只返回当前库仍可读的已发布文档 ID 与名称 |
 | `listDocumentChunks(peer, { libraryId, documentId, view?, signal? })` | 校验账号权限和已发布文档，返回 `{ name, chunkIds }`。默认 `indexed` 按顺序给出检索块，`context` 在父子策略下按原文顺序给出去重后的父块，其他策略不变。通过 `readChunks` 读取正文 |
-| `readChunks(peer, { libraryId, references, signal? })` | 最多 50 组 `{ documentId, chunkId }`，按输入顺序返回名称与片段正文。已失效或不可读的引用返回 `null` |
+| `readChunks(peer, { libraryId, references, signal?, purpose? })` | 最多 50 组 `{ documentId, chunkId }`，按输入顺序返回名称与片段正文。已失效或不可读的引用返回 `null`。服务端可用 `purpose` 标明 `generation` 或 `report`，其余归入 `plugin`，此标记不改变授权 |
 | `getConfig(peer)` | 配置版本、检索模式、融合参数、候选数、返回数、模型标识和维度，不含地址和凭据 |
 | `search(peer, { query, libraryId?, libraryIds?, detailed?, overrides?, signal? })` | `requestId`、`scope`、`results`、可选 `notice` 和按需返回的 `details` |
 
@@ -127,7 +127,7 @@ const result = await rag.search(peer, { query, libraryIds: scope.libraryIds, det
 - 公共字段包括 `version`、`requestId`、`timestamp`、`durationMs`、`source`、`stage`、`status`。状态取 `success`、`failed` 或 `cancelled`。事件不含用户问题、正文、文件名、路径、账号、凭据和原始错误消息。
 - `rag/search-finished` 对应已进入检索的网页请求、聊天检索和公开服务调用，来源分别为 `web`、`tool`、`evaluation`。无问题的列库操作不计入检索。`scope` 区分库内、指定范围和启用库，指定库通过鉴权后含 `libraryId`。`config` 为实际使用的配置摘要，`counts` 为各路候选和最终返回数，`timingsMs` 为分阶段耗时，`degraded` 记录降级的阶段。成功降级仍为 `success`。
 - `rag/index-finished` 对应每次文档索引尝试，来源为 `import` 或 `background`。按实际进度包含库、文档、索引版本、分块策略、是否复用分块、分块数和已写入向量数。失败阶段可区分解析、分块、向量化、写入和发布。
-- `rag/read-finished` 对应聊天工具 `rag_read`，来源为 `tool`。读取成功附带库和文档 ID、字符数及是否还有后续正文。
+- `rag/read-finished` 在读取结束时发送。聊天工具 `rag_read` 记为 `tool`，网页预览正文记为 `preview`，公开服务 `readChunks` 按调用记为 `generation`、`report` 或 `plugin`。按实际可用信息附带已授权的库 ID、字符数和续读状态，单文件工具及预览可附带文档 ID。书目查询、预览页面外壳、版本检查及原件下载不产生读取事件。
 
 ## 构建和安装
 

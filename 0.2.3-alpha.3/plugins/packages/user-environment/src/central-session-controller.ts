@@ -28,6 +28,7 @@ import { workspaceOwnershipChanged, workspaceOwnershipKey, type WorkspaceOwnersh
 import { registerAccountRecovery } from './session-recovery.js'
 import { registerSessionDeletion } from './session-deletion.js'
 import { optionalSessionAttachments } from './optional-session-attachments.js'
+import { ordinaryChatKey, ordinaryService, type OrdinaryChatV1 } from './ordinary-session.js'
 import { PromptCheckpoints, unconfirmedPrompt, wakeAcceptedPrompt } from './prompt-checkpoint.js'
 import { captureShutdownQueue, recoverShutdownQueue } from './shutdown-queue.js'
 import { EnvironmentError } from './types.js'
@@ -60,7 +61,7 @@ interface SessionTitles {
 }
 type SessionAction = 'session/create' | 'session/follow' | 'session/attachment' | 'session/rename' | 'session/prompt' | 'session/cancel' | 'session/selectModel' | 'session/modelCatalog'
 type RestoreAction = Extract<SessionAction, 'session/create' | 'session/follow' | 'session/rename' | 'session/prompt' | 'session/selectModel'>
-type RestoreTarget = { readonly sessionId: SessionId; readonly workspaceId: string; readonly cwd: string }
+type RestoreTarget = { readonly sessionId: SessionId; readonly workspaceId?: string; readonly cwd: string }
 type SetupExecution = (ctx: Context, agent: Agent) => void
 type CheckAuthority = () => boolean
 type AgentScope = { readonly scope: SshExecutionScope; readonly stopObserving: () => void }
@@ -92,6 +93,8 @@ class AccountSessionController extends SessionController {
   private readonly managed = new WeakMap<Agent, string>()
   private readonly managedHandles = new WeakMap<Agent, AgentHandle>()
   private readonly agentScopes = new WeakMap<Agent, AgentScope>()
+  private readonly ordinaryBindings = new WeakMap<Agent, OrdinaryChatV1>()
+  private ordinary?: OrdinaryChatV1
   private readonly restores = new Map<SessionId, { callers: Set<CheckAuthority>; operation: Promise<void> }>()
   private readonly inputOperations = new WeakMap<Agent, Promise<unknown>>()
   private readonly promptCheckpoints: PromptCheckpoints
@@ -146,7 +149,15 @@ class AccountSessionController extends SessionController {
     }, { prepend: true })
     await super[Service.init]()
     this.owner.fiber.assertActive()
-    this.directory.activate(this.owner)
+    // This is an optional capability. Withdrawal stops only its Agents; their native logs remain readable.
+    this.owner.inject([ordinaryChatKey], active => {
+      const service = ordinaryService(active)
+      if (!service) return
+      this.ordinary = service
+      active.effect(() => () => this.stopOrdinary(service), 'ordinary account sessions')
+      this.checkShutdownQueues()
+    })
+    await this.directory.activate(this.owner)
     const schedule: ScheduledSessions = {
       shutdownSignal: this.stopping.signal,
       createReserved: (request) => this.createScheduled(request),
@@ -189,6 +200,26 @@ class AccountSessionController extends SessionController {
     this.owner.on('platform/account-lifecycle-changed', () => this.checkShutdownQueues())
     this.owner.on(workspaceOwnershipChanged, () => this.checkShutdownQueues())
     this.checkShutdownQueues()
+  }
+
+  private async stopOrdinary(service: OrdinaryChatV1): Promise<void> {
+    if (this.ordinary === service) this.ordinary = undefined
+    const agents = this.executions.snapshotActiveAgents().filter(agent => this.ordinaryBindings.get(agent) === service)
+    await this.drainDescendants(agents)
+    await Promise.all(agents.map(agent => this.managedHandles.get(agent)?.dispose()))
+  }
+
+  private available(accountId: string, target: RestoreTarget): boolean {
+    if (target.workspaceId !== undefined) {
+      return this.workspaceOwnership.workspace(accountId, target.workspaceId)?.path === target.cwd
+    }
+    return this.ordinary?.accepts(accountId, target.sessionId, target.cwd) === true
+  }
+
+  private bindOrdinary(agentCtx: Context, agent: Agent, accountId: string, service: OrdinaryChatV1): void {
+    if (service !== this.ordinary) deny('ordinary-session-unavailable', 'session/follow')
+    service.bind(agentCtx, agent, accountId)
+    this.ordinaryBindings.set(agent, service)
   }
 
   private checkShutdownQueues(): void {
@@ -234,10 +265,10 @@ class AccountSessionController extends SessionController {
   }
 
   private canRunRecoveredQueue(accountId: string, target: RestoreTarget): boolean {
+    const row = this.directory.record(accountId, target.sessionId)
     return !this.stopping.signal.aborted && !this.lifetime.signal.aborted
       && (this.owner.get('userAuth') as AccountAuthority | undefined)?.authorizeUser?.(accountId, 'system.self.access') !== undefined
-      && this.directory.record(accountId, target.sessionId)?.cwd === target.cwd
-      && this.workspaceOwnership.workspace(accountId, target.workspaceId)?.path === target.cwd
+      && row?.cwd === target.cwd && row.workspaceId === target.workspaceId && this.available(accountId, target)
       && !this.owner.workspaceRegistry.archivedSessionIds.includes(target.sessionId)
   }
 
@@ -254,27 +285,33 @@ class AccountSessionController extends SessionController {
   private async createInAccount(accountId: string, request: SessionCreateRequest, signal: AbortSignal,
     authorized: CheckAuthority, reservedId?: SessionId): Promise<SessionCreateValue> {
     this.stopping.signal.throwIfAborted()
-    if (request.workspaceId !== undefined && request.cwd !== undefined) {
+    if ((request.workspaceId !== undefined && (request.cwd !== undefined || typeof request.workspaceId !== 'string' || !request.workspaceId))
+      || (request.cwd !== undefined && (typeof request.cwd !== 'string' || !request.cwd))) {
       throw new RemoteError('gateway/bad-request', 'Choose a workspace or its directory', {})
     }
     if (request.agentPreset === 'cordis') {
       throw new RemoteError('gateway/bad-request', 'The requested Agent preset is unavailable', {})
     }
     const ownership = this.workspaceOwnership
-    const workspace = request.cwd === undefined
+    const implicit = request.workspaceId === undefined && request.cwd === undefined
+    const ordinary = implicit ? this.ordinary : undefined
+    const workspace = implicit ? undefined : request.cwd === undefined
       ? ownership.workspace(accountId, request.workspaceId) : ownership.workspaceAt(accountId, request.cwd)
-    if (workspace === undefined) deny('workspace-required')
+    if (!workspace && !ordinary) deny(implicit ? 'ordinary-session-unavailable' : 'workspace-required')
+    const workspaceId = workspace?.workspaceId
+    const permitTarget = (sessionId: SessionId, cwd: string) => !signal.aborted && authorized()
+      && (!ordinary || this.ordinary === ordinary) && this.available(accountId, { sessionId, workspaceId, cwd })
     const persistence = this.owner.sessionPersistence
     const requested = request.sessionId
     if (requested !== undefined && reservedId === undefined) {
       const row = this.directory.record(accountId, requested)
-      if (row?.workspaceId !== workspace.workspaceId || row.cwd !== workspace.path) deny('session-not-owned-by-workspace')
+      if (!row || row.workspaceId !== workspaceId || (workspace && row.cwd !== workspace.path)) deny('session-not-owned-by-workspace')
       const stored = await persistence.stat(requested, { signal })
       if (stored?.eventCount === 0 && stored.header.id === requested && stored.header.origin === undefined
-        && stored.header.cwd === workspace.path
+        && stored.header.cwd === row.cwd
         && (request.agentPreset === undefined || stored.header.agentPreset === request.agentPreset)
         && !this.owner.workspaceRegistry.archivedSessionIds.includes(requested)) {
-        const permit = () => !signal.aborted && authorized() && ownership.workspace(accountId, workspace.workspaceId)?.path === row.cwd
+        const permit = () => permitTarget(requested, row.cwd)
         if (!permit()) deny('session-create-expired')
         try {
           await this.restore(accountId, this.requireTarget(accountId, requested, 'session/create'), permit, 'session/create')
@@ -299,39 +336,44 @@ class AccountSessionController extends SessionController {
       if (preset === 'cordis') {
         throw new RemoteError('gateway/bad-request', 'The requested Agent preset is unavailable', {})
       }
-      created = await this.withExecution(accountId, workspace.path, signal, 'session/create', async bind => {
-        const requireCurrent = () => {
-          signal.throwIfAborted()
-          this.stopping.signal.throwIfAborted()
-          if (!authorized() || ownership.workspace(accountId, workspace.workspaceId)?.path !== workspace.path) deny('session-create-expired')
-        }
+      if (!authorized()) deny('session-create-expired')
+      const cwd = ordinary ? await ordinary.prepare(accountId, sessionId, signal) : workspace!.path
+      const requireCurrent = () => {
+        signal.throwIfAborted()
+        this.stopping.signal.throwIfAborted()
+        if (!permitTarget(sessionId, cwd)) deny('session-create-expired')
+      }
+      requireCurrent()
+      created = await this.withExecution(accountId, cwd, signal, 'session/create', async bind => {
         requireCurrent()
         if (reservedId !== undefined && (await persistence.stat(reservedId, { signal })) !== undefined) {
           deny('scheduled-session-already-stored')
         }
-        await this.directory.reserve(sessionId, accountId, workspace.workspaceId, workspace.path)
+        await this.directory.reserve(sessionId, accountId, workspaceId, cwd)
         reserved = true
         const setup: AgentSetup = async (agentCtx, agent) => {
           bind(agentCtx, agent)
           if (preset !== undefined) await presets?.mount(agentCtx, preset)
+          if (ordinary) this.bindOrdinary(agentCtx, agent, accountId, ordinary)
           return { commit: requireCurrent }
         }
         return this.owner.agents.create({
           sessionId, signal, setup,
-          meta: { cwd: workspace.path, ...(preset === undefined ? {} : { agentPreset: preset }) },
+          meta: { cwd, ...(preset === undefined ? {} : { agentPreset: preset }) },
           agentOptions: this.agentOptions(),
         })
       })
+      if (ordinary) requireCurrent()
       this.ownExecution(accountId, created)
       await this.owner.sessions.flush(created.agent.session)
       const stored = await persistence.stat(sessionId)
       await this.directory.confirm(sessionId, stored?.header)
       committed = true
       // Stock SessionCreated happened before the ownership row was visible to remote consumers.
-      if (this.directory.record(accountId, sessionId)?.cwd === workspace.path) {
+      if (this.directory.record(accountId, sessionId)?.cwd === cwd) {
         try {
           this.owner.emit('api-session/added', {
-            sessionId, cwd: workspace.path, updatedAt: created.agent.session.header.createdAt,
+            sessionId, cwd, updatedAt: created.agent.session.header.createdAt,
             agentAvailable: true, formatStatus: 'current', blank: true, running: created.agent.status === 'running',
           })
         } catch { this.owner.logger.warn('Could not publish the committed account Session summary') }
@@ -375,19 +417,22 @@ class AccountSessionController extends SessionController {
     const peer = this.ctx.invocation?.peer
     const accountId = peer === undefined ? undefined : accountOf(this.ctx, peer)
     if (accountId === undefined || peer === undefined) deny('account-required', 'session/follow')
-    if (request.address.kind !== 'session') deny('unsupported-session-address', 'session/follow')
-    const { sessionId } = request.address
-    this.requireOwnedSession(accountId, sessionId)
-    if (request.activate === true) {
-      void this.restore(accountId, this.requireTarget(accountId, sessionId, 'session/follow'),
-        () => accountOf(this.owner, peer) === accountId, 'session/follow')
+    const verify = this.historyGuard(request.address)
+    if (!verify) deny('account-required', 'session/follow')
+    // Web requests activation for child views too. Only a directly owned root may resume a writer.
+    if (request.activate === true && request.address.kind === 'session') {
+      const { sessionId } = request.address
+      const row = this.requireOwnedSession(accountId, sessionId)
+      if (row.kind !== 'ordinary' || this.ordinary) {
+        void this.restore(accountId, this.requireTarget(accountId, sessionId, 'session/follow'),
+          () => accountOf(this.owner, peer) === accountId, 'session/follow')
+      }
     }
     const lifetime = AbortSignal.any([signal, peer.signal, this.lifetime.signal])
-    // Stream from the official read path. Only the account-scoped driver above may resume an Agent.
+    // Keep the original address for native parent and mode checks.
     for await (const frame of super.follow({ ...request, activate: false }, lifetime)) {
-      await this.requireCommittedRead(sessionId, lifetime)
-      if (accountOf(this.ctx, peer) !== accountId) deny('account-required', 'session/follow')
-      this.requireOwnedSession(accountId, sessionId)
+      await this.requireCommittedAddress(request.address, lifetime)
+      verify()
       yield frame
     }
   }
@@ -408,8 +453,10 @@ class AccountSessionController extends SessionController {
   }
 
   override async events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+    const verify = this.historyGuard(request.address)
     const value = await super.events(request, signal)
     await this.requireCommittedAddress(request.address, signal)
+    verify?.()
     return value
   }
 
@@ -425,8 +472,10 @@ class AccountSessionController extends SessionController {
   }
 
   override async projections(request: SessionProjectionsRequest, signal: AbortSignal): Promise<SessionProjectionsValue> {
+    const verify = this.historyGuard(request.sessionId)
     const value = await super.projections(request, signal)
     await this.requireCommittedRead(request.sessionId, signal)
+    verify?.()
     return value
   }
 
@@ -435,6 +484,25 @@ class AccountSessionController extends SessionController {
       await this.requireCommittedRead(request.sessionId, signal)
       yield frame
     }
+  }
+
+  private historyGuard(target: SessionAddress | SessionId): (() => void) | undefined {
+    const peer = this.ctx.invocation?.peer
+    if (!peer || String(peer.principal.kind) !== 'dshAccount') return
+    const accountId = accountOf(this.owner, peer)
+    if (!accountId) deny('account-required', 'session/follow')
+    const verify = () => {
+      if (accountOf(this.owner, peer) !== accountId) deny('account-required', 'session/follow')
+      if (typeof target === 'string') {
+        if (this.directory.subagentParent(accountId, target) === undefined) this.requireOwnedSession(accountId, target)
+      } else if (target.kind === 'session') {
+        this.requireOwnedSession(accountId, target.sessionId)
+      } else if (!target.parentSessionId || this.directory.subagentParent(accountId, target.childSessionId) !== target.parentSessionId) {
+        deny('session-not-owned', 'session/follow')
+      }
+    }
+    verify()
+    return verify
   }
 
   private requireCommittedAddress(address: SessionAddress, signal: AbortSignal): Promise<void> {
@@ -475,6 +543,12 @@ class AccountSessionController extends SessionController {
     const agent = this.requireManagedAgent(accountId, target, peer, action)
     return this.withInputOperation(agent, async () => {
       lifetime.throwIfAborted()
+      if (target.workspaceId === undefined) {
+        const service = this.ordinaryBindings.get(agent)
+        if (!service || service !== this.ordinary) deny('ordinary-session-unavailable', action)
+        await service.beforeInput(agent, accountId, lifetime)
+        lifetime.throwIfAborted()
+      }
       // The official prompt resolves the live Agent synchronously before its first await.
       if (this.requireManagedAgent(accountId, target, peer, action) !== agent) deny('session-agent-replaced', action)
       const result = await this.promptCheckpoints.admit(agent.session, request.requestId, () => {
@@ -592,6 +666,7 @@ class AccountSessionController extends SessionController {
     const agent = this.owner.agents.get(target.sessionId)
     if (current.workspaceId !== target.workspaceId || current.cwd !== target.cwd
       || agent === undefined || this.managed.get(agent) !== accountId || agent.session.header.cwd !== target.cwd
+      || (target.workspaceId === undefined && (!this.ordinary || this.ordinaryBindings.get(agent) !== this.ordinary))
       || this.agentScopes.get(agent)?.scope.connectionSignal?.aborted) {
       deny('session-agent-scope-unverified', action)
     }
@@ -600,9 +675,11 @@ class AccountSessionController extends SessionController {
 
   private requireTarget(accountId: string, sessionId: SessionId, action: SessionAction): RestoreTarget {
     const row = this.requireOwnedSession(accountId, sessionId, action)
-    const workspace = this.workspaceOwnership.workspace(accountId, row.workspaceId)
-    if (workspace !== undefined && workspace.path !== row.cwd) {
-      deny('session-not-owned-by-workspace', action)
+    if (row.kind === 'ordinary') {
+      if (!this.ordinary?.accepts(accountId, sessionId, row.cwd)) deny('ordinary-session-unavailable', action)
+    } else {
+      const workspace = this.workspaceOwnership.workspace(accountId, row.workspaceId)
+      if (workspace !== undefined && workspace.path !== row.cwd) deny('session-not-owned-by-workspace', action)
     }
     return { sessionId, workspaceId: row.workspaceId, cwd: row.cwd }
   }
@@ -645,7 +722,7 @@ class AccountSessionController extends SessionController {
       if (this.owner.agents.get(target.sessionId) !== agent || this.agentScopes.get(agent) !== binding) {
         deny('session-agent-scope-unverified', action)
       }
-      if (this.workspaceOwnership.workspace(accountId, target.workspaceId)?.path !== target.cwd) {
+      if (!this.available(accountId, target)) {
         deny('workspace-directory-unavailable', action)
       }
     }
@@ -653,6 +730,12 @@ class AccountSessionController extends SessionController {
     await this.inputOperations.get(agent)?.catch(() => {})
     await agent.whenIdle()
     check()
+    if (target.workspaceId === undefined) {
+      const ordinary = this.ordinaryBindings.get(agent)
+      if (!ordinary || ordinary !== this.ordinary) deny('ordinary-session-unavailable', action)
+      await ordinary.restore(accountId, target.sessionId, target.cwd, this.lifetime.signal)
+      check()
+    }
     const scope = await this.openVerifiedScope(accountId, target.cwd, this.lifetime.signal, action)
     let installed = false
     try {
@@ -680,7 +763,11 @@ class AccountSessionController extends SessionController {
   private async resume(accountId: string, target: RestoreTarget, callers: ReadonlySet<CheckAuthority>, action: RestoreAction): Promise<void> {
     const { sessionId, cwd } = target
     const signal = this.lifetime.signal
-    const sameOwner = () => this.requireRestoreAuthority(accountId, target, callers, action)
+    const ordinary = target.workspaceId === undefined ? this.ordinary : undefined
+    const sameOwner = () => {
+      this.requireRestoreAuthority(accountId, target, callers, action)
+      if (ordinary && this.ordinary !== ordinary) deny('ordinary-session-unavailable', action)
+    }
     sameOwner()
     const existing = this.owner.agents.get(sessionId)
     if (existing !== undefined) deny('session-agent-scope-unverified', action)
@@ -688,9 +775,14 @@ class AccountSessionController extends SessionController {
     if (stored?.header.id !== sessionId || stored.header.cwd !== cwd || stored.header.origin !== undefined) {
       deny('session-storage-identity-mismatch', action)
     }
+    if (ordinary) {
+      sameOwner()
+      await ordinary.restore(accountId, sessionId, cwd, signal)
+      sameOwner()
+    }
     const captured = this.directory.shutdownQueue(sessionId)
     const canRecover = captured?.accountId === accountId && captured.workspaceId === target.workspaceId && captured.cwd === cwd
-      && this.workspaceOwnership.workspace(accountId, target.workspaceId)?.path === cwd
+      && this.available(accountId, target)
       && !this.owner.workspaceRegistry.archivedSessionIds.includes(sessionId)
     const pending = canRecover ? await this.readShutdownQueue(sessionId, captured, signal) : []
     const presets = this.presets
@@ -709,8 +801,9 @@ class AccountSessionController extends SessionController {
             if (presets === undefined) deny('session-preset-unavailable', action)
             await presets.mount(agentCtx, (await presets.resolve(preset)).id)
           }
+          if (ordinary) this.bindOrdinary(agentCtx, agent, accountId, ordinary)
           sameOwner()
-          if (pending.length > 0 && this.workspaceOwnership.workspace(accountId, target.workspaceId)?.path === cwd
+          if (pending.length > 0 && this.available(accountId, target)
             && !this.owner.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
             for (const { target: inbox, message } of pending) agent.inbox.append(inbox, message)
             const restoredThrough = agent.session.seq

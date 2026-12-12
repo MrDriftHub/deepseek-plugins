@@ -7,7 +7,8 @@ type InboxTarget = typeof targets[number]
 export interface ShutdownQueue {
   readonly sessionId: string
   readonly accountId: string
-  readonly workspaceId: string
+  readonly kind?: 'ordinary'
+  readonly workspaceId?: string
   readonly cwd: string
   readonly offset: number
   readonly inbox: Readonly<Record<InboxTarget, readonly string[]>>
@@ -18,7 +19,7 @@ export function isAcceptedInput(message: UserMessage): boolean {
   return source.kind === 'schedule' || ((source.kind === 'user' || source.kind === 'retry') && 'rpcId' in source)
 }
 
-export function captureShutdownQueue(agent: Agent, owner: Pick<ShutdownQueue, 'accountId' | 'workspaceId' | 'cwd'>): ShutdownQueue | undefined {
+export function captureShutdownQueue(agent: Agent, owner: Pick<ShutdownQueue, 'accountId' | 'kind' | 'workspaceId' | 'cwd'>): ShutdownQueue | undefined {
   const nextStep = agent.inbox.nextStep
   const nextTurn = agent.inbox.nextTurn
   if (![...nextStep, ...nextTurn].some(isAcceptedInput)) return undefined
@@ -32,7 +33,8 @@ export function parseShutdownQueue(value: unknown): ShutdownQueue | undefined {
   if (value === null || typeof value !== 'object') return
   const queue = value as Partial<ShutdownQueue>
   if (typeof queue.sessionId !== 'string' || typeof queue.accountId !== 'string'
-    || typeof queue.workspaceId !== 'string' || typeof queue.cwd !== 'string'
+    || (queue.kind === 'ordinary' ? queue.workspaceId !== undefined : queue.kind !== undefined || !queue.workspaceId || typeof queue.workspaceId !== 'string')
+    || typeof queue.cwd !== 'string'
     || typeof queue.offset !== 'number' || !Number.isSafeInteger(queue.offset) || queue.offset < 0
     || !targets.every(target => Array.isArray(queue.inbox?.[target]) && queue.inbox[target].every(id => typeof id === 'string'))) return
   return queue as ShutdownQueue

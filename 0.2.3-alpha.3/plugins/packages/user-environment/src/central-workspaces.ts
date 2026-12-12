@@ -70,6 +70,8 @@ export interface WorkspaceOwnershipV1 {
   accountAtWorkspace(path: string): string | undefined
   /** Durable account home; retained after workspace removal and account deletion for lifecycle owners. */
   accountHome(accountId: string): string | undefined
+  /** Bind and verify the authenticated execution identity without publishing a Workspace. */
+  ensureAccountHome(accountId: string, signal?: AbortSignal): Promise<string>
 }
 
 function homeFor(account: ExecutionAccount): string {
@@ -219,6 +221,16 @@ export class CentralWorkspaces {
           if (!active || this.failed || this.closing !== undefined) return
           const account = this.accounts.get(accountId)
           return account === undefined ? undefined : homeFor({ accountId, ...account })
+        },
+        ensureAccountHome: async (accountId: string, signal?: AbortSignal) => {
+          if (!active || !accountScopedWrites) throw new EnvironmentError('WORKSPACE_ACCESS_REVOKED', 'Account home preparation is unavailable')
+          const existing = this.accounts.get(assertAccountId(accountId))
+          const prepareDefault = !existing?.defaultWorkspaceId && !existing?.items.length && !await this.options.hasSessionHistory(accountId)
+          return this.withAccess(accountId, { signal, prepareDefault }, async ({ account }) => {
+            signal?.throwIfAborted()
+            if (!active) throw new EnvironmentError('WORKSPACE_ACCESS_REVOKED', 'Account home preparation is unavailable')
+            return homeFor(account)
+          })
         },
         workspace: (accountId: string, workspaceId?: string) => {
           if (!active || this.failed || this.closing !== undefined) return

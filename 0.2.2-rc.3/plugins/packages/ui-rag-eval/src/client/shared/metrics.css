@@ -1,0 +1,17 @@
+.rag-eval { --violet: #9174e6; --amber: #db8833; --teal: #149578; }
+.rag-eval .re-kpis { border: 1px solid var(--rule); border-radius: 10px; min-width: 0; }
+.rag-eval .re-kpis { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); flex: none; padding: 12px 0; background: var(--surface); }
+.rag-eval .re-kpis > div { position: relative; padding-left: clamp(50px,4vw,64px); border-left: 1px solid var(--rule); }
+.rag-eval .re-kpis > div:first-child { border: 0; }
+.rag-eval .re-kpis > div:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.rag-eval .re-kpis dt { color: var(--muted); font-size: 13px; }
+.rag-eval .re-kpis dt span { position: absolute; left: 9px; top: calc(50% - 17px); width: 34px; height: 34px; display: grid; place-items: center; }
+.rag-eval .re-kpis dt span::before { content: ''; position: absolute; background: currentColor; opacity: .10; border-radius: 50%; inset: 0; }
+.rag-eval .re-kpis dd { font-size: clamp(20px,1.7vw,25px); line-height: 1.2; font-weight: 650; letter-spacing: -.4px; }
+.rag-eval.re-full .re-kpis { padding-block: 16px; }
+.rag-eval[data-medium] .re-kpis > div { padding-left: 42px; }
+.rag-eval[data-medium] .re-kpis dt span { width: 27px; height: 27px; top: calc(50% - 14px); left: 8px; }
+.rag-eval[data-medium] .re-kpis dt span svg { width: 16px; }
+.rag-eval[data-medium] .re-kpis dd { font-size: 20px; }
+.rag-eval[data-narrow] .re-kpis dd { font-size: 17px; }
+.rag-eval[data-short-panel] .re-kpis, .rag-eval[data-compact] .re-kpis { padding-block: 7px; row-gap: 8px; }

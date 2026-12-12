@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-ui-rag-eval",
-  "version": "0.2.2-rc.3-0.1.8",
-  "description": "Evaluate Top K retrieval against account-owned reference questions in DSH Web.",
+  "version": "0.2.2-rc.3-0.1.12",
+  "description": "Evaluate Top K retrieval and monitor search, indexing and document reads in DSH Web.",
   "private": true,
   "type": "module",
   "license": "MIT",

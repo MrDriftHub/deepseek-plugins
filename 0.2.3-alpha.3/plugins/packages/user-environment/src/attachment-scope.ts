@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import { RemoteError, remoteErrorOf, type PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import type { UserExecutionService } from './central-execution.js'
 import { stageExecutionAttachment, withExecutionAttachmentPaths } from './execution-attachments.js'
+import { ordinaryService } from './ordinary-session.js'
 import { assertAccountId } from './policy.js'
 
 export const attachmentScopeKey = 'platform.attachmentScope.v1'
@@ -23,6 +24,7 @@ const downloadPath = '/api/session/downloadFileBinary'
 interface SessionOwnership {
   readonly version: 1
   ownsSession(accountId: string, sessionId: string): boolean
+  isOrdinarySession?(accountId: string, sessionId: string): boolean
   accountOfSession?(sessionId: string): string | undefined
 }
 
@@ -192,9 +194,12 @@ async function prepareFilePaths(ctx: Context, scope: AttachmentScope, files: Ite
   const mapping = new Map<string, string>()
   const attachments = scopedAttachments(ctx)
   const agent = ctx.agents.get(SessionId(scope.sessionId))
-  const workspace = agent?.session.header.cwd
+  const ownership = ctx.get(sessionOwnershipKey) as SessionOwnership | undefined
+  const ordinary = ownership?.isOrdinarySession?.(scope.accountId, scope.sessionId)
+  const workspace = ordinary ? agent?.ctx.get('workingDirectory')?.get(agent.session) : agent?.session.header.cwd
   const execution = ctx.get('userExecution') as UserExecutionService | undefined
   if (attachments === undefined || execution === undefined || workspace === undefined || agent === undefined) return mapping
+  if (ordinary && !ordinaryService(ctx)?.accepts(scope.accountId, scope.sessionId, workspace)) throw denied()
   for (const ref of files) {
     scope.signal.throwIfAborted()
     try {

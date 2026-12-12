@@ -9,21 +9,21 @@
 | [PostgreSQL 文件与附件](../../plugins/packages/fs-postgres/README.md) | [dsh-plugin-fs-postgres-0.2.3-alpha.3-0.0.31.tgz](dsh-plugin-fs-postgres-0.2.3-alpha.3-0.0.31.tgz) |
 | [PostgreSQL 应用和会话持久化](../../plugins/packages/persistence-postgres/README.md) | [dsh-plugin-persistence-postgres-0.2.3-alpha.3-0.0.29.tgz](dsh-plugin-persistence-postgres-0.2.3-alpha.3-0.0.29.tgz) |
 | [共享模型设置](../../plugins/packages/ui-model/README.md) | [dsh-plugin-ui-model-0.2.3-alpha.3-0.0.44.tgz](dsh-plugin-ui-model-0.2.3-alpha.3-0.0.44.tgz) |
-| [登录、账号与授权](../../plugins/packages/user-auth/README.md) | [dsh-plugin-user-auth-0.2.3-alpha.3-0.0.75.tgz](dsh-plugin-user-auth-0.2.3-alpha.3-0.0.75.tgz) |
-| [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.3-alpha.3-0.0.52.tgz](dsh-plugin-user-environment-0.2.3-alpha.3-0.0.52.tgz) |
+| [登录、账号与授权](../../plugins/packages/user-auth/README.md) | [dsh-plugin-user-auth-0.2.3-alpha.3-0.0.81.tgz](dsh-plugin-user-auth-0.2.3-alpha.3-0.0.81.tgz) |
+| [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.3-alpha.3-0.0.55.tgz](dsh-plugin-user-environment-0.2.3-alpha.3-0.0.55.tgz) |
 | [中央插件管理](../../plugins/packages/ui-plugin-manager/README.md) | [dsh-plugin-ui-plugin-manager-0.2.3-alpha.3-0.0.24.tgz](dsh-plugin-ui-plugin-manager-0.2.3-alpha.3-0.0.24.tgz) |
 | [Harness 补丁](../../plugins/packages/harness-patches/README.md) | [dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.9.tgz](dsh-plugin-harness-patches-0.2.3-alpha.3-0.0.9.tgz) |
 
 ## 其他基础包
 
-按部署配置选择持久化和文件供应商。两者分别由 `DSH_PERSISTENCE_BACKEND` 和 `DSH_FILES_BACKEND` 选择。品牌包可按需启用。
+按部署配置选择持久化和文件供应商。两者分别由 `DSH_PERSISTENCE_BACKEND` 和 `DSH_FILES_BACKEND` 选择。方序主题随包安装，按需启用。在 Web Profile 的 `dsh.profile.bundles` 中加入 `dsh-plugin-ui-brand`，重载服务后刷新页面即可使用。登录页的五个外观槽位从账号插件 0.0.78 开始提供，本次配套版本为 0.0.81。
 
 | 能力与配置 | 交付归档 |
 |---|---|
 | [MongoDB 持久化供应商](../../plugins/packages/persistence-mongodb/README.md) | [dsh-plugin-persistence-mongodb-0.2.3-alpha.3-0.0.23.tgz](dsh-plugin-persistence-mongodb-0.2.3-alpha.3-0.0.23.tgz) |
 | [MongoDB 文件与附件供应商](../../plugins/packages/fs-mongodb/README.md) | [dsh-plugin-fs-mongodb-0.2.3-alpha.3-0.0.24.tgz](dsh-plugin-fs-mongodb-0.2.3-alpha.3-0.0.24.tgz) |
 | [S3 兼容文件与附件供应商](../../plugins/packages/fs-s3/README.md) | [dsh-plugin-fs-s3-0.2.3-alpha.3-0.0.25.tgz](dsh-plugin-fs-s3-0.2.3-alpha.3-0.0.25.tgz) |
-| [侧栏与新会话品牌](../../plugins/packages/ui-brand/README.md) | [dsh-plugin-ui-brand-0.2.3-alpha.3-0.0.1.tgz](dsh-plugin-ui-brand-0.2.3-alpha.3-0.0.1.tgz) |
+| [方序 · 朱印山水主题](../../plugins/packages/ui-brand/README.md) | [dsh-plugin-ui-brand-0.2.3-alpha.3-0.0.4.tgz](dsh-plugin-ui-brand-0.2.3-alpha.3-0.0.4.tgz) |
 
 ## 归档放置与加载
 

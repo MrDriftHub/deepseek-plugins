@@ -100,8 +100,8 @@ export async function* readWorkspaceFile(
   request: WorkspaceFileRequest, path: string, range: { offset: number; length: number } | undefined,
   caller?: AbortSignal,
 ): AsyncIterable<Buffer> {
-  const { home } = request.execution
-  if (!isPathInside(home, path) || path === home || isAttachmentInputPath(path)) {
+  const home = request.ordinaryRoot ? request.ordinaryRoot(path) : request.execution.home
+  if (!home || !isPathInside(home, path) || path === home || isAttachmentInputPath(path)) {
     throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
   }
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(readerTimeoutMs), ...caller === undefined ? [] : [caller]])

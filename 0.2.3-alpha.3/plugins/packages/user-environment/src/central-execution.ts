@@ -9,7 +9,9 @@ import type { HelperLaunch } from '@deepseek-ai/dsh-ssh'
 import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
-import { mountExecutionAdapters, providerForScope } from './execution-adapter.js'
+import { AccountFileSystem, mountExecutionAdapters, providerForScope, type OrdinaryToolFiles } from './execution-adapter.js'
+import type { SessionOwnershipV1 } from './central-session-state.js'
+import { ordinaryService } from './ordinary-session.js'
 import { assertAccountId, assertAccountUsername, usernameFor } from './policy.js'
 import { EnvironmentError } from './types.js'
 
@@ -169,6 +171,27 @@ interface AgentExecution {
 interface AgentExecutionContext {
   readonly binding: AgentExecution
   readonly bash?: { readonly workdir: string; directory?: string }
+  readonly files?: OrdinaryToolFiles
+}
+
+/** Optional public skill catalog. Only the selected, model-invocable
+ * instruction file may be loaded outside an ordinary Session directory. */
+interface SkillCatalog {
+  list(options: { scope: Agent; cwd: string; signal: AbortSignal }): Promise<readonly {
+    readonly name: string
+    readonly path?: string
+    readonly invocation: { readonly modelInvocable: boolean }
+  }[]>
+}
+
+function ordinaryBinding({ agent, scope }: AgentExecution): boolean {
+  const { accountId } = requireReadyScope(scope)
+  const owners = agent.ctx.get('platform.sessionOwnership.v1') as SessionOwnershipV1 | undefined
+  if (owners?.ownsSession(accountId, agent.id)) return owners.isOrdinarySession(accountId, agent.id)
+  // Before publication and during withdrawal a reserved Session must never
+  // gain project capabilities just because its ownership row is unavailable.
+  const cwd = agent.session?.header?.cwd
+  return cwd !== undefined && cwd.startsWith(scope.home + '/.tmp/') && posix.basename(cwd) === agent.id
 }
 
 function requireReadyScope(scope: SshExecutionScope) {
@@ -293,7 +316,9 @@ class UserExecution implements UserExecutionService {
     if (binding === undefined || binding.root !== undefined || root.ctx.get('agents')?.get(root.id) !== root) {
       throw new EnvironmentError('EXECUTION_AGENT_UNBOUND', 'The delegation root has no active account execution scope')
     }
-    requireReadyScope(binding.scope)
+    if (ordinaryBinding(binding) || this.current.getStore()?.files !== undefined) {
+      throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', '普通对话不支持子智能体。')
+    }
     return binding
   }
 
@@ -336,7 +361,14 @@ class UserExecution implements UserExecutionService {
     if (!executionProviders.includes(key)) {
       throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', 'The requested execution provider is unavailable')
     }
-    return providerForScope(this.requireBinding(agent).scope, key)
+    const binding = this.requireBinding(agent)
+    if (this.current.getStore()?.files !== undefined) {
+      // The direct service must not expose a raw SSH provider to a tool.
+      const fs = key === 'fs' ? binding.agent.ctx.get(key) : undefined
+      if (!(fs instanceof AccountFileSystem)) throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', '普通对话无法直接调用 SSH 执行服务。')
+      return fs
+    }
+    return providerForScope(binding.scope, key)
   }
 
   dispatch<T>(agent: Agent, next: () => Promise<T>): Promise<T> {
@@ -345,11 +377,48 @@ class UserExecution implements UserExecutionService {
   }
 
   dispatchTool<T>(exec: ToolDispatchExecution, next: () => Promise<T>): Promise<T> {
-    if (exec.agent === undefined) return next()
+    const outer = this.current.getStore()
+    if (exec.agent === undefined) {
+      // Nested unscoped calls may not inherit the registry's read access.
+      return outer?.files?.catalog
+        ? this.current.run({ binding: outer.binding, files: { ...outer.files, catalog: undefined } }, next)
+        : next()
+    }
     const binding = this.requireBinding(exec.agent)
+    if (outer?.files !== undefined || ordinaryBinding(binding)) {
+      const { agent, scope } = binding
+      const { accountId } = requireReadyScope(scope)
+      const root = agent.ctx.get('workingDirectory')?.get(agent.session) ?? agent.session.header.cwd
+      if (!root || !ordinaryService(agent.ctx)?.accepts(accountId, agent.id, root)
+        || !root.startsWith(scope.home + '/.tmp/') || posix.basename(root) !== agent.id
+        || posix.normalize(root) !== root || (outer?.files && outer.files.root !== root)) {
+        throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', '普通对话的文件目录暂不可用。')
+      }
+      const files = { root, signal: exec.signal }
+      if (exec.name === 'skill' && exec.definition?.name === 'skill') {
+        return this.dispatchSkill(binding, files, exec.arguments, next)
+      }
+      return this.current.run({ binding, files }, next)
+    }
     const args = exec.arguments as { workdir?: unknown } | undefined | null
     const workdir = this.adapterMode !== undefined && process.platform === 'win32' && exec.name === 'bash' ? args?.workdir : undefined
     return this.current.run({ binding, ...(typeof workdir === 'string' ? { bash: { workdir } } : {}) }, next)
+  }
+
+  private async dispatchSkill<T>(binding: AgentExecution, files: OrdinaryToolFiles, args: unknown, next: () => Promise<T>): Promise<T> {
+    const scope = binding.agent
+    const skills = scope.ctx.get('skills') as SkillCatalog | undefined
+    const name = (args as { name?: unknown } | undefined | null)?.name
+    let path: string | undefined
+    if (skills && typeof name === 'string') {
+      // Catalog discovery runs under the same account as pre-step. The tool
+      // itself never inherits the catalog provider's access to its roots.
+      const entries = await this.current.run({ binding }, () => skills.list({ scope, cwd: files.root, signal: files.signal }))
+      path = entries.find(s => s.name === name && s.invocation.modelInvocable)?.path
+      files.signal.throwIfAborted()
+      if (this.requireBinding(scope) !== binding) throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', '普通对话的执行连接已变更。')
+    }
+    return this.current.run({ binding, files: { ...files, catalog: { path } } }, next)
   }
 
   async accessWorkingDirectory(agent: Agent, path: string | null, next: () => Promise<string>): Promise<string> {
@@ -374,6 +443,10 @@ class UserExecution implements UserExecutionService {
   scopeFor(caller: Context): SshExecutionScope {
     // Cordis preserves the consumer fiber when the official terminal controller reads agent.ctx providers.
     return this.requireBinding(this.callers.get(caller.fiber)).scope
+  }
+
+  toolFiles(): OrdinaryToolFiles | undefined {
+    return this.current.getStore()?.files
   }
 
   close(): void { this.closed = true }
@@ -421,7 +494,8 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const execution = new UserExecution(mode)
   if (mode !== undefined) {
     const adapters = ctx.inject(['sandboxPolicy'], providerContext => {
-      mountExecutionAdapters(providerContext, mode, caller => execution.scopeFor(caller), () => execution.bashWorkdir())
+      mountExecutionAdapters(providerContext, mode, caller => execution.scopeFor(caller), () => execution.bashWorkdir(),
+        () => execution.toolFiles())
     })
     await adapters.await()
     // These tools operate on the central platform, including calls with no account Agent.
@@ -440,6 +514,6 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     ctx.on('agent/pre-step', ({ agent }, next) => execution.dispatch(agent, next), { prepend: true })
   }
   ctx.provide('userExecution', execution)
-  ctx.on('tools/execute', (exec, next) => execution.dispatchTool(exec, next))
+  ctx.on('tools/execute', (exec, next) => execution.dispatchTool(exec, next), { prepend: true })
   ctx.effect(() => () => execution.close(), 'user-execution: dispatch lifetime')
 }

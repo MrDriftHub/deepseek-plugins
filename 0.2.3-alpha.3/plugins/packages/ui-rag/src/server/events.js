@@ -1,5 +1,12 @@
 import { newId, now } from './state.js'
 
+// Count Unicode code points consistently without allocating an array of a whole document.
+export function characters(text) {
+  let count = 0
+  for (const _ of text) count++
+  return count
+}
+
 // Only operation metadata belongs here. Never forward input, errors, results,
 // storage addresses, or caller identity to the Host event bus.
 export async function observe(service, operation, source, signal, run) {

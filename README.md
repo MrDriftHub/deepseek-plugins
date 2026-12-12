@@ -116,11 +116,11 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
 | `dsh-plugin-fs-s3` | S3 文件存储 | 把文件和聊天附件存入 S3 兼容对象存储。 |
 | `dsh-plugin-ui-model` | 模型管理 | 管理员统一配置模型供应商和 API 凭据。 |
 | `dsh-plugin-ui-plugin-manager` | 插件管理 | 安装、更新和配置插件，控制组件启停。 |
-| `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和新对话首页的品牌图形与文案。 |
+| `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和对话首页。Alpha.3 的[方序主题](0.2.3-alpha.3/plugins/packages/ui-brand/README.md)还提供登录页山水背景和工作台明暗配色。 |
+| `dsh-plugin-ui-chat` | 普通对话（Alpha.3 可选） | [新建对话](0.2.3-alpha.3/plugins/packages/ui-chat/README.md)时无需选择工作区，临时文件按账号、日期和会话隔离。 |
 | `dsh-plugin-ui-data-management` | 数据管理 | 归档和恢复个人会话，配置允许时可永久删除。 |
-| `dsh-plugin-ui-rag` | 知识库（可选） | 导入、检索和预览公共或私有文档，支持会话引用。 |
-| `dsh-plugin-ui-rag-eval` | 知识库测评（可选） | 从侧栏打开独立页面，按账号维护题集，支持选文档批量生成问题，选择一个、多个或全部已启用库，对比检索片段、命中率和耗时。 |
-| `dsh-plugin-ui-rag-monitor` | RAG 监测（可选） | 从知识库查看检索、索引和原文读取的运行状态与分阶段耗时。 |
+| `dsh-plugin-ui-rag` | 知识库（可选） | 导入、检索和预览公共或私有文档。Alpha.3 的会话面板会合并检索和读取的文件，点击文件名可在右侧预览原文。 |
+| `dsh-plugin-ui-rag-eval` | 知识库测评（可选） | 从侧栏打开独立页面，按账号维护题集，支持选文档批量生成问题，选择一个、多个或全部已启用库，对比期望原文与检索片段，按权限监测检索、索引及读取。 |
 | `dsh-plugin-ui-skills` | 技能管理 | 浏览、发布和安装技能，按账号加载。 |
 | `dsh-plugin-ui-trajectory` | 轨迹跟踪 | 搜索会话事件，查看工具运行结果和耗时。 |
 | `dsh-plugin-harness-patches` | Harness 补丁 | 提供浏览器和样式兼容处理，在 HTML 预览中显示相对路径图片。 |

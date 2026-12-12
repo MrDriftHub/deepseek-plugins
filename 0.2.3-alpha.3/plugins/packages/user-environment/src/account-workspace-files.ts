@@ -11,6 +11,7 @@ import { RemoteError, remoteErrorOf, type PeerScope, type RemoteInvocation } fro
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
 import { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
 import { centralSessionDirectoryKey, type CentralSessionDirectory } from './central-session-state.js'
+import { ordinaryService } from './ordinary-session.js'
 import { providerForScope } from './execution-adapter.js'
 import { WorkspaceBrowserFileSystem, WorkspaceSearchSubprocess, type WorkspaceFileRequest } from './workspace-file-backend.js'
 import type { WorkspaceSearchExecutable } from './workspace-file-search.js'
@@ -84,7 +85,8 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
   }
 
   override list(scope: WorkspaceFileScope, path: string, signal: AbortSignal) {
-    return this.runRequest(scope, signal, async (cancellation, { execution }) => {
+    return this.runRequest(scope, signal, async (cancellation, { execution, fileRoot }) => {
+      if (fileRoot !== undefined) return super.list(scope, path, cancellation)
       // The official directory API also checks containment. Use the verified
       // home for that check and keep its result relative to the session cwd.
       const listing = await super.list({ ...scope, workspaceRoot: execution.home },
@@ -224,8 +226,11 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
     const accountId = authority?.identityOf(peer)?.user.id
     if (accountId !== principal.accountId) deny('account-required')
     const row = this.directory.record(accountId, scope.sessionId)
-    if (row === undefined || row.cwd !== scope.workspaceRoot) deny('session-workspace-mismatch')
-    return { accountId, root: row.cwd, workspaceId: row.workspaceId, peer }
+    if (!row) deny('session-workspace-mismatch')
+    const ordinary = row.kind === 'ordinary'
+    if (row.cwd !== scope.workspaceRoot && !(ordinary
+      && ordinaryService(this.owner)?.accepts(accountId, scope.sessionId, scope.workspaceRoot))) deny('session-workspace-mismatch')
+    return { accountId, root: scope.workspaceRoot, workspaceId: row.workspaceId, ordinary, peer }
   }
 
   private async openRequest(
@@ -255,7 +260,17 @@ class AccountWorkspaceFiles extends WorkspaceFiles {
       check()
       const searchExecutable = search === undefined ? undefined : await this.searchExecutable(execution, search, signal)
       check()
-      return { execution, workspaceRoot: root, signal, searchExecutable, check }
+      const ordinaryRoot = access.ordinary ? (path: string) => {
+        if (posix.normalize(path) !== path || path.split('/').includes('..')) return
+        if (isPathInside(root, path)) return root
+        const base = execution.home + '/.tmp/'
+        if (!path.startsWith(base)) return
+        const [day, id] = path.slice(base.length).split('/')
+        if (id !== scope.sessionId) return
+        const directory = base + day + '/' + id
+        if (ordinaryService(this.owner)?.accepts(accountId, id, directory)) return directory
+      } : undefined
+      return { execution, workspaceRoot: root, fileRoot: access.ordinary ? root : undefined, ordinaryRoot, signal, searchExecutable, check }
     } catch (error) {
       await execution.dispose()
       throw error

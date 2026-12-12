@@ -3,10 +3,15 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import { Page, Launcher } from './Page'
-import { NS, zh, en } from './locales'
-import css from './style.css?inline'
-import board from './board.css?inline'
+import { Page, Launcher } from './app/Page'
+import { NS, zh, en } from './shared/locales'
+import base from './app/style.css?inline'
+import metrics from './shared/metrics.css?inline'
+import board from './features/dashboard/board.css?inline'
+import dataset from './features/dataset/dialogs.css?inline'
+import tasks from './features/tasks/launch.css?inline'
+import monitor from './features/monitor/monitor.css?inline'
+import report from './features/report/report.css?inline'
 
 interface Authorization {
   getSnapshot(): {
@@ -24,7 +29,7 @@ export function apply(ctx: Context) {
   const t = ctx.locale.bind(NS)
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.textContent = css + '\n' + board
+    style.textContent = [base, metrics, board, dataset, tasks, report, monitor].join('\n')
     document.head.appendChild(style)
     return () => style.remove()
   }, 'ui-rag-eval: theme')

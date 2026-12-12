@@ -1,29 +1,30 @@
-.fangxu-home-brand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  max-width: 100%;
-  text-align: center;
+/* The hero.frame contract reserves negative z-index for decoration. */
+.fangxu-landscape {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 50%;
+  bottom: calc(50% + 108px);
+  transform: translateX(-50%);
+  width: min(90%, 650px, calc(210vh - 580px));
+  aspect-ratio: 4.4;
+  max-height: max(0px, calc(50% - 136px));
+  isolation: isolate;
+  background-color: var(--dsw-alias-bg-base);
 }
-
-/* Keep the native heading when the host structure changes or :has is unavailable. */
-.fangxu-home-greeting {
-  display: none;
+.fangxu-landscape::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: url("/fangxu/peaks.png") center / 100% auto no-repeat;
+  mix-blend-mode: multiply;
+  -webkit-mask-image: radial-gradient(ellipse 53% 68%, #000 65%, transparent 98%);
+  mask-image: radial-gradient(ellipse 53% 68%, #000 65%, transparent 98%);
 }
-
-/* rc.3 places a two-span title/badge group beside the brand slot's wrapper. */
-span:has(> [data-slot="conversation.hero.brand.mark"] > .fangxu-home-brand):has(+ span > span:first-child + span:last-child) {
-  min-width: 0;
-  max-width: 100%;
-
-  & + span {
-    display: none;
-  }
-
-  & .fangxu-home-greeting {
-    display: inline;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
+body[data-ds-dark-theme] .fangxu-landscape::before {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
+}
+@media (max-height: 490px) {
+  .fangxu-landscape { display: none; }
 }

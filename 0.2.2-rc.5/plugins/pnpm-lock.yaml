@@ -666,12 +666,6 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
 
-  packages/ui-rag-monitor:
-    dependencies:
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-
   packages/ui-skills:
     dependencies:
       yaml:

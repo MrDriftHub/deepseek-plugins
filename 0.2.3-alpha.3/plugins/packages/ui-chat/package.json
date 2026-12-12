@@ -1,0 +1,50 @@
+{
+  "name": "dsh-plugin-ui-chat",
+  "version": "0.2.3-alpha.3-0.2.1",
+  "description": "Start native account conversations without selecting a project.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "dsh": "0.2.3-alpha.3"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./version": "./version"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "version"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-shortcuts",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "scripts": {
+    "check": "tsc -p tsconfig.json && node build.mjs --check",
+    "build": "node build.mjs",
+    "pack": "node build.mjs && npm pack --cache ../../.cache/npm --ignore-scripts --pack-destination ../../.cache/packages"
+  }
+}

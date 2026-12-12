@@ -5,8 +5,8 @@
   const dictionaries = {
     zh: {
       pageTitle: 'DSH 账号', signIn: '登录', register: '注册', account: '我的账号',
+      showPassword: '显示密码', hidePassword: '隐藏密码', recoveryContact: '请联系管理员重置密码。',
       continueWith: '或使用以下方式登录', comingSoon: '即将支持', forgotPassword: '忘记密码？',
-      recoveryUnavailable: '密码找回暂未提供，请联系部署者。',
       username: '账号', usernameHint: '3–64 位，使用英文字母、数字、点、下划线或连字符。',
       password: '密码', passwordHint: '6–128 个字符。', displayName: '用户名',
       confirmPassword: '确认密码', noAccount: '还没有账号？', hasAccount: '已有账号？',
@@ -45,8 +45,8 @@
     },
     en: {
       pageTitle: 'DSH account', signIn: 'Sign in', register: 'Sign up', account: 'My account',
+      showPassword: 'Show password', hidePassword: 'Hide password', recoveryContact: 'Contact your administrator to reset your password.',
       continueWith: 'Or continue with', comingSoon: 'Coming soon', forgotPassword: 'Forgot password?',
-      recoveryUnavailable: 'Password recovery is not available yet. Contact your administrator.',
       username: 'Account', usernameHint: '3–64 characters: letters, numbers, dots, underscores or hyphens.',
       password: 'Password', passwordHint: 'Use 6–128 characters.', displayName: 'Display name',
       confirmPassword: 'Confirm password', noAccount: 'New to DSH?', hasAccount: 'Already have an account?',
@@ -85,14 +85,18 @@
     },
   }
   const copy = dictionaries[language]
+  const brand = document.querySelector('meta[name="application-name"]')?.content
   const app = document.getElementById('auth-app')
   const toast = document.getElementById('auth-toast')
   let accountPage = window.location.pathname.replace(/\/$/, '') === '/auth/account'
   const desktopRequest = new URLSearchParams(window.location.search).get('desktop')
   let deviceApproved = false
-  const loginProviders = [{ id: 'apple', label: 'Apple' }, { id: 'google', label: 'Google' }, { id: 'meta', label: 'Meta' }]
+  const suppliedProviders = readSlot('auth-providers')
+  const loginProviders = Array.isArray(suppliedProviders) && suppliedProviders.every(item =>
+    typeof item?.id === 'string' && typeof item.label === 'string' && (!item.icon || localImage(item.icon)))
+    ? suppliedProviders : [{ id: 'apple', label: 'Apple' }, { id: 'google', label: 'Google' }, { id: 'meta', label: 'Meta' }]
   document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en'
-  document.title = copy.pageTitle
+  document.title = brand ? copy.pageTitle.replace('DSH', () => brand) : copy.pageTitle
   let identity
   let mode = 'login'
   let pending = false
@@ -103,6 +107,15 @@
   let epoch = 0
   let disposed = false
   let navigationStarted = false
+
+  function readSlot(name) {
+    const value = document.querySelector('meta[name="' + name + '"]')?.content
+    try { return value ? JSON.parse(value) : undefined } catch { return undefined }
+  }
+
+  function localImage(path) {
+    return typeof path === 'string' && /^\/(?!\/)[a-z0-9_./-]+$/i.test(path) && !path.includes('..')
+  }
 
   function element(tag, text, className) {
     const node = document.createElement(tag)
@@ -171,8 +184,36 @@
 
   function password(form, name, title, autocomplete) {
     const newPassword = autocomplete === 'new-password'
-    return field(form, name, title, { type: 'password', autocomplete, pattern: newPassword ? '[^]{6,128}' : undefined,
+    const input = field(form, name, title, { type: 'password', autocomplete, pattern: newPassword ? '[^]{6,128}' : undefined,
       hint: newPassword && name !== 'confirmPassword' && name !== 'confirmNewPassword' ? copy.passwordHint : undefined })
+
+    const control = element('div', undefined, 'password-control')
+    const toggle = element('button', undefined, 'password-toggle')
+    toggle.type = 'button'
+    toggle.setAttribute('aria-controls', input.id)
+    toggle.setAttribute('aria-label', copy.showPassword)
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('width', '24')
+    svg.setAttribute('height', '24')
+    svg.setAttribute('aria-hidden', 'true')
+    const eye = document.createElementNS(svg.namespaceURI, 'path')
+    eye.setAttribute('d', 'M1.5 12S5.3 4.8 12 4.8 22.5 12 22.5 12 18.7 19.2 12 19.2 1.5 12 1.5 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z')
+    const slash = document.createElementNS(svg.namespaceURI, 'path')
+    slash.setAttribute('d', 'M3.5 3.5l17 17')
+    svg.append(eye, slash)
+    toggle.append(svg)
+    toggle.addEventListener('click', () => {
+      const reveal = input.type === 'password'
+      input.type = reveal ? 'text' : 'password'
+      toggle.setAttribute('aria-label', reveal ? copy.hidePassword : copy.showPassword)
+    })
+    input.spellcheck = false
+    input.autocapitalize = 'none'
+    input.setAttribute('autocorrect', 'off')
+    input.replaceWith(control)
+    control.append(input, toggle)
+    return input
   }
 
   function submit(form, text) {
@@ -187,12 +228,20 @@
     for (const control of app.querySelectorAll('input, button')) control.disabled = value || control.dataset.unavailable === 'true' || control.dataset.locked === 'true'
   }
 
-  function unavailable(label, detail, className) {
-    const wrapper = element('span', undefined, 'unavailable ' + className)
+  function unavailable({ label, icon }, detail) {
+    const wrapper = element('span', undefined, 'unavailable provider-choice')
     wrapper.tabIndex = 0
     wrapper.setAttribute('role', 'group')
     wrapper.setAttribute('aria-label', label + '. ' + detail)
-    const button = element('button', label, className === 'forgot' ? '' : 'provider-button')
+    const button = element('button', undefined, 'provider-button')
+    if (icon) {
+      const image = element('img', undefined, 'provider-icon')
+      image.alt = ''
+      image.addEventListener('error', () => image.remove(), { once: true })
+      image.src = icon
+      button.append(image)
+    }
+    button.append(element('span', label))
     button.type = 'button'
     button.disabled = true
     button.dataset.unavailable = 'true'
@@ -255,7 +304,7 @@
   }
 
   function clearPasswords() {
-    for (const input of app.querySelectorAll('input[type="password"]')) input.value = ''
+    for (const input of app.querySelectorAll('input[type="password"], .password-control input')) input.value = ''
   }
 
   function authenticationForm() {
@@ -266,7 +315,12 @@
     username.spellcheck = false
     const displayName = mode === 'register' ? field(form, 'displayName', copy.displayName, { autocomplete: 'nickname', maxLength: 80 }) : undefined
     const enteredPassword = password(form, 'password', copy.password, mode === 'register' ? 'new-password' : 'current-password')
-    if (mode === 'login') enteredPassword.parentElement.querySelector('.field-heading').append(unavailable(copy.forgotPassword, copy.recoveryUnavailable, 'forgot'))
+    if (mode === 'login') {
+      const forgot = element('button', copy.forgotPassword, 'link recover-password')
+      forgot.type = 'button'
+      forgot.addEventListener('click', () => showToast(copy.recoveryContact, 'info'))
+      enteredPassword.closest('.field').append(forgot)
+    }
     const confirmation = mode === 'register' ? password(form, 'confirmPassword', copy.confirmPassword, 'new-password') : undefined
     submit(form, mode === 'register' ? copy.register : copy.signIn)
     form.addEventListener('submit', event => {
@@ -302,18 +356,21 @@
       })
     })
     app.append(form)
-    app.append(element('div', copy.continueWith, 'divider'))
-    const providers = element('div', undefined, 'providers')
-    providers.setAttribute('role', 'group')
-    providers.setAttribute('aria-label', copy.continueWith)
-    for (const item of loginProviders) {
-      const control = unavailable(item.label, copy.comingSoon, 'provider-choice')
-      control.dataset.provider = item.id
-      providers.append(control)
+    if (loginProviders.length) {
+      app.append(element('div', copy.continueWith, 'divider'))
+      const providers = element('div', undefined, 'providers')
+      providers.setAttribute('role', 'group')
+      providers.setAttribute('aria-label', copy.continueWith)
+      for (const item of loginProviders) {
+        const control = unavailable(item, copy.comingSoon)
+        control.dataset.provider = item.id
+        providers.append(control)
+      }
+      app.append(providers)
     }
-    app.append(providers)
     const switcher = element('div', undefined, 'switch')
-    switcher.append(element('span', mode === 'register' ? copy.hasAccount : copy.noAccount))
+    const noAccount = brand && language === 'en' ? 'New to ' + brand + '?' : copy.noAccount
+    switcher.append(element('span', mode === 'register' ? copy.hasAccount : noAccount))
     const change = element('button', mode === 'register' ? copy.signIn : copy.register, 'link')
     change.type = 'button'
     change.addEventListener('click', () => {
@@ -602,7 +659,8 @@
     if (preparing) return
     const header = document.createElement('header')
     const showForm = !identity || loginEntry
-    header.append(element('h1', showForm ? (mode === 'register' ? copy.register : copy.signIn) : copy.account))
+    const heading = showForm ? (mode === 'register' ? copy.register : copy.signIn) : copy.account
+    header.append(element('h1', heading))
     app.append(header)
     if (showForm) authenticationForm()
     else if (desktopRequest && canUseSystem()) deviceView()
@@ -641,7 +699,30 @@
     }
   }
 
-  const disposeWhale = mountWhale()
+  function mountVisual() {
+    const config = readSlot('auth-visual')
+    const visual = document.getElementById('auth-visual')
+    if (config?.type !== 'none' && (config?.type !== 'image' || !localImage(config.src))) return mountWhale()
+    visual.replaceChildren()
+    visual.dataset.pending = copy.pending
+    if (config.type === 'none') return
+    const picture = element('picture')
+    if (localImage(config.still)) {
+      const still = element('source')
+      still.media = '(prefers-reduced-motion: reduce)'
+      still.srcset = config.still
+      picture.append(still)
+    }
+    const image = element('img', undefined, 'auth-visual-image')
+    image.alt = ''
+    image.dataset.motion = config.motion === 'drift' ? 'drift' : 'none'
+    image.addEventListener('error', () => picture.remove(), { once: true })
+    picture.append(image)
+    visual.append(picture)
+    image.src = config.src
+  }
+
+  const disposeVisual = mountVisual()
   const signedOut = !accountPage && window.location.hash === '#signed-out'
   if (signedOut) window.history.replaceState(null, '', window.location.pathname + window.location.search)
   function refreshIdentity() {
@@ -663,7 +744,7 @@
   // The signal invalidates local state; its detail is never an authority source.
   window.addEventListener('dsh:identity-changed', refreshIdentity)
   window.addEventListener('pagehide', () => {
-    disposed = true; epoch++; stopPolling(); clearToast(); clearPasswords(); disposeWhale()
+    disposed = true; epoch++; stopPolling(); clearToast(); clearPasswords(); disposeVisual?.()
     window.removeEventListener('dsh:identity-changed', refreshIdentity)
   }, { once: true })
   void refreshIdentity()

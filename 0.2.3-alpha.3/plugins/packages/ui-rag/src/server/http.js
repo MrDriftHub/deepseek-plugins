@@ -1,4 +1,6 @@
 import { access } from './access.js'
+import { resolveFiles } from './session-files.js'
+import { characters, observe } from './events.js'
 import { webPreviewUrl } from './preview/links.js'
 import { posix } from 'node:path'
 import { importSource } from './imports/queue.js'
@@ -72,6 +74,46 @@ function send(res, status, value) {
   })
   res.end(JSON.stringify(value))
 }
+
+function sendOriginal(res, { doc, bytes }, disposition) {
+  res.writeHead(200, {
+    'Content-Type': types[extension(doc.name)], 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Content-Disposition': disposition + "; filename*=UTF-8''" +
+      encodeURIComponent(doc.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)),
+    'Content-Length': bytes.length,
+  })
+  res.end(bytes)
+}
+
+// Only the content request reads the document. The reader shell, revision
+// checks, assets and downloads are separate routes. PDF paging happens locally.
+function servePreview(res, service, { actor, check, signal }, resolveDocument) {
+  return observe(service, 'read', 'preview', signal, async metrics => {
+    metrics.stage = 'authorize'
+    const doc = resolveDocument()
+    metrics.libraryId = doc.libraryId
+    metrics.documentId = doc.id
+    metrics.stage = 'read'
+    const format = documentFormats[extension(doc.name)]?.preview
+    if (format === 'body') {
+      const text = await service.previewText(actor, doc, check, signal)
+      metrics.characters = characters(text)
+      return send(res, 200, { text })
+    }
+    const source = await service.original(actor, doc.id, check, signal)
+    if (format === 'markup') {
+      const markup = await renderDocument(doc.name, source.bytes, signal)
+      check()
+      const fresh = service.document(actor, doc.id)
+      requireValue(fresh.digest === source.doc.digest && fresh.visibility === source.doc.visibility, 409, '文档已变更')
+      return send(res, 200, { markup })
+    }
+    if (format === 'text') metrics.characters = characters(new TextDecoder().decode(source.bytes))
+    sendOriginal(res, source, 'inline')
+  })
+}
+
 export function createHandler(ctx, service, imports) {
   return async (req, res, peer) => {
     const closed = new AbortController(),
@@ -104,7 +146,8 @@ export function createHandler(ctx, service, imports) {
         : route.startsWith('/settings')
           ? 'platform.settings.' + (post ? 'write' : 'read')
           : 'system.self.access'
-      const { actor, check, signal } = access(ctx, service, peer, permission, closed.signal)
+      const session = access(ctx, service, peer, permission, closed.signal)
+      const { actor, check, signal } = session
       let output, status = 200
       if (!post && route === '/libraries') output = { user: actor.name, libraries: service.list(actor) }
       else if (!post && route === '/imports') output = imports.list(actor, url.searchParams.get('library'), url.searchParams.get('after'))
@@ -118,39 +161,25 @@ export function createHandler(ctx, service, imports) {
         return
       } else if (!post && /^\/(?:files|preview|reader-content|reader-info)(?:\/[a-f0-9-]{36})?$/.test(route)) {
         const [, action, legacyId] = route.split('/')
-        const id = legacyId || service.documentByPath(actor, url.searchParams.get('path')).id
+        const resolveDocument = () => legacyId
+          ? service.document(actor, legacyId)
+          : service.documentByPath(actor, url.searchParams.get('path'))
         if (action === 'preview') {
+          if (!legacyId) resolveDocument()
           await serveReader(res, 'reader.html', readerPreference(ctx))
           return
         }
-        const doc = service.document(actor, id)
-        const kind = extension(doc.name)
+        if (action === 'reader-content') {
+          await servePreview(res, service, session, resolveDocument)
+          return
+        }
+        const doc = resolveDocument()
         if (action === 'reader-info') {
-          send(res, 200, { name: doc.name, kind, revision: doc.digest })
+          send(res, 200, { name: doc.name, kind: extension(doc.name), revision: doc.digest })
           return
         }
-        if (action === 'reader-content' && documentFormats[kind]?.preview === 'body') {
-          const text = await service.previewText(actor, doc, check, signal)
-          send(res, 200, { text })
-          return
-        }
-        const source = await service.original(actor, id, check, signal)
-        if (action === 'reader-content' && documentFormats[kind]?.preview === 'markup') {
-          const markup = await renderDocument(doc.name, source.bytes, signal)
-          check()
-          const fresh = service.document(actor, id)
-          requireValue(fresh.digest === source.doc.digest && fresh.visibility === source.doc.visibility, 409, '文档已变更')
-          send(res, 200, { markup })
-          return
-        }
-        res.writeHead(200, {
-          'Content-Type': types[kind], 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy': "default-src 'none'; sandbox",
-          'Content-Disposition': (action === 'files' ? 'attachment' : 'inline') + "; filename*=UTF-8''" +
-            encodeURIComponent(doc.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)),
-          'Content-Length': source.bytes.length,
-        })
-        res.end(source.bytes)
+        const source = await service.original(actor, doc.id, check, signal)
+        sendOriginal(res, source, 'attachment')
         return
       } else if (post && (route === '/imports' || route === '/upload')) {
         const legacy = route === '/upload'
@@ -191,6 +220,7 @@ export function createHandler(ctx, service, imports) {
         } else if (rebuild) output = await service.rebuildLibrary(actor, rebuild[1], check)
         else if (librarySearch)
           output = await service.search(actor, { query: input.query }, check, signal, librarySearch[1], false, { source: 'web' })
+        else if (route === '/documents/resolve') output = resolveFiles(service, actor, input)
         else if (route === '/documents')
           output = await service.docAction(actor, input.action, input, check, signal)
         else if (route === '/imports/actions') output = await imports.action(actor, input, check)

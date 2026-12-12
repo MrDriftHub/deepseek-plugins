@@ -1,0 +1,5 @@
+- insert:
+    - id: ordinary-chat
+      name: dsh-plugin-ui-chat
+      config:
+        autoOpen: true

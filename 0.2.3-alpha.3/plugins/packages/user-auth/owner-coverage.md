@@ -34,6 +34,7 @@
 | `productAnalytics` | `enabled`、`report`、`watchPolicy` | 保留平台边界 | 涉及进程共享的遥测开关及外部报告，缺少企业账号级同意和路由。 |
 | `remoteAccess` | `follow` | 原版内置 | Gateway 自动允许权限快照订阅，输出由当前账号策略生成。 |
 | `session` | `attachment`、`cancel`、`control`、`create`、`events`、`follow`、`list`、`modelCatalog`、`projections`、`prompt`、`rename`、`selectModel` | 账号授权 | 沿用现有的动作与资源授权。 |
+| `session` | `follow`、`page`、`events`、`projections` | 子智能体历史只读 | 按 `platform.sessionOwnership.v1.subagentHistory` 校验账号，带地址的请求须匹配直接父子关系。 |
 | `session` | `canOpenWorkspacePath` | 宿主桌面能力 | 检测中央宿主机桌面。 |
 | `session` | `fork` | 缺少新会话归属写入 | 检查源会话不足以登记复制出的会话和执行作用域。 |
 | `session` | `initializeDefaultModel` | 现有企业入口 | 原版会改写中央默认模型为共享外部账号模型。企业默认由 `ui-model` 管理。 |
@@ -48,7 +49,7 @@
 | `settings` | `describe`、`mutate`、`replace`、`update` | 账号授权 | 沿用现有的动作与资源授权。 |
 | `settings` | `openSettingsDocument` | 宿主桌面能力 | 使用中央宿主机打开平台配置文件，企业界面有已授权的配置表单。 |
 | `skills` | `list` | 账号授权 | 沿用现有的动作与资源授权。 |
-| `subagents` | `interruptByUser`、`prompt` | 缺少派生会话归属 | 原版请求按子会话 ID 授权，当前企业归属服务只公布已登记的根会话。 |
+| `subagents` | `interruptByUser`、`prompt` | 未授予操作权限 | 子智能体历史只读，不允许通过历史查看入口唤醒或中断任务。 |
 | `terminal` | `attach`、`close`、`create`、`environment`、`list`、`rename`、`retain`、`shells`、`watch` | 账号授权 | 沿用现有的动作与资源授权。 |
 | `toolResults` | `availability`、`watch` | 账号授权 | 沿用现有的动作与资源授权。 |
 | `userQuestions` | `answer`、`attachWait` | 账号授权 | 沿用现有的动作与资源授权。 |

@@ -1,34 +1,29 @@
-import type { HeroBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ReactNode } from 'react'
+import type { HeroBrandMarkOwnerProps, HeroFrameOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import { name } from '../../appearance.json'
 import iconUrl from '../../icon.svg'
-import heroStyles from './home.css?inline'
-import type { NS } from './locales.ts'
+import styles from './home.css?inline'
 
-const maskImage = `url(${JSON.stringify(iconUrl)})`
-
-export function BrandMark({ size }: HeroBrandMarkOwnerProps) {
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        display: 'inline-block', width: size, height: size, flex: 'none',
-        backgroundColor: 'currentColor',
-        mask: `${maskImage} center / contain no-repeat`,
-      }}
-    />
-  )
+export function BrandMark({ size }: HeroBrandMarkOwnerProps | SidebarBrandMarkOwnerProps) {
+  return <img alt="" src={iconUrl} width={size} height={size} style={{ display: 'block' }} />
 }
 
 export function BrandName() {
-  return <span style={{ fontSize: 18, fontWeight: 600, whiteSpace: 'nowrap' }}>方序</span>
+  return <span style={{
+    fontFamily: '"Songti SC", STSong, "Noto Serif CJK SC", SimSun, serif',
+    fontWeight: 700, fontSize: 22, lineHeight: '24px', letterSpacing: '.045em',
+    whiteSpace: 'nowrap', marginInlineStart: 4,
+  }}>{name}</span>
 }
 
-export function HomeBrand({ size, t }: HeroBrandMarkOwnerProps & { t: TranslateNS<typeof NS> }) {
+// Keep the same child position when leaving the home screen. The host owns
+// the headline, composer, draft and workspace, including embedded views.
+export function Landscape({ hero, children }: HeroFrameOwnerProps & { children: ReactNode }) {
   return (
-    <span className="fangxu-home-brand">
-      <style>{heroStyles}</style>
-      <BrandMark size={size} />
-      <span className="fangxu-home-greeting">{t('greeting')}</span>
-    </span>
+    <>
+      {hero && <div className="fangxu-landscape" aria-hidden="true"><style>{styles}</style></div>}
+      {children}
+    </>
   )
 }

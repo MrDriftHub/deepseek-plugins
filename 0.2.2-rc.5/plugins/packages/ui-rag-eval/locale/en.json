@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Knowledge base evaluation",
-    "description": "Compare hit rates, latency and retrieved passages against a reference dataset."
+    "description": "Compare retrieved passages with references and monitor search, indexing and document reads."
   }
 }

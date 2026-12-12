@@ -1,114 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { documentKey, ensure, inScope, matches, paginate, scopeView, selected, summary, validate } from './protocol.js'
-import { windowFor, fileDashboard } from './dashboard.js'
-import { defaultPrompt, generate, modelOptions, saveGenerated } from './generation.js'
-import { Batches } from './batches.js'
-import { candidates, plan } from './selection.js'
-import { Runs } from './runs.js'
-
-function principal(auth, peer) {
-  ensure(peer?.principal?.kind === 'dshAccount' && peer.signal instanceof AbortSignal && !peer.signal.aborted, 401, 'login')
-  const identity = auth.identityOf(peer)
-  ensure(identity, 401, 'login')
-  const { user, session, authorization } = identity
-  ensure(authorization.capabilities.includes('system.self.access'), 403, 'denied')
-  return { owner: user.id, sessionId: session.id, version: authorization.version }
-}
-
-const available = library => library && !library.closing && !library.deleting
-const project = ({ id, name }) => ({ id, name })
-const modes = { text: '全文检索', vector: '向量检索', hybrid: '混合检索' }
-
-async function documents(scope, input) {
-  const { peer, rag, libraryId, signal } = scope
-  const { keyword, page, pageSize } = input
-  const list = await rag.listDocuments(peer, { libraryId, query: keyword, page, pageSize, signal })
-  const items = list.documents.map(project)
-  let incomplete = false
-  // Exhaust the filename matches first. The supplementary list is bounded
-  // and appears once; it cannot bypass the library or send input to a model.
-  if (keyword && list.page === page && list.total <= page * pageSize) {
-    try {
-      const cfg = await rag.getConfig(peer)
-      const out = await rag.search(peer, { libraryId, query: keyword, signal,
-        overrides: { mode: 'text', limit: Math.min(12, cfg.textCandidates), rerank: false } })
-      const seen = new Set(items.map(doc => doc.id))
-      for (const hit of out.results) {
-        if (hit.libraryId !== libraryId || seen.has(hit.id)) continue
-        items.push(project(hit))
-        seen.add(hit.id)
-      }
-    } catch (error) {
-      if (signal.aborted || [401, 403, 404].includes(error.status)) throw error
-      incomplete = true
-    }
-  }
-  return { items, more: list.total > page * pageSize, incomplete }
-}
-
-// Calls into RAG stay library-scoped for document and passage reads.
-// Reassemble interleaved results at their original global rank.
-async function names({ rag, peer, signal, libraries }, rows) {
-  const names = new Map()
-  for (const [libraryId, group] of Map.groupBy(rows, row => row.libraryId)) {
-    if (!libraries.has(libraryId)) continue
-    const ids = [...new Set(group.map(row => row.documentId))]
-    for (let offset = 0; offset < ids.length; offset += 100) {
-      signal.throwIfAborted()
-      const docs = await rag.resolveDocuments(peer, {
-        libraryId, documentIds: ids.slice(offset, offset + 100), signal,
-      })
-      for (const doc of docs) names.set(documentKey({ libraryId, documentId: doc.id }), doc.name)
-    }
-  }
-  return names
-}
-
-async function passages({ rag, peer, signal, libraries }, hits) {
-  const result = Array(hits.length).fill(null)
-  for (const [libraryId, group] of Map.groupBy(hits.entries(), ([, hit]) => hit.libraryId)) {
-    const library = libraries.get(libraryId)
-    if (!library) continue
-    const references = group.map(([, { documentId, chunkId }]) => ({ documentId, chunkId }))
-    const chunks = await rag.readChunks(peer, { libraryId, references, signal })
-    group.forEach(([rank], i) => {
-      if (chunks[i]) result[rank] = { ...chunks[i], libraryId, library: library.name }
-    })
-  }
-  return result
-}
-
-// Old reports used the task library for both sides. Never infer a library
-// from a filename or render a revoked reference, even when filtering by text.
-function reportRows(run, libraries) {
-  if (!run) return []
-  const ids = new Set(run.scope?.libraryIds ?? [run.libraryId])
-  return run.rows.map(row => {
-    const libraryId = row.libraryId ?? run.libraryId
-    if (!libraries.has(libraryId)) return {
-      ...row, libraryId: null, documentId: null, query: '', expected: '', hits: [], restricted: true,
-    }
-    return { ...row, libraryId, outside: !ids.has(libraryId) }
-  })
-}
-
-// The filename is resolved at read time. A paged view without a keyword
-// only resolves the visible rows, including for very large test sets.
-async function byKeyword(scope, rows, input) {
-  const docs = input.keyword ? await names(scope, rows) : undefined
-  const filtered = selected(rows, input, docs)
-  return { filtered, docs }
-}
-
-function reference(row, docs, libraries) {
-  const { query, documentId, expected, libraryId } = row
-  return { query, documentId, expected, libraryId, library: libraries.get(libraryId)?.name ?? null,
-    document: docs.get(documentKey(row)) ?? null }
-}
-function outcome(row, docs, libraries) {
-  return { ...reference(row, docs, libraries), rank: row.rank, ms: row.ms, degraded: row.degraded,
-    error: row.error, outside: row.outside, restricted: row.restricted }
-}
+import { filterReferences, documentKey, idAndName, listDocuments, reference, resolveNames } from './documents.js'
+import { available, canMonitor, principal, revalidate } from './access.js'
+import { ensure, inScope, paginate, validate } from './protocol.js'
+import { windowFor, fileDashboard } from './reports/dashboard.js'
+import { queryReport, summary } from './reports/results.js'
+import { defaultPrompt, generate, modelOptions, saveGenerated } from './generation/questions.js'
+import { Batches } from './generation/batches.js'
+import { candidates, plan } from './evaluation/selection.js'
+import { Runs } from './evaluation/runs.js'
 
 export class Evaluation {
   constructor(domain, auth, rag, warn, models = () => ({})) {
@@ -138,8 +37,7 @@ export class Evaluation {
     const signal = AbortSignal.any([lifetime, peer.signal, ...(cancelled ? [cancelled] : [])])
     const check = () => {
       lifetime.throwIfAborted()
-      const now = principal(this.auth, peer)
-      ensure(now.owner === actor.owner && now.sessionId === actor.sessionId && now.version === actor.version, 403, 'denied')
+      revalidate(this.auth, peer, actor)
     }
     const { rag } = this
     signal.throwIfAborted()
@@ -156,8 +54,11 @@ export class Evaluation {
       const cfg = await rag.getConfig(peer)
       const list = await authorize()
       const { mode, limit, textCandidates, vectorCandidates } = cfg
-      const libraries = Array.from(list.values(), lib => ({ ...project(lib), enabled: lib.enabled }))
-      return { libraries, config: { mode, limit, textCandidates, vectorCandidates } }
+      const libraries = Array.from(list.values(), lib => ({ ...idAndName(lib), enabled: lib.enabled }))
+      const monitoring = {
+        admin: actor.admin, libraries: [...list.values()].filter(lib => canMonitor(actor, lib)).map(idAndName),
+      }
+      return { libraries, config: { mode, limit, textCandidates, vectorCandidates }, monitoring }
     }
     const scope = { owner: actor.owner, peer, libraryId, lifetime, signal, check, rag }
     if (input.action === 'generation') return this.batches.status(scope)
@@ -211,7 +112,7 @@ export class Evaluation {
       await this.questions.delete(id, scope, input.revision)
       return {}
     }
-    const docs = await names(scope, [input])
+    const docs = await resolveNames(scope, [input])
     signal.throwIfAborted()
     check()
     ensure(docs.has(documentKey(input)), 409, 'invalidDocument')
@@ -222,9 +123,9 @@ export class Evaluation {
   }
   async query(scope, input) {
     const { libraries } = scope
-    const { action, keyword, index } = input
-    if (action === 'documents') return documents(scope, input)
-    if (action === 'candidates') return candidates(this, scope, input, names)
+    const { action } = input
+    if (action === 'documents') return listDocuments(scope, input)
+    if (action === 'candidates') return candidates(this, scope, input)
     if (action === 'estimate') return plan(this, scope, input, await scope.rag.getConfig(scope.peer))
     if (action === 'models') return { ...await modelOptions(this.models(), scope.signal), defaultPrompt }
     if (action === 'reviewGeneration') return this.batches.review(scope, input.jobId)
@@ -252,43 +153,12 @@ export class Evaluation {
       return { ...base, ...data }
     }
     if (action === 'questions') {
-      const local = !this.domain.page && await byKeyword(scope, questions, input)
-      const page = local ? paginate(local.filtered, input) : await this.domain.page(scope, input, null, names)
-      const docs = local?.docs ?? await names(scope, page.items)
+      const local = !this.domain.page && await filterReferences(scope, questions, input)
+      const page = local ? paginate(local.filtered, input) : await this.domain.page(scope, input, null, resolveNames)
+      const docs = local?.docs ?? await resolveNames(scope, page.items)
       return { ...base, ...page, items: page.items.map(q => ({ id: q.id, revision: q.revision, ...reference(q, docs, libraries) })) }
     }
-    if (action === 'tasks') {
-      const tasks = (await this.runs.list(scope)).map(run => summary(run, libraries)).filter(run => matches([
-        modes[run.mode], run.rerank ? '重排' : '', 'Top ' + run.limit, ...run.scope.libraries.map(l => l.name), run.mode,
-        run.scope.kind === 'enabled' ? '全部已启用库' : '',
-        new Date(run.started).toLocaleString('zh-CN'),
-      ].join(' '), keyword))
-      return { ...base, ...paginate(tasks, input) }
-    }
-    const history = action === 'detail' ? [] : await this.runs.list(scope)
-    const selectedId = input.runId ?? history[0]?.id
-    const run = selectedId && await this.runs.get(scope, selectedId)
-    let page, known
-    if (run && this.domain.page) {
-      page = await this.domain.page(scope, input, run, names)
-      page.items = reportRows({ ...run, rows: page.items }, libraries)
-    } else {
-      const local = await byKeyword(scope, reportRows(run, libraries), input)
-      known = local.docs
-      const { filtered } = local
-      page = action === 'detail' ? { items: filtered.slice(index,index + 1), total: filtered.length } : paginate(filtered, input)
-    }
-    const docs = known ?? await names(scope, page.items)
-    if (action === 'detail') {
-      const [row] = page.items
-      ensure(row, 404, 'gone')
-      const hits = await passages(scope, row.hits.map(hit => ({ ...hit, libraryId: hit.libraryId ?? run.libraryId })))
-      return { ...base, task: summary(run, libraries), total: page.total, index, row: outcome(row, docs, libraries), hits }
-    }
-    return { ...base, ...page, history: history.map(task => ({
-      id: task.id, started: task.started, mode: task.mode, limit: task.limit,
-      strategy: task.strategy ?? 'full', total: task.total, scope: scopeView(task, libraries),
-    })), task: run ? summary(run, libraries) : null, items: page.items.map(row => outcome(row, docs, libraries)) }
+    return { ...base, ...await queryReport(scope, input, this.runs, this.domain) }
   }
   async close() {
     this.stop.abort()

@@ -28,7 +28,9 @@ export function evaluationTool(ctx, app) {
       ensure(peer && owner && ctx.get('userAuth')?.identityOf(peer)?.user.id === owner, 403, 'denied')
       try {
         ensure(!['generate', 'generation', 'reviewGeneration', 'dismissGeneration', 'saveGenerated', 'models'].includes(args.action), 400, 'invalid')
-        return await app.execute(peer, args, exec.signal)
+        const result = await app.execute(peer, args, exec.signal)
+        // Monitoring permissions are UI state, not part of the tool contract.
+        return args.action === 'libraries' ? { libraries: result.libraries, config: result.config } : result
       } catch (error) {
         if (error instanceof EvaluationError || exec.signal?.aborted) throw error
         if ([401, 403, 404].includes(error?.status)) throw new EvaluationError(403, 'denied')

@@ -9,6 +9,8 @@ import { extensionPages, ragSlots } from './extensions'
 import { Settings } from './Settings'
 import { Icon } from './components'
 import css from './style.css?inline'
+import { registerFiles } from './session/Files'
+import filesCss from './session/files.css?inline'
 
 interface Auth {
   getSnapshot():
@@ -26,7 +28,7 @@ export function apply(ctx: Context) {
   const id = 'ui-rag' as MainPanelId
   ctx.effect(() => {
     const el = document.createElement('style')
-    el.textContent = css
+    el.textContent = css + '\n' + filesCss
     document.head.appendChild(el)
     return () => el.remove()
   }, 'ui-rag: theme')
@@ -59,6 +61,7 @@ export function apply(ctx: Context) {
         api = new Api(controller.signal),
         pages = extensionPages(active)
       const stops = [
+        registerFiles(active, api),
         active.slots.inject('main', () =>
           active.slots.register({ name: 'main', key: id, children: ragSlots, inject: () => ({ api, pages }) }, Page),
         ),

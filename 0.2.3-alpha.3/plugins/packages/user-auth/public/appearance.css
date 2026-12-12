@@ -1,0 +1,11 @@
+/* Layout, typography and responsive breakpoints stay in auth.css. */
+body {
+  background-image: var(--auth-art, none);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.auth-visual-image { object-position: var(--auth-focus, 50%) center; }
+.dsh-auth button.primary:hover:not(:disabled), .dsh-auth .enter:hover { background: var(--auth-hover, #008965); }
+.dsh-auth button.link { color: var(--auth-link, var(--dsw-alias-label-secondary)); }
+.dsh-auth .status { background: var(--dsw-alias-bg-layer-1); }

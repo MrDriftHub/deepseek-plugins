@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "方序",
+  "icon": "/fangxu/icon.svg",
+  "touchIcon": "/fangxu/apple-touch-icon.png",
+  "colors": {
+    "surface": "#ffffff",
+    "text": "#211a15",
+    "muted": "#65594f",
+    "border": "#b5a699",
+    "primary": "#bf391e",
+    "hover": "#a32d17",
+    "link": "#af3018"
+  },
+  "background": {
+    "color": "#fbf6ef"
+  },
+  "visual": {
+    "type": "image",
+    "src": "/fangxu/landscape-motion.webp",
+    "still": "/fangxu/landscape.png",
+    "position": 84,
+    "motion": "none"
+  }
+}

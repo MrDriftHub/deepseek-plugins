@@ -1,4 +1,5 @@
 import { access } from './access.js'
+import { characters, observe } from './events.js'
 import { resolveScope } from './search/scope.js'
 import { retrievalConfig } from './search/trace.js'
 import { generationOf, requireValue, string } from './state.js'
@@ -21,6 +22,42 @@ function published(service, actor, libraryId, id) {
   } catch (error) {
     if (error.status !== 404) throw error
   }
+}
+
+// A single call loads one batch from one library, even when several
+// references resolve to the same document. Never publish the references.
+async function readChunks(ctx, service, peer, input, metrics) {
+  metrics.stage = 'authorize'
+  const { actor, check } = access(ctx, service, peer, undefined, input?.signal)
+  const libraryId = string(input?.libraryId, 36, '知识库 ID')
+  const refs = input?.references
+  requireValue(Array.isArray(refs) && refs.length <= 50, 400, '片段列表无效')
+  service.library(actor, libraryId)
+  metrics.libraryId = libraryId
+  metrics.stage = 'read'
+  const valid = refs.map(ref => {
+    const documentId = string(ref?.documentId, 36, '文档 ID')
+    const chunkId = string(ref?.chunkId, 52, '片段 ID')
+    requireValue(/^[a-f0-9-]{36}\/(0|[1-9]\d{0,8})$/.test(chunkId), 400, '片段 ID 无效')
+    return { documentId, chunkId }
+  })
+  const resolve = ({ documentId, chunkId }) => {
+    const doc = published(service, actor, libraryId, documentId)
+    return doc && generationOf(doc) === chunkId.split('/')[0] ? doc : undefined
+  }
+  const keys = valid.filter(resolve).map(ref => ref.chunkId)
+  const chunks = keys.length ? await service.chunks.hydrate(keys) : new Map()
+  check()
+  service.library(actor, libraryId)
+  let total = 0
+  const rows = valid.map(ref => {
+    const doc = resolve(ref), chunk = chunks.get(ref.chunkId)
+    if (!doc || !chunk) return null
+    total += characters(chunk.text)
+    return { name: doc.name, text: chunk.text }
+  })
+  metrics.characters = total
+  return rows
 }
 
 function searchOptions(options) {
@@ -112,29 +149,10 @@ export function retrievalService(ctx, service) {
       return { name: current.name, chunkIds }
     },
     async readChunks(peer, input) {
-      const { actor, check } = access(ctx, service, peer, undefined, input?.signal)
-      const libraryId = string(input?.libraryId, 36, '知识库 ID')
-      const refs = input?.references
-      requireValue(Array.isArray(refs) && refs.length <= 50, 400, '片段列表无效')
-      service.library(actor, libraryId)
-      const valid = refs.map(ref => {
-        const documentId = string(ref?.documentId, 36, '文档 ID')
-        const chunkId = string(ref?.chunkId, 52, '片段 ID')
-        requireValue(/^[a-f0-9-]{36}\/(0|[1-9]\d{0,8})$/.test(chunkId), 400, '片段 ID 无效')
-        return { documentId, chunkId }
-      })
-      const resolve = ({ documentId, chunkId }) => {
-        const doc = published(service, actor, libraryId, documentId)
-        return doc && generationOf(doc) === chunkId.split('/')[0] ? doc : undefined
-      }
-      const keys = valid.filter(resolve).map(ref => ref.chunkId)
-      const chunks = keys.length ? await service.chunks.hydrate(keys) : new Map()
-      check()
-      service.library(actor, libraryId)
-      return valid.map(ref => {
-        const doc = resolve(ref), chunk = chunks.get(ref.chunkId)
-        return doc && chunk ? { name: doc.name, text: chunk.text } : null
-      })
+      // Purpose is a server-side label only. It never changes library access.
+      const purpose = input?.purpose
+      const source = purpose === 'generation' || purpose === 'report' ? purpose : 'plugin'
+      return observe(service, 'read', source, input?.signal, metrics => readChunks(ctx, service, peer, input, metrics))
     },
     async search(peer, input) {
       const { actor, check, signal } = access(ctx, service, peer, undefined, input?.signal)

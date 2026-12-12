@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { requireValue } from './state.js'
-import { observe } from './events.js'
+import { characters, observe } from './events.js'
 import { resolveScope } from './search/scope.js'
 import { citation } from './preview/links.js'
 
@@ -76,7 +76,7 @@ export function readTool(active, service) {
         const doc = service.documentByPath(actor, result.path)
         metrics.libraryId = doc.libraryId
         metrics.documentId = doc.id
-        metrics.characters = Array.from(result.text).length
+        metrics.characters = characters(result.text)
         metrics.hasMore = result.nextOffset !== undefined
         const url = citation(active, result.path, args.page, service.webOrigin)
         return url ? { ...result, url } : result

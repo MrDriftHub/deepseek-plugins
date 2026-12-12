@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-rag",
-  "version": "0.2.2-rc.5-0.1.40",
+  "version": "0.2.2-rc.5-0.1.41",
   "description": "Shared knowledge libraries and account-scoped retrieval for DSH Web.",
   "private": true,
   "type": "module",
