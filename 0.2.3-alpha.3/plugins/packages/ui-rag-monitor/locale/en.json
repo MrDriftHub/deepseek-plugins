@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RAG monitoring",
+    "description": "Inspect latency, fallbacks and failed stages for knowledge base searches, indexing and reads."
+  }
+}

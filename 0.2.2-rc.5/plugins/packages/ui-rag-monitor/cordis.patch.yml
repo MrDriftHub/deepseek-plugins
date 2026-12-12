@@ -1,0 +1,4 @@
+- insert:
+    - id: ui-rag-monitor
+      name: dsh-plugin-ui-rag-monitor
+      config: {}

@@ -299,7 +299,15 @@ export class PostgresCatalog {
     return rows[0]?.body
   }
 
-  async documentPage(libraryId, userId, storage, page, pageSize) {
+  async searchableLibraryIds(userId, excluded) {
+    const { rows } = await this.chunks.read(`SELECT id FROM ${this.tables.libraries}
+      WHERE scope=$1 AND NOT removed AND retired_at IS NULL AND closing IS NOT TRUE AND deleting IS NOT TRUE
+        AND (visibility='public' OR COALESCE(owner_id,author_id)=$2)
+        AND NOT (id=ANY($3::uuid[])) ORDER BY id`, [this.scope, encode(userId), [...excluded]])
+    return rows.map(row => row.id)
+  }
+
+  async documentPage(libraryId, userId, storage, page, pageSize, terms = []) {
     // Count and clamp against the same snapshot as the page. Inlining lets the
     // ordered page use the library index independently of the count.
     const { rows } = await this.chunks.read(`WITH visible AS NOT MATERIALIZED (
@@ -312,13 +320,16 @@ export class PostgresCatalog {
         AND (COALESCE(d.owner_id,d.author_id)=$3 OR
           (d.visibility='public' AND d.status NOT IN ('uploading','moving','deleting','archived')
             AND ($4::text IS NULL OR d.storage=$4)))
+        AND (cardinality($7::text[]) = 0 OR NOT EXISTS (
+          SELECT 1 FROM unnest($7::text[]) AS term(value) WHERE strpos(lower(d.name), term.value) = 0
+        ))
     ), bounds AS (
       SELECT count(*) AS total, greatest(1,least($5::bigint,(count(*)+$6::int-1)/$6::int)) AS page FROM visible
     )
     SELECT b.total,b.page,doc.* FROM bounds b LEFT JOIN LATERAL (
       SELECT * FROM visible ORDER BY updated DESC,id LIMIT $6::int OFFSET ((b.page-1)*$6::int)
     ) doc ON true ORDER BY doc.updated DESC,doc.id`,
-    [this.scope, libraryId, encode(userId), storage, page, pageSize])
+    [this.scope, libraryId, encode(userId), storage, page, pageSize, terms])
     return {
       page: Number(rows[0].page), total: Number(rows[0].total), owned: rows[0].library_owned === true,
       documents: rows.filter(row => row.id != null).map(row => asRecord(row, 'documents')),

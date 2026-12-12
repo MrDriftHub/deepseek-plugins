@@ -11,7 +11,7 @@
 - 本机可一次选最多 20 项。上传支持 ZIP、RAR（包括 RAR5）、7z、TAR、TAR.GZ、TAR.BZ2、TAR.XZ 和 TAR.ZST。每个压缩包上限 32 MiB，解压后最多 100 个条目和 64 MiB，单份文档仍限 8 MiB。包内只导入支持的普通文档。使用未加密的单卷包。
 - 点击「上传」右上角的数字查看当前库中自己的上传队列。解压后的每份文件独立占一行，弹窗固定显示十行，更多文件可滚动查看。「操作」菜单可移动等待或失败的文件、移除单项，或重试可恢复的失败。等待、处理中和失败待处理的文件都计入角标；队列为空时隐藏角标。首次索引就绪后，文件自动出队并出现在文档列表。失败原因可在队列查看。
 - 文档列表默认每页 20 条，可切换为 50 或 100 条。底部分页栏显示当前账号可见的文档总数。表头、检索框和分页栏固定，文档行在表格内滚动。
-- 会话工具 `rag_search` 省略 `query` 时列出当前账号已启用的库及简介。传入问题后返回文件名、库名、文档作者、命中片段、位置、得分、供工具使用的 `path` 和供聊天引用的 `url`。将这一路径传给 `rag_read` 可从文档记录的 `parsed_text` 读取入库时提取的纯文本正文，每次最多 6000 个字符。PDF 可指定页码，有后续片段时使用返回的 `nextOffset` 续读。两个工具都按当前会话账号校验权限，关闭库的检索开关也会停用工具对该库原件的读取。
+- 会话工具 `rag_search` 省略 `query` 时列出当前账号已启用的库及简介。可传单个 `libraryId` 或非空 `libraryIds` 数组限定范围，两者互斥。传入问题后返回文件名、库名、文档作者、命中片段、位置、得分、供工具使用的 `path` 和供聊天引用的 `url`。将这一路径传给 `rag_read` 可从文档记录的 `parsed_text` 读取入库时提取的纯文本正文，每次最多 6000 个字符。PDF 可指定页码，有后续片段时使用返回的 `nextOffset` 续读。两个工具都按当前会话账号校验权限，关闭库的检索开关也会停用工具对该库原件的读取。
 
 ## 管理员设置
 
@@ -75,7 +75,7 @@
 | `rag.search.hit.actions` | 单条命中的预览链接外 | 同检索结果，另有 `hit`、从 1 开始的 `rank` |
 | `rag.page` | 占用知识库主区域，按 `key` 注册 | 入口数据、`params` 和 `back()` |
 
-`library` 提供 `id`、`name`、`visibility`、`owned`。`search` 包含提交时的 `query`、关联检索事件的 `requestId` 及只读 `hits`。命中项的 `id` 是文档 ID，另有 `libraryId`、`generation`、`chunkId` 和可选的 `parentChunkId`。分块标识只在对应索引版本内有效。扩展应自行鉴权，避免将当前账号的问题和命中正文自动写入日志。
+`library` 提供 `id`、`name`、`visibility`、`owned`。`search` 包含提交时的 `query`、关联检索事件的 `requestId`、只读 `scope` 和 `hits`。`scope.kind` 为 `enabled` 或 `selected`，`scope.libraryIds` 记录本次检索的实际范围，包含没有命中的库。通过检索入口打开的 `rag.page` 也能读取该范围。命中项的 `id` 是文档 ID，另有 `libraryId`、`generation`、`chunkId` 和可选的 `parentChunkId`。分块标识只在对应索引版本内有效。扩展应自行鉴权，避免将当前账号的问题和命中正文自动写入日志。
 
 ```js
 // 扩展的客户端 apply(ctx) 中。Open 和 Panel 为扩展自己的 React 组件。
@@ -95,12 +95,30 @@ ctx.slots.inject('rag.page', () => ctx.slots.register({
 
 | 方法 | 返回内容 |
 | --- | --- |
-| `listLibraries(peer)` | 当前账号可见的库数组，含开关状态与文档计数 |
+| `listLibraries(peer, { includeCounts?, signal? }?)` | 当前账号可见的库数组，含开关状态。默认带文档计数，传 `includeCounts: false` 可跳过文档统计 |
+| `resolveScope(peer, { libraryId?, libraryIds?, signal? }?)` | 返回经授权的 `{ kind, libraryIds }`，适合在测评开始时固定库范围 |
 | `getLibrary(peer, id)` | 单个可读库的信息 |
+| `listDocuments(peer, { libraryId, query?, page?, pageSize?, signal? })` | 指定库内当前账号可见的文档，返回 `{ documents, page, pageSize, total }`，每项仅含 `id`、`libraryId` 和 `name` |
+| `resolveDocuments(peer, { libraryId, documentIds, signal? })` | 最多 100 个文档 ID。只返回当前库仍可读的已发布文档 ID 与名称 |
+| `listDocumentChunks(peer, { libraryId, documentId, view?, signal? })` | 校验账号权限和已发布文档，返回 `{ name, chunkIds }`。默认 `indexed` 按顺序给出检索块，`context` 在父子策略下按原文顺序给出去重后的父块，其他策略不变。通过 `readChunks` 读取正文 |
+| `readChunks(peer, { libraryId, references, signal? })` | 最多 50 组 `{ documentId, chunkId }`，按输入顺序返回名称与片段正文。已失效或不可读的引用返回 `null` |
 | `getConfig(peer)` | 配置版本、检索模式、融合参数、候选数、返回数、模型标识和维度，不含地址和凭据 |
-| `search(peer, { query, libraryId?, detailed?, signal? })` | `requestId`、`results`、可选 `notice` 和按需返回的 `details` |
+| `search(peer, { query, libraryId?, libraryIds?, detailed?, overrides?, signal? })` | `requestId`、`scope`、`results`、可选 `notice` 和按需返回的 `details` |
 
-指定库时沿用库内检索权限，省略时只检索当前账号已启用的库。`results` 中的 `text` 为命中正文，父子分块可附加父块 `context`。预览使用受鉴权的 `url`。启用 `detailed: true` 后，`details` 包含本次配置、耗时、数量、降级阶段，以及 `text`、`vector`、`fusion`、`rerank`、`final` 五个排名数组。每项包含库、文档、索引版本及分块标识，`rank` 从 1 开始，`score` 为该阶段原始分值。未执行的阶段返回空数组，最终列表对应 `results`。普通网页与聊天工具不返回候选明细。
+`listDocuments` 沿用库内文档列表的权限和排序，先按文件名筛选，再统计和分页。省略 `query` 或只输入空白时列出全部可见文件。关键词最多 1000 个字符，以空白分隔，文件名须包含所有关键词，忽略大小写和词序，`%` 和 `_` 按字面匹配。默认第 1 页，每页 20 条，可选 1 至 100 条，超出末页时返回末页。文件选择器可优先展示这些结果，再用同一库的 `search` 补充正文命中，按文档 `id` 去重，只显示文件名。
+
+公开服务的单次 `overrides` 接受 `mode`（text、vector 或 hybrid）、`limit`（1 至 50 且不超过参与检索的各路候选数）和配置 `revision`。传 `rerank: false` 可对选择器的全文补查关闭重排。版本变化时拒绝旧配置的请求，详细结果记录实际参数。该选项不会写入全局设置，普通网页检索和会话检索保持原有行为。
+
+省略范围时，`resolveScope` 和 `search` 使用账号全部已启用且可读的库（`enabled`）。传非空 `libraryIds` 数组时，逐个校验已启用、可读和可用状态，按 ID 去重（`selected`）。无效或无权访问的选择整体拒绝。单库页面与旧版 Host 调用的 `libraryId` 保留显式打开可读库的语义，不能与数组同时传入。会话工具按账号开关限制两种指定方式。
+
+```js
+const scope = await rag.resolveScope(peer, { libraryIds: [a, b], signal })
+const result = await rag.search(peer, { query, libraryIds: scope.libraryIds, detailed: true, signal })
+```
+
+同一次请求只在所选库的已发布文档上执行全文和向量召回，跨库统一融合、重排并取 Top K。空结果也附带实际范围。监测事件沿用 `enabled`、`filtered` 和 `library`，多库筛选使用 `filtered`，不广播库 ID 列表。
+
+`results` 中的 `text` 为命中正文，父子分块可附加父块 `context`。预览使用受鉴权的 `url`。启用 `detailed: true` 后，`details` 包含本次配置、耗时、数量、降级阶段，以及 `text`、`vector`、`fusion`、`rerank`、`final` 五个排名数组。每项包含库、文档、索引版本及分块标识，`rank` 从 1 开始，`score` 为该阶段原始分值。未执行的阶段返回空数组，最终列表对应 `results`。普通网页与聊天工具不返回候选明细。
 
 ### Host 事件
 

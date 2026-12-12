@@ -239,10 +239,11 @@ export class PostgresChunks {
   }
 
   searchScope(metadata, userId, libraryId, excluded, managedOnly, storage = 'managed') {
-    const params = [this.scope, encodeCatalogText(userId), libraryId || null, [...excluded], managedOnly ? storage : null]
+    const libraryIds = typeof libraryId === 'string' ? [libraryId] : libraryId
+    const params = [this.scope, encodeCatalogText(userId), libraryIds ?? null, [...excluded], managedOnly ? storage : null]
     const visible = `SELECT d.id, COALESCE(d.active_generation_id,d.id) AS generation_id, d.index_key
       FROM ${metadata.tables.documents} d JOIN ${metadata.tables.libraries} l ON l.scope=d.scope AND l.id=d.library_id
-      WHERE d.scope=$1 AND ($3::uuid IS NULL OR d.library_id=$3)
+      WHERE d.scope=$1 AND ($3::uuid[] IS NULL OR d.library_id=ANY($3::uuid[]))
         AND NOT (d.library_id=ANY($4::uuid[]))
         AND NOT l.removed AND l.retired_at IS NULL AND NOT COALESCE(l.closing,false) AND l.deleting IS NOT TRUE
         AND (l.visibility='public' OR COALESCE(l.owner_id,l.author_id)=$2)

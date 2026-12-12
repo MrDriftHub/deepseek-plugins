@@ -119,6 +119,8 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
 | `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和新对话首页的品牌图形与文案。 |
 | `dsh-plugin-ui-data-management` | 数据管理 | 归档和恢复个人会话，配置允许时可永久删除。 |
 | `dsh-plugin-ui-rag` | 知识库（可选） | 导入、检索和预览公共或私有文档，支持会话引用。 |
+| `dsh-plugin-ui-rag-eval` | 知识库测评（可选） | 从侧栏打开独立页面，按账号维护题集，支持选文档批量生成问题，选择一个、多个或全部已启用库，对比检索片段、命中率和耗时。 |
+| `dsh-plugin-ui-rag-monitor` | RAG 监测（可选） | 从知识库查看检索、索引和原文读取的运行状态与分阶段耗时。 |
 | `dsh-plugin-ui-skills` | 技能管理 | 浏览、发布和安装技能，按账号加载。 |
 | `dsh-plugin-ui-trajectory` | 轨迹跟踪 | 搜索会话事件，查看工具运行结果和耗时。 |
 | `dsh-plugin-harness-patches` | Harness 补丁 | 提供浏览器和样式兼容处理，在 HTML 预览中显示相对路径图片。 |

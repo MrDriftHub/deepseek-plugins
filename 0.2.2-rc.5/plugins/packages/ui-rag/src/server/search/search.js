@@ -4,13 +4,13 @@ import { embed, indexKey } from '../vectors/embeddings.js'
 import { rerank } from './rerank.js'
 import { fuse } from './retrieval.js'
 import { retrievalConfig, SearchTrace } from './trace.js'
+import { resolveScope, searchable } from './scope.js'
 
-export function searchScope(service, user, libraryId, excluded, libraryAllowed) {
+export function searchScope(service, user, libraryIds) {
   if (service.repo.metadata)
-    return service.chunks.searchScope(service.repo.metadata, user.id, libraryId, excluded, !!service.files.adopt, service.files.storage)
+    return service.chunks.searchScope(service.repo.metadata, user.id, libraryIds, new Set(), !!service.files.adopt, service.files.storage)
 
-  const libraries = new Set(rows(service.repo.libraries)
-    .filter((library) => libraryAllowed(library, excluded)).map((library) => library.id))
+  const libraries = new Set(libraryIds)
   const docs = rows(service.repo.docs).filter((doc) =>
     libraries.has(doc.libraryId) && service.published(doc) && canRead(doc, user.id))
   const byGeneration = new Map(docs.map((doc) => [generationOf(doc), doc.id]))
@@ -23,33 +23,46 @@ export function searchScope(service, user, libraryId, excluded, libraryAllowed) 
   }
 }
 
-export async function searchDocuments(service, user, input, check, signal, openedLibraryId, withContext = false, trace) {
+export async function searchDocuments(service, user, input, check, signal, openedLibraryId, withContext = false, trace, overrides) {
   const audit = trace && new SearchTrace(trace)
   try {
-    return await retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit)
+    return await retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit, overrides)
   } finally {
     audit?.step()
   }
 }
 
-async function retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit) {
+// Only the public Host service supplies validated overrides. Never read them
+// from Web request bodies or mutate the settings shared by concurrent searches.
+function requestSettings(settings, overrides) {
+  if (!overrides) return settings
+  const { mode = settings.retrieval.mode, limit = settings.retrieval.limit, revision } = overrides
+  requireValue(revision === undefined || revision === settings.revision, 409, '检索配置已变更')
+  const retrieval = { ...settings.retrieval, mode, limit }
+  requireValue((mode === 'text' || retrieval.vectorCandidates >= limit) &&
+    (mode === 'vector' || retrieval.textCandidates >= limit), 400, '返回片段数超出候选数')
+  return { ...settings, retrieval, rerank: overrides.rerank === false ? undefined : settings.rerank }
+}
+
+async function retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit, overrides) {
   const query = string(input.query, 1000, '检索内容')
-  const libraryId = openedLibraryId || input.libraryId
   check()
   signal.throwIfAborted()
-  if (libraryId) {
-    const library = service.library(user, libraryId)
-    if (audit) audit.metrics.libraryId = library.id
+  const resolved = await resolveScope(service, user, input, openedLibraryId)
+  check()
+  signal.throwIfAborted()
+  const allowed = new Set(resolved.libraryIds)
+  if (audit) {
+    audit.output.scope = resolved
+    if (resolved.kind === 'selected' && allowed.size === 1) audit.metrics.libraryId = resolved.libraryIds[0]
   }
-  const libraryAllowed = (library, excluded) =>
-    canRead(library, user.id) && !library.deleting && !library.closing && (!libraryId || library.id === libraryId) &&
-    (openedLibraryId || !excluded.has(library.id))
-  const excluded = () => new Set(service.repo.excluded.get(user.id) || [])
-  const scope = service.searchScope(user, libraryId, openedLibraryId ? new Set() : excluded(), libraryAllowed)
+  const excluded = () => new Set(openedLibraryId ? [] : service.repo.excluded.get(user.id) || [])
+  const libraryAllowed = (library, disabled) => allowed.has(library?.id) && searchable(library, user.id, disabled)
+  const scope = service.searchScope(user, resolved.libraryIds)
   const available = await scope.hasChunks()
   check()
   signal.throwIfAborted()
-  const cfg = service.repo.settings.get()
+  const cfg = requestSettings(service.repo.settings.get(), overrides)
   if (audit) audit.metrics.config = retrievalConfig(cfg)
   if (!available) return { results: [] }
   const options = cfg.retrieval,

@@ -117,13 +117,14 @@ export function Page({ api, pages, renderSlot }: ExtensionProps & { api: Api }) 
     setSubmitted(query)
     try {
       const path = selected ? 'libraries/' + encodeURIComponent(selected) + '/search' : 'search'
-      const result = await api.call<{ results: Hit[]; requestId: string; notice?: string }>(
+      const result = await api.call<{ results: Hit[]; requestId: string; notice?: string; scope: SearchInfo['scope'] }>(
         path,
         selected ? { query } : { query, libraryId: scope || undefined },
       )
       if (token !== searchToken.current) return
       setResult(Object.freeze({
         query, requestId: result.requestId,
+        scope: Object.freeze({ kind: result.scope.kind, libraryIds: Object.freeze([...result.scope.libraryIds]) }),
         hits: Object.freeze(result.results.map(hit => Object.freeze(hit))),
       }))
       if (result.notice) notify(result.notice)

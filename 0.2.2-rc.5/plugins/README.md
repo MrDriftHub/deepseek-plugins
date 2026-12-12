@@ -19,6 +19,8 @@
 | [ui-brand](packages/ui-brand/README.md) | 侧栏与新会话首页品牌 | 基础候选 |
 | [ui-data-management](packages/ui-data-management/README.md) | 归档和恢复个人会话，使用已安装后端支持的永久删除能力 | 可选 |
 | [ui-rag](packages/ui-rag/README.md) | 公共和私有知识库、文档导入、带原文引用的混合检索 | 可选 |
+| [ui-rag-eval](packages/ui-rag-eval/README.md) | 综合大屏、个人题集、批量生成、跨库测评、逐题报告 | 可选 |
+| [ui-rag-monitor](packages/ui-rag-monitor/README.md) | 检索、索引及读取的运行监测和阶段详情 | 可选 |
 | [ui-skills](packages/ui-skills/README.md) | 技能目录、发布、账户内安装与加载 | 可选 |
 | [tool_databases](packages/tool_databases/README.md) | PostgreSQL 连接、对象浏览、查询和图表 | 可选 |
 | [chart-image](packages/chart-image/README.md) | 在中央 Host 渲染 PNG/SVG，将文件写入当前会话的工作区 | 可选 |
@@ -59,6 +61,8 @@ node plugins/scripts/check-packages.mjs harness-patches
 | `utils_prompt-enhancer` | [dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.26.tgz](../tgz/dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.26.tgz) |
 | `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.5-0.8.38.tgz](../tgz/dsh-plugin-tool_databases-0.2.2-rc.5-0.8.38.tgz) |
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz](../tgz/dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz) |
-| `ui-rag` | [dsh-plugin-ui-rag-0.2.2-rc.5-0.1.35.tgz](../tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.35.tgz) |
+| `ui-rag` | [dsh-plugin-ui-rag-0.2.2-rc.5-0.1.40.tgz](../tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.40.tgz) |
+| `ui-rag-eval` | [dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.8.tgz](../tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.8.tgz) |
+| `ui-rag-monitor` | [dsh-plugin-ui-rag-monitor-0.2.2-rc.5-0.1.1.tgz](../tgz/dsh-plugin-ui-rag-monitor-0.2.2-rc.5-0.1.1.tgz) |
 | `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.5-0.0.33.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.5-0.0.33.tgz) |
 | `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz) |

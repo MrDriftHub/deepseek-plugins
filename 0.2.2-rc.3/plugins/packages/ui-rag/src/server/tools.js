@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { requireValue } from './state.js'
 import { observe } from './events.js'
+import { resolveScope } from './search/scope.js'
 import { citation } from './preview/links.js'
 
 const output = {
@@ -28,19 +29,24 @@ export function searchTool(active, service) {
       '检索当前账号启用的知识库。text 是命中片段，context 存在时提供所在父块的上下文。回答中用 [文件名](url) 引用命中原文，path 可交给 rag_read 续读。省略 query 可列出库名、简介和 ID。',
     parameters: {
       query: { type: 'string', description: '待查问题或关键词' },
-      libraryId: { type: 'string', description: '可选，按知识库简介选择的 ID' },
+      libraryId: { type: 'string', description: '指定单个已启用知识库的 ID' },
+      libraryIds: { type: 'array', items: { type: 'string' }, description: '指定一个或多个已启用知识库的 ID，与 libraryId 互斥。均省略时检索全部已启用库' },
     },
     output,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const { actor, check, signal } = toolSession(active, service, exec)
-      if (!args.query)
+      if (!args.query) {
+        const ids = new Set((await resolveScope(service, actor, args)).libraryIds)
+        check()
+        signal.throwIfAborted()
         return {
           libraries: service
             .list(actor)
-            .filter((l) => l.enabled && !l.closing && !l.deleting)
+            .filter(l => l.enabled && !l.closing && !l.deleting && ids.has(l.id))
             .map((l) => ({ id: l.id, name: l.name, description: l.description })),
         }
+      }
       const result = await service.search(actor, args, check, signal, undefined, true, { source: 'tool' })
       for (const hit of result.results) {
         const url = citation(active, hit.path, hit.page, service.webOrigin)

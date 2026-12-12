@@ -27,6 +27,7 @@ import { indexKey } from './vectors/embeddings.js'
 import { parseForIndex } from './documents/parser.js'
 import { buildDocumentIndex, indexDocument } from './documents/indexing.js'
 import { searchDocuments, searchScope } from './search/search.js'
+import { searchable } from './search/scope.js'
 import { DomainChunks } from './storage/domain-chunks.js'
 import { RagSettings, settingsView } from './settings.js'
 import { sameVectorDestination, vectorStores, VectorAccess, withVectors } from './vectors/access.js'
@@ -91,12 +92,14 @@ export class KnowledgeBase {
   backgroundIndex(doc) {
     return this.indexable(doc) && (this.hasPublication(doc) || (!this.importQueue && !doc.importId))
   }
-  list(user) {
+  list(user, includeCounts = true) {
     const disabled = new Set(this.repo.excluded.get(user.id) || [])
     const counts = new Map()
-    for (const doc of rows(this.repo.docs)) {
-      if (this.listed(doc, user.id))
-        counts.set(doc.libraryId, 1 + (counts.get(doc.libraryId) || 0))
+    if (includeCounts) {
+      for (const doc of rows(this.repo.docs)) {
+        if (this.listed(doc, user.id))
+          counts.set(doc.libraryId, 1 + (counts.get(doc.libraryId) || 0))
+      }
     }
     return rows(this.repo.libraries)
       .filter((lib) => canRead(lib, user.id) && (!(lib.closing || lib.deleting) || ownerOf(lib) === user.id))
@@ -110,7 +113,7 @@ export class KnowledgeBase {
         enabled: !lib.deleting && !disabled.has(lib.id),
         deleting: !!lib.deleting,
         deletionError: this.deletionErrors.get(lib.id),
-        count: counts.get(lib.id) || 0,
+        count: includeCounts ? counts.get(lib.id) || 0 : undefined,
         closing: !!lib.closing,
       }))
   }
@@ -118,9 +121,14 @@ export class KnowledgeBase {
     const lib = this.library(user, libId)
     return this.listedDocuments(user, libId).map(doc => this.documentView(doc, ownerOf(lib) === user.id))
   }
-  listedDocuments(user, libId) {
+  listedDocuments(user, libId, terms = []) {
     return rows(this.repo.docs)
-      .filter((doc) => doc.libraryId === libId && this.listed(doc, user.id))
+      .filter((doc) => {
+        if (doc.libraryId !== libId || !this.listed(doc, user.id)) return false
+        if (!terms.length) return true
+        const name = doc.name.toLowerCase()
+        return terms.every(term => name.includes(term))
+      })
       .sort((a, b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id))
   }
   documentView(doc, owned) {
@@ -131,19 +139,22 @@ export class KnowledgeBase {
       message: owned ? doc.message : undefined,
     }
   }
-  async documentPage(user, libId, requestedPage, requestedSize) {
+  async documentPage(user, libId, requestedPage, requestedSize, query = '') {
     const lib = this.library(user, libId)
+    requireValue(typeof query === 'string' && query.length <= 1000 && query.isWellFormed() && !query.includes('\0'),
+      400, '请检查文件名关键词')
+    const terms = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))]
     const page = Number(requestedPage ?? 1)
     const pageSize = Number(requestedSize ?? 20)
     requireValue(Number.isSafeInteger(page) && page >= 1, 400, '页码无效')
     requireValue(Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= 100, 400, '每页条数须为 1 至 100')
     if (this.repo.metadata) {
       const storage = this.files.adopt ? this.files.storage || 'managed' : null
-      const result = await this.repo.metadata.documentPage(lib.id, user.id, storage, page, pageSize)
+      const result = await this.repo.metadata.documentPage(lib.id, user.id, storage, page, pageSize, terms)
       const owned = ownerOf(this.library(user, lib.id)) === user.id && result.owned
       return { total: result.total, page: result.page, pageSize, documents: result.documents.map(doc => this.documentView(doc, owned)) }
     }
-    const visible = this.listedDocuments(user, lib.id)
+    const visible = this.listedDocuments(user, lib.id, terms)
     const last = Math.max(1, Math.ceil(visible.length / pageSize))
     const current = Math.min(page, last)
     const documents = visible.slice((current - 1) * pageSize, current * pageSize)
@@ -708,22 +719,27 @@ export class KnowledgeBase {
     await this.writer.tail
     await this.vectorAccess.close()
   }
-  searchScope(user, libraryId, excluded, libraryAllowed) {
-    return searchScope(this, user, libraryId, excluded, libraryAllowed)
+  searchScope(user, libraryIds) {
+    return searchScope(this, user, libraryIds)
   }
   async search(user, input, check, signal, openedLibraryId, withContext = false, options = {}) {
     const { source = 'web', detailed = false } = options
     return observe(this, 'search', source, signal, async (metrics, requestId) => {
-      const libraryId = openedLibraryId || input.libraryId
-      metrics.scope = openedLibraryId ? 'library' : libraryId ? 'filtered' : 'enabled'
+      metrics.scope = openedLibraryId ? 'library' : input.libraryId !== undefined || input.libraryIds !== undefined ? 'filtered' : 'enabled'
       const trace = { detailed, metrics, details: {} }
-      const output = await searchDocuments(this, user, input, check, signal, openedLibraryId, withContext, trace)
+      const output = await searchDocuments(this, user, input, check, signal, openedLibraryId, withContext, trace, options.overrides)
       check()
       signal.throwIfAborted()
+      // Recheck access after async ranking. Never expose a revoked library
+      // through the scope metadata, including on a zero-hit search.
+      const disabled = new Set(openedLibraryId ? [] : this.repo.excluded.get(user.id) || [])
+      const libraryIds = trace.scope.libraryIds.filter(id => searchable(this.repo.libraries.get(id), user.id, disabled))
+      requireValue(input.libraryIds === undefined || libraryIds.length === trace.scope.libraryIds.length,
+        403, '所选知识库已变更')
       if (!options.source || source === 'tool') return output
       const results = output.results.map((hit, i) => ({ ...hit, ...trace.hits[i] }))
       return {
-        ...output, requestId, results,
+        ...output, requestId, results, scope: { kind: trace.scope.kind, libraryIds },
         ...(detailed ? { details: { ...trace.details, ...structuredClone(metrics) } } : {}),
       }
     })

@@ -16,6 +16,7 @@ type LibraryInfo = Readonly<Pick<Library, 'id' | 'name' | 'visibility' | 'owned'
 export interface SearchInfo {
   readonly query: string
   readonly requestId: string
+  readonly scope: Readonly<{ kind: 'enabled' | 'selected'; libraryIds: readonly string[] }>
   readonly hits: readonly Readonly<Hit>[]
 }
 interface Action {
