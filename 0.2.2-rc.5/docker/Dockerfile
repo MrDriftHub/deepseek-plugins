@@ -144,7 +144,7 @@ LABEL org.opencontainers.image.source="https://github.com/MrDriftHub/deepseek-pl
 WORKDIR /opt/dsh
 RUN sed -i -E "s|^URIs: https?://deb[.]debian[.]org/|URIs: ${APT_MIRROR%/}/|" /etc/apt/sources.list.d/debian.sources \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates openssh-client tar \
+ && apt-get install -y --no-install-recommends ca-certificates openssh-client tar libarchive13 \
       fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-noto-mono \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -m 0700 -o node -g node /var/lib/dsh /home/node/.ssh
@@ -152,8 +152,22 @@ RUN sed -i -E "s|^URIs: https?://deb[.]debian[.]org/|URIs: ${APT_MIRROR%/}/|" /e
 COPY --from=build /opt/pnpm/node_modules/ /opt/pnpm/node_modules/
 COPY --from=build /opt/dsh/node_modules/ ./node_modules/
 COPY --from=build /opt/dsh/licenses/ ./licenses/
+RUN <<'EOF'
+set -eu
+cat > /usr/local/bin/dsh-web-address <<'JS'
+#!/usr/bin/env node
+const { networkInterfaces } = require('node:os')
+const { readFileSync } = require('node:fs')
+const routes = readFileSync('/proc/net/route', 'utf8').trim().split('\n').map(line => line.trim().split(/\s+/))
+const route = routes.find(row => row[1] === '00000000')
+const address = route && networkInterfaces()[route[0]]?.find(entry => entry.family === 'IPv4')
+if (!address) throw new Error('Web has no IPv4 address on the default Docker network')
+console.log(address.address)
+JS
+chmod 0755 /usr/local/bin/dsh-web-address
+EOF
 ENV DSH_HOME=/var/lib/dsh HOME=/home/node NODE_ENV=production
 ENV PATH=/opt/dsh/node_modules/.bin:/opt/pnpm/node_modules/.bin:${PATH}
 USER node
 EXPOSE 3080
-CMD ["sh", "-ec", "exec dsh web --host \"$(hostname -i)\" --port 3080 --no-open"]
+CMD ["sh", "-ec", "exec dsh web --host \"$(dsh-web-address)\" --port 3080 --no-open"]

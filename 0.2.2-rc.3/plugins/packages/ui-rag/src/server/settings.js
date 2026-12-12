@@ -1,0 +1,245 @@
+import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import {
+  choice,
+  chunkingSchema,
+  defaultChunking,
+  defaultRerank,
+  newId,
+  requireValue,
+  string,
+} from './state.js'
+import { embed, embeddingProfile, indexKey } from './vectors/embeddings.js'
+import { rerank } from './search/rerank.js'
+import { ledgerStore, sameVectorDestination, withVectors } from './vectors/access.js'
+
+function integer(value, min, max, label) {
+  requireValue(Number.isInteger(value) && value >= min && value <= max, 400, '请检查' + label)
+  return value
+}
+function address(raw, protocols) {
+  let url
+  try {
+    url = new URL(string(raw, 1600, '连接地址'))
+  } catch {
+    requireValue(false, 400, '连接地址格式不正确')
+  }
+  requireValue(
+    protocols.includes(url.protocol) && url.hostname && !url.password && !url.search && !url.hash,
+    400,
+    '地址不应包含密码、查询参数或片段',
+  )
+  if (url.protocol.startsWith('http')) requireValue(!url.username, 400, '模型地址不应包含账号')
+  return url.href.replace(/\/$/, '')
+}
+function draft(tab, input, engines, old) {
+  requireValue(input && typeof input === 'object', 400, '配置无效')
+  if (tab === 'model')
+    return {
+      provider: choice(input.provider, ['openai', 'ollama'], '供应商'),
+      address: address(input.address, ['https:', 'http:']),
+      model: string(input.model, 200, '模型名称'),
+      dimension: 0,
+      secret: '',
+    }
+  if (tab === 'rerank') {
+    requireValue(typeof input.model === 'string', 400, '请检查重排模型')
+    const model = input.model.trim()
+    return {
+      provider: choice(input.provider, ['custom', 'jina', 'cohere'], '重排供应商'),
+      model: model ? string(model, 200, '重排模型') : '',
+      address: input.address || model ? address(input.address, ['http:', 'https:']) : '',
+      secret: '',
+    }
+  }
+  if (tab === 'store') {
+    const engine = choice(input.engine, Object.keys(engines), '存储引擎')
+    const adapter = engines[engine]
+    const schema = (input.schema ?? (old.store.engine === engine ? old.store.schema : undefined)) ||
+      process.env.DSH_RAG_VECTOR_SCHEMA?.trim()
+    return {
+      engine,
+      address: input.address ? address(input.address, adapter.protocols) : '',
+      ...(engine === 'pgvector' && schema ? { schema: string(schema, 63, '向量存储 schema') } : {}),
+      index: choice(input.index, Object.keys(adapter.indexes), '索引类型'),
+      metric: choice(input.metric, Object.keys(adapter.metrics), '距离度量'),
+      secret: '',
+    }
+  }
+  if (tab === 'chunking') {
+    const result = chunkingSchema.safeParse(input)
+    requireValue(
+      result.success,
+      400,
+      result.error?.issues[0]?.code === 'custom' ? result.error.issues[0].message : '请检查分块策略和参数',
+    )
+    return result.data
+  }
+  choice(tab, ['retrieval'], '配置页')
+  const next = {
+    mode: choice(input.mode, ['hybrid', 'vector', 'text'], '检索模式'),
+    fusion: choice(input.fusion ?? 'rrf', ['rrf', 'weighted-rrf'], '融合算法'),
+    vectorWeight: integer(input.vectorWeight ?? old.retrieval.vectorWeight ?? 50, 0, 100, '向量权重'),
+    vectorCandidates: integer(input.vectorCandidates, 1, 200, '向量候选数'),
+    textCandidates: integer(input.textCandidates, 1, 200, '全文候选数'),
+    limit: integer(input.limit, 1, 50, '返回片段数'),
+  }
+  requireValue(
+    (next.mode === 'text' || next.vectorCandidates >= next.limit) &&
+      (next.mode === 'vector' || next.textCandidates >= next.limit),
+    400,
+    '候选数应大于或等于返回片段数',
+  )
+  return next
+}
+export function settingsView(settings, engines) {
+  const publicPart = ({ secret, profile, destination, ...rest }) => ({ ...rest, hasSecret: !!secret })
+  return {
+    revision: settings.revision,
+    model: publicPart(settings.model),
+    store: publicPart(settings.store),
+    engines: Object.fromEntries(
+      Object.entries(engines).map(([id, { label, indexes, metrics, addressExample, indexHint }]) => [
+        id,
+        { label, indexes, metrics, addressExample, indexHint },
+      ]),
+    ),
+    chunking: settings.chunking || defaultChunking,
+    retrieval: { ...settings.retrieval, vectorWeight: settings.retrieval.vectorWeight ?? 50 },
+    rerank: publicPart(settings.rerank || defaultRerank),
+  }
+}
+export class RagSettings {
+  constructor(repo, credentials, engines, finalizingLibraries = new Set()) {
+    Object.assign(this, { repo, credentials, engines, finalizingLibraries })
+  }
+  async key(section) {
+    if (!section.secret) return ''
+    const record = await this.credentials.readRecord(credentialKey('ui-rag', section.secret))
+    requireValue(record?.kind === 'api-key' && record.key, 503, '已保存的凭据不可用')
+    return record.key
+  }
+  async update(tab, body, test, signal, check) {
+    const old = this.repo.settings.get()
+    requireValue(body.revision === old.revision, 409, '设置已更新，请重新打开设置')
+    const input = body.input,
+      next = draft(tab, input, this.engines, old)
+    const previous = old[tab] ?? (tab === 'rerank' ? defaultRerank : undefined)
+    const hasConnection = ['model', 'store', 'rerank'].includes(tab)
+    requireValue(!test || (hasConnection && (tab !== 'rerank' || next.model)), 400, '请先填写模型和服务地址')
+    let cutover = [],
+      key = '',
+      reuse = false
+    if (hasConnection) {
+      requireValue(tab === 'model' || next.address || !input.key, 400, '自定义访问凭据需要指定连接地址')
+      reuse =
+        input.key === undefined &&
+        previous.address === next.address &&
+        previous.provider === next.provider &&
+        previous.engine === next.engine
+      key = reuse ? (tab === 'rerank' && !test ? '' : await this.key(previous)) : (input.key ?? '')
+      requireValue(
+        typeof key === 'string' && key.length <= 4096 && !/[\r\n\0]/.test(key),
+        400,
+        '访问凭据格式不正确',
+      )
+      if (tab === 'model') {
+        next.dimension = (await embed(next, key, ['维度检测'], signal, true))[0].length
+        const profile = embeddingProfile(next)
+        next.profile = profile === embeddingProfile(old.model) ? indexKey(old) : profile
+      } else if (tab === 'store') {
+        if (old.model.dimension) this.engines[next.engine].validateDimension?.(next, old.model.dimension)
+        const moving = !test && !sameVectorDestination(old.store, next)
+        await withVectors(this.engines, next, key, async (store) => {
+          await store.test()
+          if (moving) cutover = await this.checkCutover(old, store)
+        })
+      } else if (tab === 'rerank' && test)
+        await rerank(next, key, '文件如何命名', ['文件按项目与日期命名。', '值班人员交接班。'], 2, signal)
+    }
+    check()
+    signal.throwIfAborted()
+    if (test) return { dimension: next.dimension }
+    if (hasConnection) {
+      next.secret = reuse ? previous.secret : key ? 'key-' + newId() : ''
+      if (!reuse && key)
+        await this.credentials.modifyRecord(credentialKey('ui-rag', next.secret), async () => ({
+          kind: 'api-key',
+          key,
+        }))
+    }
+    const updated = { ...old, [tab]: next, revision: newId() }
+    if (tab === 'store') {
+      updated.store = ledgerStore(next)
+      // Capture a legacy physical profile before changing any fields in its old hash.
+      if (!old.model.profile) updated.model = { ...old.model, profile: indexKey(old) }
+    }
+    try {
+      check()
+      signal.throwIfAborted()
+      if (cutover.length) {
+        await this.trackLocations(old, updated.store, cutover)
+        check()
+        signal.throwIfAborted()
+      }
+      await this.repo.settings.set(updated)
+    } catch (e) {
+      if (next.secret && !reuse) await this.releaseKey(next.secret)
+      throw e
+    }
+    if (previous?.secret && previous.secret !== next.secret) await this.releaseKey(previous.secret)
+    return settingsView(updated, this.engines)
+  }
+  async trackLocations(old, target, active) {
+    const key = indexKey(old)
+    // A later retry may overwrite the ordinary generation/profile entry. Retain
+    // explicit locations for both copies so removing a document reaches both stores.
+    for (const store of [ledgerStore(old.store), target]) {
+      const location = store.destination || JSON.stringify([store.engine, store.address])
+      for (const { id, libraryId, generation } of active) {
+        await this.repo.vectors.put(generation + '-' + key + '-' + location, {
+          docId: id, libraryId, generation, key, dimension: old.model.dimension, store,
+        })
+      }
+    }
+  }
+  async checkCutover(old, target) {
+    const key = indexKey(old)
+    const active = [], deleting = []
+    for (const [, doc] of this.repo.docs.entries()) {
+      if (this.finalizingLibraries.has(doc.libraryId)) continue
+      if (this.repo.libraries?.get(doc.libraryId)?.deleting) {
+        // A copy made before cutover can include this now-fenced library. Keep its target
+        // on the deletion ledger even if part of that generation has already been removed.
+        for (const generation of new Set([doc.generation || doc.id, doc.rebuild?.generation].filter(Boolean)))
+          deleting.push({ id: doc.id, libraryId: doc.libraryId, generation })
+        continue
+      }
+      if (doc.retiredAt !== undefined || ['deleting', 'archived'].includes(doc.status)) continue
+      requireValue(doc.status !== 'indexing', 409, '请在正在索引的文档完成后切换向量存储')
+      if (doc.indexKey !== key) continue
+      const generation = doc.generation || doc.id
+      const count = this.repo.chunks.count
+        ? await this.repo.chunks.count(generation)
+        : this.repo.chunks.get(generation)?.filter(chunk => chunk.role !== 'parent').length
+      requireValue(Number.isSafeInteger(count) && count > 0, 409, '当前索引缺少分块，请先检查文档')
+      active.push({ id: doc.id, libraryId: doc.libraryId, generation, count })
+    }
+    if (active.length) {
+      requireValue(typeof target.verifyGenerations === 'function', 409, '目标向量存储不支持迁移完整性检查')
+      await target.verifyGenerations(old.namespace, key, old.model.dimension, active)
+    }
+    return old.model.dimension ? [...active, ...deleting] : active
+  }
+  async releaseKey(secret) {
+    if (!secret) return
+    const current = this.repo.settings.get()
+    if (
+      current.model.secret === secret ||
+      current.store.secret === secret ||
+      current.rerank?.secret === secret
+    )
+      return
+    for (const [, record] of this.repo.vectors.entries()) if (record.store.secret === secret) return
+    await this.credentials.deleteRecord(credentialKey('ui-rag', secret))
+  }
+}

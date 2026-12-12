@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-harness-patches",
-  "version": "0.2.3-alpha.3-0.0.4",
+  "version": "0.2.3-alpha.3-0.0.9",
   "description": "Independently switchable patches for Harness Web.",
   "private": true,
   "type": "module",
@@ -15,6 +15,12 @@
     "./browser-compat": "./browser-compat.js",
     "./browser-compat/icon": "./icon.svg",
     "./browser-compat/locale/*.json": "./locale/browser-compat/*.json",
+    "./style-compat": "./style-compat.js",
+    "./style-compat/icon": "./icon.svg",
+    "./style-compat/locale/*.json": "./locale/style-compat/*.json",
+    "./desktop-capabilities": "./desktop-capabilities.js",
+    "./desktop-capabilities/icon": "./icon.svg",
+    "./desktop-capabilities/locale/*.json": "./locale/desktop-capabilities/*.json",
     "./html-relative-images": "./html-relative-images.js",
     "./html-relative-images/icon": "./icon.svg",
     "./html-relative-images/locale/*.json": "./locale/html-relative-images/*.json",
@@ -24,7 +30,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "browser-compat.js", "browser-compat-layout.js", "src/browser-compat.js", "compat", "html-relative-images.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
+  "files": ["index.js", "browser-compat.js", "src/browser-compat.js", "style-compat.js", "lib/style-compat.js", "lib/style-compat.css", "compat", "desktop-capabilities.js", "html-relative-images.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
@@ -39,8 +45,8 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build-client-plugin.mjs",
-    "check": "node ../../scripts/build-client-plugin.mjs --check",
+    "build": "node ../../scripts/build-client-plugin.mjs && node scripts/build-style-compat.mjs",
+    "check": "node ../../scripts/build-client-plugin.mjs --check && node scripts/build-style-compat.mjs --check",
     "test": "node --test tests/*.test.mjs",
     "prepack": "npm run build",
     "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"

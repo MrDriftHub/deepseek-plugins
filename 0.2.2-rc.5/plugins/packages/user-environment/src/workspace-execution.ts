@@ -122,6 +122,14 @@ const provisionMember = [
   'if [ ! -e "$2" ]; then /usr/bin/install -d -m 0700 -o "$uid" -g "$(/usr/bin/id -g "$1")" -- "$2"; fi',
   '[ -d "$2" ] && [ "$(/usr/bin/realpath -e -- "$2")" = "$2" ] || exit 20',
   '[ "$(/usr/bin/stat -c "%u:%a" -- "$2")" = "$uid:700" ] || exit 20',
+  // On SSH hosts with private RAG storage, reserve its opaque directory before
+  // admitting this home. The receipt volume is read-only to all SSH sessions.
+  'if [ -f /run/dsh-rag-guard/enabled ]; then',
+  '  receipt="/run/dsh-rag-guard/home-$(/usr/bin/stat -c "%d-%i" -- "$2")"; n=0',
+  '  until [ -f "$receipt" ] && [ ! -L "$2/.rag" ] && [ -d "$2/.rag" ] && [ "$(cat "$receipt")" = "$(/usr/bin/stat -c "%d:%i" -- "$2/.rag")" ]; do',
+  '    n=$((n+1)); [ "$n" -le 50 ] || exit 20; sleep 0.2',
+  '  done',
+  'fi',
   'key="$4/$1"',
   '[ ! -L "$key" ] || exit 22',
   'if [ -e "$key" ]; then',

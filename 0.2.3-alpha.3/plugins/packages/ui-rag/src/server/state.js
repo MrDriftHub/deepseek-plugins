@@ -1,15 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { DomainChunks } from './chunks.js'
-import { PostgresChunks } from './postgres-chunks.js'
-import { PostgresCatalog, legacyDocuments } from './postgres-catalog.js'
-import { DOCUMENT_LIMIT, documentTypes } from './upload-formats.js'
+import { DomainChunks } from './storage/domain-chunks.js'
+import { PostgresChunks } from './storage/postgres-chunks.js'
+import { PostgresCatalog, legacyDocuments } from './storage/postgres-catalog.js'
+import { DOCUMENT_LIMIT, documentTypes, unsupportedFormat } from './imports/formats.js'
 
 export class RagError extends Error {
   constructor(status, message) {
     super(message)
     this.status = status
   }
+}
+// Carry the innermost failing operation through nested import and index steps.
+export class ImportFailure extends RagError {}
+export function importFailure(stage, error) {
+  if (error instanceof ImportFailure) return error
+  const detail = error instanceof RagError ? '：' + error.message : ''
+  return new ImportFailure(error instanceof RagError ? error.status : 503, stage + '失败' + detail)
 }
 export function requireValue(ok, status, message) {
   if (!ok) throw new RagError(status, message)
@@ -39,11 +46,8 @@ export const MAX_BYTES = DOCUMENT_LIMIT
 export const types = documentTypes
 export function fileName(value) {
   const name = string(value, 180, '文件名')
-  requireValue(
-    !/[\\/\u0000-\u001f\u007f]/u.test(name) && Object.hasOwn(types, extension(name)),
-    415,
-    '支持 PDF、DOCX、Markdown 和 TXT',
-  )
+  requireValue(!/[\\/\u0000-\u001f\u007f]/u.test(name), 400, '文件名无效')
+  requireValue(Object.hasOwn(types, extension(name)), 415, unsupportedFormat(name))
   return name
 }
 export const extension = (name) => name.split('.').pop().toLowerCase()
@@ -55,6 +59,7 @@ const chunkSize = z.number().int().min(16).max(8192)
 const overlap = z.number().int().min(0)
 export const chunkingSchema = z
   .discriminatedUnion('strategy', [
+    z.object({ strategy: z.literal('parent-child'), size: chunkSize, overlap, childSize: chunkSize, childOverlap: overlap }),
     ...['recursive', 'fixed'].map((strategy) =>
       z.object({ strategy: z.literal(strategy), size: chunkSize, overlap }),
     ),
@@ -73,6 +78,8 @@ export const chunkingSchema = z
     z.object({ strategy: z.literal('structure'), size: chunkSize }),
     z.object({ strategy: z.literal('semantic'), size: chunkSize, threshold: z.number().min(0).max(1) }),
   ])
+  .refine(v => v.strategy !== 'parent-child' || (v.childSize < v.size && v.childOverlap < v.childSize),
+    '子块长度须小于父块长度，子块重叠须小于子块长度')
   .refine((v) => !('overlap' in v) || v.overlap < v.size, '重叠长度须小于最大分块长度')
 const author = {
   id,
@@ -94,11 +101,15 @@ const library = z.object({
     .object({ chunking: chunkingSchema, targets: z.array(z.object({ id, generation: id })) })
     .optional(),
 })
+const section = z.object({ text: word, locator: word, page: z.number().optional(),
+  role: z.enum(['parent','child']).optional(), parentOrdinal: z.number().int().nonnegative().optional(),
+  start: z.number().int().nonnegative().optional(), end: z.number().int().nonnegative().optional() })
 const doc = z.object({
   ...author,
   libraryId: id,
   name: word,
   size: z.number(),
+  parsedText: z.string().optional(),
   digest: word,
   status: z.enum(['uploading', 'queued', 'indexing', 'ready', 'failed', 'moving', 'deleting', 'archived']),
   storage: z.enum(['managed', 'ssh']).optional(),
@@ -149,7 +160,6 @@ const importJob = z.object({
   message: word.optional(),
   retryable: z.boolean().optional(),
 })
-const section = z.object({ text: word, locator: word, page: z.number().optional() })
 export const defaultRerank = { provider: 'custom', model: '', address: '', secret: '' }
 const rerankSchema = z.object({
   provider: z.enum(['custom', 'jina', 'cohere']),
@@ -284,6 +294,10 @@ export async function openRepository(storage, database) {
   }
 }
 // One writer per mounted domain in a central Host. Readers see only durably published records.
+export const rows = (table) => Array.from(table.entries(), (entry) => entry[1])
+export const generationOf = (doc) => doc.generation || doc.id
+export const safeError = (e) => (e instanceof RagError ? e.message : '处理失败，请检查文件服务后重试')
+
 export class WriteQueue {
   tail = Promise.resolve()
   run(fn) {

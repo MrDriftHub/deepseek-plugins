@@ -1,0 +1,6 @@
+@supports not (color: color-mix(in srgb, black 0%, transparent)) {
+  /* Keep the official 36px fade and cover the transcript behind the usage row. */
+  [data-conversation-content][data-content-phase='active'] [data-conversation-scroll] > [data-composer-seat] {
+    background-image: linear-gradient(180deg, transparent 0px, var(--dsw-alias-bg-base) 36px);
+  }
+}

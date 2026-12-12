@@ -103,7 +103,7 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
 
 ## 插件一览
 
-默认安装 17 个插件。会话和文件存储后端分别在 `.env` 中选择。RC.3 的提示词优化包名为 `dsh-plugin-prompt-enhancer`。[Web Profile 清单](0.2.3-alpha.3/docker/profile/package.json)
+三个版本均默认安装 17 个插件，知识库插件可按需安装。请使用对应版本的 [Alpha.3](0.2.3-alpha.3/README.md)、[RC.5](0.2.2-rc.5/README.md) 或 [RC.3](0.2.2-rc.3/README.md) 部署说明配置原件存储。会话和文件存储后端分别在 `.env` 中选择。RC.3 的提示词优化包名为 `dsh-plugin-prompt-enhancer`。[Web Profile 清单](0.2.3-alpha.3/docker/profile/package.json)
 
 | 插件名称 | 中文 | 说明 |
 | --- | --- | --- |
@@ -118,9 +118,10 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
 | `dsh-plugin-ui-plugin-manager` | 插件管理 | 安装、更新和配置插件，控制组件启停。 |
 | `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和新对话首页的品牌图形与文案。 |
 | `dsh-plugin-ui-data-management` | 数据管理 | 归档和恢复个人会话，配置允许时可永久删除。 |
+| `dsh-plugin-ui-rag` | 知识库（可选） | 导入、检索和预览公共或私有文档，支持会话引用。 |
 | `dsh-plugin-ui-skills` | 技能管理 | 浏览、发布和安装技能，按账号加载。 |
 | `dsh-plugin-ui-trajectory` | 轨迹跟踪 | 搜索会话事件，查看工具运行结果和耗时。 |
-| `dsh-plugin-harness-patches` | Harness 补丁 | 在 HTML 预览中显示报告的相对路径图片。 |
+| `dsh-plugin-harness-patches` | Harness 补丁 | 提供浏览器和样式兼容处理，在 HTML 预览中显示相对路径图片。 |
 | `dsh-plugin-tool_databases` | 数据库工具 | 管理 PostgreSQL 连接、浏览表和字段、执行 SQL 查询和生成交互图表。 |
 | `dsh-plugin-chart-image` | 图表图片 | 将数据渲染为 PNG 或 SVG，保存到会话工作区。 |
 | `dsh-plugin-utils_prompt-enhancer` | 提示词优化 | 在输入框提供提示词建议和草稿改写。 |

@@ -8,9 +8,9 @@ import {
   requireValue,
   string,
 } from './state.js'
-import { embed, embeddingProfile, indexKey } from './embeddings.js'
-import { rerank } from './rerank.js'
-import { ledgerStore, sameVectorDestination, withVectors } from './vectors.js'
+import { embed, embeddingProfile, indexKey } from './vectors/embeddings.js'
+import { rerank } from './search/rerank.js'
+import { ledgerStore, sameVectorDestination, withVectors } from './vectors/access.js'
 
 function integer(value, min, max, label) {
   requireValue(Number.isInteger(value) && value >= min && value <= max, 400, '请检查' + label)
@@ -70,7 +70,7 @@ function draft(tab, input, engines, old) {
     requireValue(
       result.success,
       400,
-      result.error?.issues[0]?.code === 'custom' ? '重叠长度须小于最大分块长度' : '请检查分块策略和参数',
+      result.error?.issues[0]?.code === 'custom' ? result.error.issues[0].message : '请检查分块策略和参数',
     )
     return result.data
   }
@@ -220,7 +220,7 @@ export class RagSettings {
       const generation = doc.generation || doc.id
       const count = this.repo.chunks.count
         ? await this.repo.chunks.count(generation)
-        : this.repo.chunks.get(generation)?.length
+        : this.repo.chunks.get(generation)?.filter(chunk => chunk.role !== 'parent').length
       requireValue(Number.isSafeInteger(count) && count > 0, 409, '当前索引缺少分块，请先检查文档')
       active.push({ id: doc.id, libraryId: doc.libraryId, generation, count })
     }

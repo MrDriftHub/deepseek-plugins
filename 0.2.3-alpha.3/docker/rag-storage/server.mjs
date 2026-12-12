@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
 const id = new RegExp('^' + uuid + '$')
-const name = new RegExp('^' + uuid + '\\.(pdf|docx|md|txt)$')
+const name = new RegExp('^' + uuid + '\\.(pdf|docx|doc|csv|pptx|md|txt)$')
 const pending = new RegExp('^\\.pending-' + uuid + '$')
 const member = /^[a-z0-9][a-z0-9_.-]{2,63}$/
 const limit = 8 * 1024 * 1024

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-user-environment",
-  "version": "0.2.2-rc.5-0.0.51",
+  "version": "0.2.2-rc.5-0.0.52",
   "description": "Account-scoped SSH workspaces, sessions and approvals for the central DSH Profile",
   "private": true,
   "type": "module",

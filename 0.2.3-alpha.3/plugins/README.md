@@ -12,7 +12,7 @@
 | [fs-postgres](packages/fs-postgres/README.md) | PostgreSQL 文件与附件供应商 | PostgreSQL 预装 |
 | [ui-model](packages/ui-model/README.md) | 全站模型配置及凭据管理、Web 模型设置表单 | PostgreSQL 预装 |
 | [ui-plugin-manager](packages/ui-plugin-manager/README.md) | 中央插件清单与管理员安装、配置、启停入口 | PostgreSQL 预装 |
-| [harness-patches](packages/harness-patches/README.md) | 旧 Chromium 兼容和右侧 HTML 预览的工作区图片补丁 | PostgreSQL 预装 |
+| [harness-patches](packages/harness-patches/README.md) | 浏览器运行兼容、样式回退、Web 桌面能力探测与 HTML 工作区图片预览 | PostgreSQL 预装 |
 | [persistence-mongodb](packages/persistence-mongodb/README.md) | MongoDB 应用状态与会话持久化 | 基础候选 |
 | [fs-mongodb](packages/fs-mongodb/README.md) | MongoDB GridFS 文件与附件供应商 | 基础候选 |
 | [fs-s3](packages/fs-s3/README.md) | S3 兼容文件与附件供应商 | 基础候选 |
@@ -57,8 +57,8 @@ node plugins/scripts/check-packages.mjs harness-patches
 | --- | --- |
 | `chart-image` | [dsh-plugin-chart-image-0.2.3-alpha.3-1.0.5.tgz](../tgz/dsh-plugin-chart-image-0.2.3-alpha.3-1.0.5.tgz) |
 | `utils_prompt-enhancer` | [dsh-plugin-utils_prompt-enhancer-0.2.3-alpha.3-0.2.26.tgz](../tgz/dsh-plugin-utils_prompt-enhancer-0.2.3-alpha.3-0.2.26.tgz) |
-| `tool_databases` | [dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.37.tgz](../tgz/dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.37.tgz) |
+| `tool_databases` | [dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.38.tgz](../tgz/dsh-plugin-tool_databases-0.2.3-alpha.3-0.8.38.tgz) |
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.3-alpha.3-0.1.4.tgz](../tgz/dsh-plugin-ui-data-management-0.2.3-alpha.3-0.1.4.tgz) |
-| `ui-rag` | [dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.20.tgz](../tgz/dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.20.tgz) |
+| `ui-rag` | [dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.34.tgz](../tgz/dsh-plugin-ui-rag-0.2.3-alpha.3-0.1.34.tgz) |
 | `ui-skills` | [dsh-plugin-ui-skills-0.2.3-alpha.3-0.0.33.tgz](../tgz/dsh-plugin-ui-skills-0.2.3-alpha.3-0.0.33.tgz) |
 | `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.3-alpha.3-0.1.9.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.3-alpha.3-0.1.9.tgz) |

@@ -12,12 +12,13 @@
 | [fs-postgres](packages/fs-postgres/README.md) | PostgreSQL 文件与附件供应商 | PostgreSQL 预装 |
 | [ui-model](packages/ui-model/README.md) | 全站模型配置及凭据管理、Web 模型设置表单 | PostgreSQL 预装 |
 | [ui-plugin-manager](packages/ui-plugin-manager/README.md) | 中央插件清单与管理员安装、配置、启停入口 | PostgreSQL 预装 |
-| [harness-patches](packages/harness-patches/README.md) | 独立补丁装配，含右侧 HTML 预览的相对路径图片 | PostgreSQL 预装 |
+| [harness-patches](packages/harness-patches/README.md) | 浏览器兼容、样式回退、Web 桌面能力探测和 HTML 预览中的相对路径图片 | PostgreSQL 预装 |
 | [persistence-mongodb](packages/persistence-mongodb/README.md) | MongoDB 应用状态与会话持久化 | 基础候选 |
 | [fs-mongodb](packages/fs-mongodb/README.md) | MongoDB GridFS 文件与附件供应商 | 基础候选 |
 | [fs-s3](packages/fs-s3/README.md) | S3 兼容文件与附件供应商 | 基础候选 |
 | [ui-brand](packages/ui-brand/README.md) | 侧栏与新会话首页品牌 | 基础候选 |
 | [ui-data-management](packages/ui-data-management/README.md) | 归档和恢复个人会话，使用已安装后端支持的永久删除能力 | 可选 |
+| [ui-rag](packages/ui-rag/README.md) | 公共和私有知识库、文档导入、带原文引用的混合检索 | 可选 |
 | [ui-skills](packages/ui-skills/README.md) | 技能目录、发布、账户内安装与加载 | 可选 |
 | [tool_databases](packages/tool_databases/README.md) | PostgreSQL 连接、对象浏览、查询和图表 | 可选 |
 | [chart-image](packages/chart-image/README.md) | 在中央 Host 渲染 PNG/SVG，将文件写入当前会话的工作区 | 可选 |
@@ -32,7 +33,7 @@
 
 ## 构建、测试和打包
 
-在本版本目录 `0.2.2-rc.3/` 中运行下列命令。使用 Node.js 24.9 或以上和 pnpm 11，`--filter` 的参数取自目标包的 `package.json.name`。
+在本版本目录 `0.2.2-rc.3/` 中运行下列命令。使用 Node.js 24.9 或以上和 pnpm 11，`--filter` 的参数取自目标包的 `package.json.name`。构建知识库插件需使用 Node.js 24.22.3 及以上的 24.x，或 26.13.1 及以上版本。
 
 ```bash
 pnpm --dir plugins install --frozen-lockfile
@@ -49,7 +50,7 @@ node plugins/scripts/check-packages.mjs harness-patches
 
 1. 用干净的官方 Web Profile 安装候选归档，核对插件名、版本、激活状态和公开接口。在正常入口验证主要操作。涉及个人数据时用不同账号分别验证，最后重启并重新读取。
 2. 协调中央 3080 的安装与重启。在 Safari 从实际工作区验证本次改动。补丁类功能还要单独停用再启用，观察官方行为和补丁行为。
-3. 将验收通过的基础包放入版本目录的 `tgz/base/`，其他包放入 `tgz/`。每个包名保留一份当前归档。默认部署按 Web Profile 安装本版本全部 17 个归档。更新归档后，同步更新模板中对应的依赖路径，启动顺序由 `dsh.profile.bundles` 指定。[Web Profile 清单](../docker/profile/package.json)
+3. 将验收通过的基础包放入版本目录的 `tgz/base/`，其他包放入 `tgz/`。每个包名保留一份当前归档。默认部署安装 Web Profile 清单中的归档，`ui-rag` 可单独安装。更新清单内的归档后，同步更新模板中对应的依赖路径，启动顺序由 `dsh.profile.bundles` 指定。[Web Profile 清单](../docker/profile/package.json)
 
 ## 可选插件交付包
 
@@ -57,7 +58,8 @@ node plugins/scripts/check-packages.mjs harness-patches
 | --- | --- |
 | `chart-image` | [dsh-plugin-chart-image-0.2.2-rc.3-1.0.5.tgz](../tgz/dsh-plugin-chart-image-0.2.2-rc.3-1.0.5.tgz) |
 | `prompt-enhancer` | [dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz](../tgz/dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz) |
-| `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz](../tgz/dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz) |
+| `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.3-0.8.38.tgz](../tgz/dsh-plugin-tool_databases-0.2.2-rc.3-0.8.38.tgz) |
 | `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz](../tgz/dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz) |
-| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.3-0.0.30.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.30.tgz) |
+| `ui-rag` | [dsh-plugin-ui-rag-0.2.2-rc.3-0.1.34.tgz](../tgz/dsh-plugin-ui-rag-0.2.2-rc.3-0.1.34.tgz) |
+| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.3-0.0.33.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.33.tgz) |
 | `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz) |

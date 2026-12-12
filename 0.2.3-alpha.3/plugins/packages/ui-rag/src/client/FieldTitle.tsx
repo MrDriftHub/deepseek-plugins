@@ -1,7 +1,7 @@
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
 import { AnchoredPopup } from './AnchoredPopup'
 
-export function FieldTitle({ text, hint }: { text: string; hint?: string }) {
+export function FieldTitle({ text, hint }: { text: ReactNode; hint?: string }) {
   const id = useId()
   const ref = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)

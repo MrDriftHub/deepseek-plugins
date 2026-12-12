@@ -79,7 +79,11 @@ try {
         $id = (Invoke-Docker @('create','--pull=never','--name','debian','--hostname','debian','--network','bridge','--restart','unless-stopped',
             '--label',"$role=managed",'--mount','type=volume,source=dsh-prepared-accounts,target=/etc',
             '--mount','type=volume,source=dsh-prepared-administrator,target=/root','--mount','type=volume,source=dsh-prepared-homes,target=/home',
-            '--mount','type=volume,source=dsh-prepared-runtime,target=/opt/dsh',$base,'sh','-ec',"echo $cmd|base64 -d >/run/dsh-start;exec sh /run/dsh-start") | Out-String).Trim()
+            '--mount','type=volume,source=dsh-prepared-runtime,target=/opt/dsh',
+            '--mount','type=volume,source=dsh-rag-public,target=/home/.rag,readonly,volume-nocopy',
+            '--mount','type=volume,source=dsh-rag-opaque,target=/root/.rag,readonly,volume-nocopy',
+            '--mount','type=volume,source=dsh-rag-home-guard,target=/run/dsh-rag-guard,readonly,volume-nocopy',
+            $base,'sh','-ec',"echo $cmd|base64 -d >/run/dsh-start;exec sh /run/dsh-start") | Out-String).Trim()
         [IO.File]::WriteAllText($marker,$id,$OutputEncoding)
         $mode = 'fresh'
     }

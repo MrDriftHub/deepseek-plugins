@@ -78,6 +78,21 @@
     }
   })
 
+  // Older Blink stores the authority of a non-special URL in its path. The
+  // resource registry uses hostname to find the session file provider.
+  const sessionFilePrefix = 'dsh-resource://file/session/'
+  if (new URL(`${sessionFilePrefix}probe/report.md`).hostname === '') {
+    const hostname = Object.getOwnPropertyDescriptor(URL.prototype, 'hostname')
+    const readHref = Object.getOwnPropertyDescriptor(URL.prototype, 'href').get
+    Object.defineProperty(URL.prototype, 'hostname', {
+      ...hostname,
+      get() {
+        const host = hostname.get.call(this)
+        return host === '' && readHref.call(this).startsWith(sessionFilePrefix) ? 'file' : host
+      },
+    })
+  }
+
   if (!('reason' in AbortSignal.prototype)) {
     const reasons = new WeakMap()
     const nativeAbort = AbortController.prototype.abort

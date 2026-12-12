@@ -1,0 +1,16 @@
+[data-dsh-legacy-menu-placed] {
+  top: var(--dsh-legacy-menu-top) !important;
+  left: var(--dsh-legacy-menu-left) !important;
+  right: auto !important;
+  bottom: auto !important;
+  max-height: var(--dsh-legacy-menu-height) !important;
+}
+
+[data-dsh-legacy-menu-placed][data-match-anchor-width],
+[data-dsh-legacy-menu-placed][data-submenu-layout="page"] {
+  min-width: var(--dsh-legacy-menu-width) !important;
+}
+
+[data-dsh-legacy-menu-placed][data-submenu-layout="page"] {
+  max-width: calc(100vw - 24px);
+}

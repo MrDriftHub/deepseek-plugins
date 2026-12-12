@@ -14,30 +14,31 @@ import {
   string,
   visibilityOf,
   WriteQueue,
+  rows,
+  generationOf,
+  safeError,
 } from './state.js'
-import { digest, fileReference, referenceId } from './originals.js'
-import { retireAccounts } from './retirement.js'
-import { purgeLibrary } from './library-deletion.js'
-import { embed, indexKey } from './embeddings.js'
-import { parseDocument } from './parse.js'
-import { rerank } from './rerank.js'
-import { fuse } from './retrieval.js'
-import { DomainChunks } from './chunks.js'
+import { webPreviewUrl } from './preview/links.js'
+import { digest, fileReference, referenceId } from './documents/originals.js'
+import { retireAccounts } from './lifecycle/retirement.js'
+import { purgeLibrary } from './lifecycle/library-deletion.js'
+import { indexKey } from './vectors/embeddings.js'
+import { parseForIndex } from './documents/parser.js'
+import { buildDocumentIndex, indexDocument } from './documents/indexing.js'
+import { searchDocuments, searchScope } from './search/search.js'
+import { DomainChunks } from './storage/domain-chunks.js'
 import { RagSettings, settingsView } from './settings.js'
-import { ledgerStore, sameVectorDestination, vectorStores, VectorAccess, withVectors } from './vectors.js'
+import { sameVectorDestination, vectorStores, VectorAccess, withVectors } from './vectors/access.js'
 
-const rows = (table) => Array.from(table.entries(), (entry) => entry[1])
 const readableDoc = (doc) =>
   doc && doc.retiredAt === undefined && !['uploading', 'moving', 'deleting', 'archived'].includes(doc.status)
-const generationOf = (doc) => doc.generation || doc.id
-const safeError = (e) => (e instanceof RagError ? e.message : '处理失败，请检查文件服务后重试')
 
 export class KnowledgeBase {
   constructor(
     repo,
     files,
     credentials,
-    { engines = vectorStores, parse = parseDocument, lifecycle, administrator } = {},
+    { engines = vectorStores, parse = parseForIndex, lifecycle, administrator } = {},
   ) {
     Object.assign(this, { repo, files, engines, parse, lifecycle, administrator })
     this.finalizingLibraries = new Set()
@@ -123,7 +124,7 @@ export class KnowledgeBase {
   }
   documentView(doc, owned) {
     return {
-      id: doc.id, name: doc.name, author: doc.author, owned, visibility: doc.visibility, updated: doc.updated,
+      id: doc.id, url: webPreviewUrl(doc.id), name: doc.name, author: doc.author, owned, visibility: doc.visibility, updated: doc.updated,
       status: !this.currentStorage(doc) && readableDoc(doc) ? 'moving' : doc.status,
       rebuilding: !!doc.rebuild, textOnly: doc.status === 'ready' && !doc.indexKey,
       message: owned ? doc.message : undefined,
@@ -385,6 +386,7 @@ export class KnowledgeBase {
     await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
   }
   async docAction(user, action, input, check, signal) {
+    choice(action, ['delete', 'retry', 'visibility'], '文档操作')
     await this.writer.run(async () => {
       check()
       let doc = this.document(user, input.id, true)
@@ -415,13 +417,6 @@ export class KnowledgeBase {
         return
       }
       requireValue(readableDoc(doc), 409, '文件操作尚未完成')
-      if (action === 'rename') {
-        const name = fileName(input.name)
-        requireValue(extension(name) === extension(doc.name), 400, '请保留文件扩展名')
-        await this.repo.docs.put(doc.id, { ...doc, name, updated: now() })
-        return
-      }
-      choice(action, ['retry'], '文档操作')
       await this.repo.docs.put(doc.id, { ...doc, status: 'queued', message: undefined })
     })
     this.kick()
@@ -440,39 +435,57 @@ export class KnowledgeBase {
     )
     return { bytes, doc: current }
   }
+  documentByPath(user, path) {
+    const doc = this.document(user, referenceId(path))
+    if (fileReference(doc) !== path) missing()
+    return doc
+  }
+  async previewText(user, doc, check, signal) {
+    const text = this.repo.metadata
+      ? await this.repo.metadata.readParsedText(doc, undefined, 0, 2_100_000)
+      : doc.parsedText
+    check()
+    signal.throwIfAborted()
+    const current = this.document(user, doc.id)
+    requireValue(current.digest === doc.digest && current.visibility === doc.visibility, 409, '文档已变更')
+    requireValue(text != null, 409, '文档尚无解析正文，请重新入库')
+    return text
+  }
   async readReference(user, { path, page, offset = 0 }, check, signal) {
-    const id = referenceId(path)
     const permitted = () => {
       check()
       signal.throwIfAborted()
-      const doc = this.document(user, id)
-      if (fileReference(doc) !== path || this.repo.excluded.get(user.id)?.includes(doc.libraryId)) missing()
+      const doc = this.documentByPath(user, path)
+      if (this.repo.excluded.get(user.id)?.includes(doc.libraryId)) missing()
       return doc
     }
     const doc = permitted()
-    requireValue(Number.isSafeInteger(offset) && offset >= 0, 400, '起始位置无效')
+    requireValue(Number.isSafeInteger(offset) && offset >= 0 && offset <= 2_100_000, 400, '起始位置无效')
     if (page !== undefined)
       requireValue(
-        Number.isSafeInteger(page) && page > 0 && extension(doc.name) === 'pdf',
+        Number.isSafeInteger(page) && page > 0 && page <= 2147483647 && extension(doc.name) === 'pdf',
         400,
         '请指定有效的 PDF 页码',
       )
-    const { bytes } = await this.original(user, id, permitted, signal)
-    const sections = await this.parse(doc.name, bytes, signal, {
-      strategy: 'structure',
-      size: 1500,
-      overlap: 0,
-    })
+    const limit = 6000
+    let text
+    if (this.repo.metadata) {
+      text = await this.repo.metadata.readParsedText(doc, page, offset, limit + 1)
+    } else if (typeof doc.parsedText === 'string') {
+      const body = page === undefined ? doc.parsedText : doc.parsedText.split('\f')[page - 1] ?? ''
+      text = Array.from(body).slice(offset, offset + limit + 1).join('')
+    }
     const current = permitted()
-    const selected = page === undefined ? sections : sections.filter((part) => part.page === page)
-    const end = offset + 4
+    requireValue(current.digest === doc.digest, 409, '文档已更新，请重新读取')
+    requireValue(text != null, 409, '文档尚无解析正文，请重新入库')
+    const characters = Array.from(text)
     return {
       path,
       name: current.name,
       library: this.library(user, current.libraryId).name,
       author: current.author,
-      sections: selected.slice(offset, end),
-      ...(end < selected.length ? { nextOffset: end } : {}),
+      text: characters.slice(0, limit).join(''),
+      ...(characters.length > limit ? { nextOffset: offset + limit } : {}),
     }
   }
   async settings(tab, body, test, check, signal) {
@@ -631,125 +644,10 @@ export class KnowledgeBase {
       })
   }
   async index(id, signal = this.signal, checkImport) {
-    const libraryId = this.repo.docs.get(id)?.libraryId
-    if (!libraryId || this.repo.libraries.get(libraryId)?.deleting) return
-    const controller = new AbortController()
-    const work = this.buildIndex(id, AbortSignal.any([signal, controller.signal]), checkImport)
-    const task = { libraryId, controller, work }
-    this.indexTasks.add(task)
-    try {
-      return await work
-    } finally {
-      this.indexTasks.delete(task)
-    }
+    return indexDocument(this, id, signal, checkImport)
   }
   async buildIndex(id, signal, checkImport) {
-    const check = checkImport ?? (() => {})
-    const config = this.repo.settings.get(),
-      key = indexKey(config)
-    const doc = await this.writer.run(async () => {
-      const current = this.repo.docs.get(id)
-      signal.throwIfAborted()
-      check()
-      if (!this.indexable(current) || this.repo.libraries.get(current.libraryId)?.closing) return
-      // On retry give partially written vector batches a fresh destination.
-      let rebuild = current.rebuild
-      if (rebuild && (await this.chunks.count(rebuild.generation))) rebuild = { ...rebuild, generation: newId() }
-      const next = { ...current, published: this.hasPublication(current), rebuild, status: 'indexing', pending: key, message: undefined }
-      await this.repo.docs.put(id, next)
-      return next
-    })
-    if (!doc) return
-    const generation = doc.rebuild?.generation || generationOf(doc)
-    const chunking = doc.rebuild?.chunking || doc.chunking || defaultChunking
-    const currentTask = () => {
-      signal.throwIfAborted()
-      check()
-      const current = this.repo.docs.get(id)
-      return (
-        !this.repo.libraries.get(doc.libraryId)?.deleting && current?.status === 'indexing' &&
-        current.pending === key &&
-        (current.rebuild?.generation || generationOf(current)) === generation
-      )
-    }
-    let failure,
-      message,
-      vectorReady = false
-    try {
-      let chunks = await this.chunks.get(generation)
-      let credential
-      const embedTexts = async (texts) => {
-        credential ??= this.config.key(config.model)
-        return embed(config.model, await credential, texts, signal)
-      }
-      if (!chunks) {
-        chunks = await this.parse(
-          doc.name,
-          await this.files.read(doc, doc.visibility, signal),
-          signal,
-          chunking,
-          config.model.dimension ? embedTexts : undefined,
-        )
-        await this.writer.run(async () => {
-          requireValue(currentTask(), 409, '文档已更新')
-          await this.chunks.put(generation, chunks, doc)
-        })
-      }
-      if (config.model.dimension) {
-        const storeKey = await this.config.key(config.store)
-        await this.writer.run(async () => {
-          requireValue(currentTask(), 409, '文档已更新')
-          await this.repo.vectors.put(generation + '-' + key, {
-            docId: id,
-            libraryId: doc.libraryId,
-            generation,
-            key,
-            dimension: config.model.dimension,
-            store: ledgerStore(config.store),
-          })
-        })
-        await this.vectorAccess.use(config.store, storeKey, async (store) => {
-          for (let start = 0; start < chunks.length; start += 32) {
-            requireValue(currentTask(), 409, '文档已更新')
-            const vectors = await embedTexts(chunks.slice(start, start + 32).map((c) => c.text))
-            requireValue(currentTask(), 409, '文档已更新')
-            await store.put(config.namespace, key, generation, config.model.dimension, vectors, start)
-          }
-        })
-        vectorReady = true
-      }
-    } catch (e) {
-      failure = e
-      message = safeError(e)
-    }
-    if (this.signal.aborted) return
-    const publish = () => this.writer.run(async () => {
-      if (!currentTask()) return
-      const d = this.repo.docs.get(id),
-        changed = indexKey(this.repo.settings.get()) !== key
-      const status = changed ? 'queued' : message ? 'failed' : 'ready'
-      if (d.rebuild && (changed || message)) {
-        await this.repo.docs.put(id, { ...d, status, message })
-      } else {
-        await this.repo.docs.put(id, {
-          ...d,
-          status,
-          published: this.hasPublication(d) || status === 'ready',
-          message,
-          chunking,
-          rebuild: undefined,
-          generation: (await this.chunks.count(generation)) ? generation : undefined,
-          indexKey: vectorReady ? key : undefined,
-        })
-      }
-      if (changed) this.wake = true
-    })
-
-    // Queue cancellation and first publication take the queue lock in the same
-    // order as removal. A cancelled upload cannot become visible during a DB write.
-    if (checkImport && this.importQueue) await this.importQueue.writer.run(publish)
-    else await publish()
-    if (failure && checkImport) throw failure instanceof RagError ? failure : new RagError(503, message)
+    return buildDocumentIndex(this, id, signal, checkImport)
   }
   async collect() {
     const isCurrent = (doc, v) =>
@@ -810,134 +708,9 @@ export class KnowledgeBase {
     await this.vectorAccess.close()
   }
   searchScope(user, libraryId, excluded, libraryAllowed) {
-    if (this.repo.metadata)
-      return this.chunks.searchScope(this.repo.metadata, user.id, libraryId, excluded, !!this.files.adopt, this.files.storage)
-
-    const libraries = new Set(rows(this.repo.libraries)
-      .filter((library) => libraryAllowed(library, excluded)).map((library) => library.id))
-    const docs = rows(this.repo.docs).filter((doc) =>
-      libraries.has(doc.libraryId) && this.published(doc) && canRead(doc, user.id))
-    const byGeneration = new Map(docs.map((doc) => [generationOf(doc), doc.id]))
-    const readable = [...byGeneration.keys()]
-    return {
-      hasChunks: () => this.chunks.hasAny(readable),
-      searchText: (query, limit) => this.chunks.search(readable, query, limit),
-      vectorGenerations: (key) => docs.filter((doc) => doc.indexKey === key).map(generationOf),
-      hitDocuments: () => byGeneration,
-    }
+    return searchScope(this, user, libraryId, excluded, libraryAllowed)
   }
-  async search(user, input, check, signal, openedLibraryId) {
-    const query = string(input.query, 1000, '检索内容')
-    const libraryId = openedLibraryId || input.libraryId
-    check()
-    signal.throwIfAborted()
-    if (libraryId) this.library(user, libraryId)
-    const libraryAllowed = (library, excluded) =>
-      canRead(library, user.id) && !library.deleting && !library.closing && (!libraryId || library.id === libraryId) &&
-      (openedLibraryId || !excluded.has(library.id))
-    const excluded = () => new Set(this.repo.excluded.get(user.id) || [])
-    const scope = this.searchScope(user, libraryId, openedLibraryId ? new Set() : excluded(), libraryAllowed)
-    if (!(await scope.hasChunks())) return { results: [] }
-    const cfg = this.repo.settings.get(),
-      options = cfg.retrieval,
-      key = indexKey(cfg)
-    const rankings = []
-    if (options.mode !== 'vector')
-      rankings.push(await scope.searchText(query, options.textCandidates))
-    let notice = ''
-    if (options.mode !== 'text') {
-      const generations = cfg.model.dimension ? await scope.vectorGenerations(key) : []
-      if (generations.length) {
-        try {
-          const [vector] = await embed(cfg.model, await this.config.key(cfg.model), [query], signal, true)
-          rankings.push(
-            await this.vectorAccess.use(cfg.store, await this.config.key(cfg.store), (v) =>
-              v.search(cfg.namespace, key, generations, vector, options.vectorCandidates),
-            ),
-          )
-        } catch (e) {
-          if (options.mode === 'vector') throw e
-          notice = '向量检索暂不可用，本次使用全文检索'
-        }
-      } else {
-        requireValue(options.mode !== 'vector', 409, '当前范围的向量索引尚未就绪')
-        notice = '向量索引尚未就绪，本次使用全文检索'
-      }
-    }
-    check()
-    signal.throwIfAborted()
-    const mixed = rankings.length === 2
-    let scoreKind = mixed ? '排序分' : options.mode === 'vector' ? '向量分' : '全文分'
-    const poolSize = cfg.rerank?.model
-      ? Math.max(
-          options.mode === 'text' ? 0 : options.vectorCandidates,
-          options.mode === 'vector' ? 0 : options.textCandidates,
-        )
-      : options.limit
-    const weights =
-      options.fusion === 'weighted-rrf'
-        ? [1 - options.vectorWeight / 100, options.vectorWeight / 100]
-        : undefined
-    let order = mixed ? fuse(rankings, poolSize, weights) : rankings[0].slice(0, poolSize)
-    const hitDocuments = (ranking) => scope.hitDocuments(ranking.map((hit) => hit.key))
-    const authorizedHits = (ranking, byGeneration) => {
-      check()
-      signal.throwIfAborted()
-      const excludedNow = excluded()
-      const documents = new Map()
-      for (const { key } of ranking) {
-        const generation = key.slice(0, key.lastIndexOf('/'))
-        const doc = this.repo.docs.get(byGeneration.get(generation))
-        if (this.published(doc) && canRead(doc, user.id) && generationOf(doc) === generation &&
-            libraryAllowed(this.repo.libraries.get(doc.libraryId), excludedNow)) documents.set(key, doc)
-      }
-      return documents
-    }
-    const beforeRead = authorizedHits(order, await hitDocuments(order))
-    order = order.filter((hit) => beforeRead.has(hit.key))
-    const hits = await this.chunks.hydrate([...beforeRead.keys()])
-    if (cfg.rerank?.model && order.length) {
-      try {
-        const secret = await this.config.key(cfg.rerank)
-        // Resolve ordinals locally. Only freshly authorized text is sent to the ranker.
-        const beforeRerank = authorizedHits(order, await hitDocuments(order))
-        const eligible = order.filter(({ key }) => hits.has(key) && beforeRerank.has(key))
-        if (!eligible.length) return { results: [], notice }
-        const ranked = await rerank(
-          cfg.rerank,
-          secret,
-          query,
-          eligible.map(({ key }) => hits.get(key).text),
-          options.limit,
-          signal,
-        )
-        order = ranked.map(({ index, score }) => ({ key: eligible[index].key, score }))
-        scoreKind = '重排分'
-      } catch (e) {
-        check()
-        signal.throwIfAborted()
-        notice = [notice, '重排暂不可用，已按检索得分返回'].filter(Boolean).join('。')
-      }
-    }
-    const shortlist = order.slice(0, options.limit)
-    const beforeReturn = authorizedHits(shortlist, await hitDocuments(shortlist))
-    const results = []
-    for (const { key: hitKey, score } of shortlist) {
-      const hit = hits.get(hitKey),
-        doc = hit && beforeReturn.get(hitKey)
-      if (!doc || !Number.isFinite(score)) continue
-      const lib = this.library(user, doc.libraryId)
-      results.push({
-        id: doc.id,
-        name: doc.name,
-        library: lib.name,
-        author: doc.author,
-        ...hit,
-        score,
-        scoreKind,
-        path: fileReference(doc),
-      })
-    }
-    return { results, notice }
+  async search(user, input, check, signal, openedLibraryId, withContext = false) {
+    return searchDocuments(this, user, input, check, signal, openedLibraryId, withContext)
   }
 }

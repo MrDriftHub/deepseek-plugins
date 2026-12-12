@@ -353,6 +353,21 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 }
 .dshDbMultiSelectPanel .dshDbSelectList:focus { outline: 0; }
 .dshDbMultiSelectPanel .dshDbSelectOptionText { overflow-wrap: anywhere; }
+.dshDbSelectPanel[data-legacy-layout] {
+  position-anchor: auto;
+  position-try-fallbacks: none;
+  top: var(--dsh-db-select-top);
+  left: var(--dsh-db-select-left);
+  right: auto;
+  bottom: auto;
+  min-width: var(--dsh-db-select-min-width);
+  max-width: var(--dsh-db-select-max-width);
+}
+.dshDbSelectPanel[data-legacy-layout] > .dshDbSelectList {
+  box-sizing: border-box;
+  max-height: var(--dsh-db-select-max-height);
+}
+.dshDbSelectPanel[data-legacy-layout] .dshDbSelectOptionText { overflow-wrap: anywhere; }
 .dshDbMultiSelectCheck {
   display: grid;
   place-items: center;

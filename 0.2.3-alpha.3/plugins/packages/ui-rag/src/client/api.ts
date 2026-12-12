@@ -32,6 +32,7 @@ export interface Library {
   deletionError?: string
 }
 export interface Doc {
+  url: string
   id: string
   name: string
   author: string
@@ -53,6 +54,7 @@ export interface Hit {
   score: number
   scoreKind: string
   url: string
+  page?: number
 }
 export interface Model {
   provider: 'openai' | 'ollama'
@@ -87,8 +89,10 @@ export interface Retrieval {
   vectorWeight: number
 }
 export interface Chunking {
-  strategy: 'recursive' | 'fixed' | 'separator' | 'token' | 'structure' | 'semantic'
+  strategy: 'recursive' | 'fixed' | 'separator' | 'token' | 'structure' | 'semantic' | 'parent-child'
   size: number
+  childSize?: number
+  childOverlap?: number
   overlap?: number
   separator?: string
   encoding?: 'cl100k_base' | 'o200k_base'
@@ -114,7 +118,6 @@ export interface Config {
 }
 export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval'
 export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有')
-export const original = (id: string) => '/api/ui-rag/preview/' + encodeURIComponent(id)
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }

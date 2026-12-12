@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Api, scopeName, type ImportJob, type ImportSnapshot, type Library } from './api'
 import { Icon, Modal, Name } from './components'
 import { QueueActions, type UploadAction } from './QueueActions'
+import { FieldTitle } from './FieldTitle'
 import { Select } from './Select'
 import {
-  archiveSuffixes, documentTypes, MiB, ARCHIVE_ENTRY_LIMIT, ARCHIVE_EXPANDED_LIMIT, SELECTION_LIMIT, uploadKind, uploadLimit,
-} from '../server/upload-formats.js'
+  archiveSuffixes, documentTypes, MiB, ARCHIVE_ENTRY_LIMIT, ARCHIVE_EXPANDED_LIMIT, SELECTION_LIMIT, unsupportedFormat, uploadKind, uploadLimit,
+} from '../server/imports/formats.js'
 
 const accept = [...Object.keys(documentTypes).map((extension) => '.' + extension), ...archiveSuffixes].join(',')
-const formats = 'PDF、DOCX、MD、TXT · ZIP、RAR、7z、TAR 等'
+const formats = Object.keys(documentTypes).join('、').toUpperCase() + ' · ZIP、RAR、7z、TAR 等'
 const limits = '文档 8 MiB，压缩包 32 MiB'
 const details = `${formats}。单份上限 ${limits}，压缩包解压后最多 ${ARCHIVE_ENTRY_LIMIT} 项 / ${ARCHIVE_EXPANDED_LIMIT / MiB} MiB。`
 const empty: ImportSnapshot = { count: 0, jobs: [], events: [], cursor: 0 }
@@ -68,7 +69,7 @@ export function UploadDialog({ lib, api, notify, toast, close, queued }: {
         setProgress(count > 1 ? `上传中 ${index + 1}/${count}` : '上传中…')
         try {
           const kind = uploadKind(item.file.name)
-          if (!kind) throw new Error('文件类型不受支持')
+          if (!kind) throw new Error(unsupportedFormat(item.file.name))
           const limit = uploadLimit(kind)
           if (!item.file.size) throw new Error('文件为空')
           if (item.file.size > limit) throw new Error(`文件大小超过 ${limit / MiB} MiB`)
@@ -162,7 +163,7 @@ function stateText(job: ImportJob) {
 }
 
 export function useImportQueue(api: Api, libraryId: string, notify: Notify, refreshDocs: () => void) {
-  const tracking = useMemo<{ cursor?: number }>(() => ({}), [api, libraryId])
+  const tracking = useMemo<{ cursor?: number; active: boolean }>(() => ({ active: false }), [api, libraryId])
   const [snapshot, setSnapshot] = useState<{ tracking: typeof tracking; value: ImportSnapshot }>()
   const [revision, setRevision] = useState(0)
   const refresh = () => setRevision((value) => value + 1)
@@ -171,6 +172,7 @@ export function useImportQueue(api: Api, libraryId: string, notify: Notify, refr
     if (!libraryId) return
     let disposed = false, timer: ReturnType<typeof setTimeout>
     async function poll() {
+      if (document.hidden || disposed) return
       let wait = 4500
       try {
         const baseline = tracking.cursor === undefined
@@ -178,29 +180,41 @@ export function useImportQueue(api: Api, libraryId: string, notify: Notify, refr
         const value = await api.call<ImportSnapshot>('imports?library=' + encodeURIComponent(libraryId) + after)
         if (disposed || (baseline && tracking.cursor !== undefined)) return
         tracking.cursor = value.cursor
-        wait = value.jobs.some((job) => job.status !== 'failed') ? 1000 : wait
+        const wasActive = tracking.active
+        tracking.active = value.jobs.some(job => job.status === 'queued' || job.status === 'processing')
+        wait = 1000
         setSnapshot({ tracking, value })
         const succeeded = value.events.filter((event) => event.status === 'finished').length
         const failed = value.events.length - succeeded
         // The first document request may have preceded this first queue snapshot.
-        if (baseline || succeeded) refreshDocs()
+        if (baseline || succeeded || (wasActive && !tracking.active)) refreshDocs()
         if (succeeded && failed) notify(succeeded + ' 份入库成功，' + failed + ' 份入库失败', false)
         else if (failed) notify(failed === 1 ? '入库失败' : failed + ' 份入库失败', false)
         else if (succeeded) notify(succeeded === 1 ? '入库成功' : succeeded + ' 份入库成功')
       } catch {
         // Resume from the last received outcome after temporary disconnects.
       } finally {
-        if (!disposed) timer = setTimeout(poll, wait)
+        if (!disposed && tracking.active && !document.hidden) timer = setTimeout(poll, wait)
       }
     }
     void poll()
-    return () => { disposed = true; clearTimeout(timer) }
+    function visibilityChanged() {
+      clearTimeout(timer)
+      if (!document.hidden) refresh()
+    }
+    document.addEventListener('visibilitychange', visibilityChanged)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visibilityChanged)
+    }
   }, [api, libraryId, tracking, notify, refreshDocs, revision])
 
   return {
     queue: snapshot?.tracking === tracking ? snapshot.value : empty,
     refresh,
     queued(cursor: number) {
+      tracking.active = true
       tracking.cursor ??= cursor
       refresh()
     },
@@ -234,9 +248,10 @@ export function QueueDialog({ queue, api, notify, toast, close, refreshed, queue
           <td><div className="uir-queue-name"><Icon kind="file" size={16} /><Name value={job.name} /></div></td>
           <td className="uir-queue-source" title={job.source}>{job.source}</td>
           <td>
-            <span className="uir-queue-status" data-status={job.status}>{stateText(job)}</span>
-            {job.status === 'failed' && job.message &&
-              <small className="uir-queue-reason" title={job.message}>{job.message}</small>}
+            <FieldTitle hint={job.status === 'failed' ? job.message : undefined} text={<>
+              <span className="uir-queue-status" data-status={job.status}>{stateText(job)}</span>
+              {job.status === 'failed' && job.message && <small className="uir-queue-reason">{job.message}</small>}
+            </>} />
           </td>
           <td><QueueActions job={job} busy={busy} run={(value) => void action(job, value)} /></td>
         </tr>)}</tbody>

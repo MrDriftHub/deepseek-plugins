@@ -3,6 +3,7 @@ import { IconEllipsisOutlineRegular, IconPluginPinwheelOutlineRegular, MenuItemB
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { PluginInstallOptions } from './PluginInstallMenu.tsx'
+import { installPluginSubmenuLayout } from './plugin-submenu-layout.ts'
 import stylesheet from './PluginInstallMenu.css?inline'
 
 type PluginsPanelActionProps = PropsRuntime<'sidebar.panellist.actions'> & PropsLocale<'pluginManager'> & InjectFace<{
@@ -26,7 +27,10 @@ export function PluginsPanelAction({ t, archiveLabel, onDismiss, openPanel, open
   }, [])
 
   useLayoutEffect(() => {
-    if (expanded) menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+    if (!expanded || !row.current || !menu.current) return
+    const cleanup = installPluginSubmenuLayout(row.current, menu.current)
+    menu.current.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+    return cleanup
   }, [expanded])
 
   useEffect(() => {

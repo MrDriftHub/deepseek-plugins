@@ -1,0 +1,48 @@
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+const script = readFileSync(new URL('./src/browser-compat.js', import.meta.url), 'utf8')
+if (/<\/script/i.test(script)) throw new Error('Invalid inline browser compatibility script')
+
+const originalEntry = 'index-Ciz7DZxv.js'
+const loaderEntry = 'index-Ciz7DZxv.compat-loader.js'
+const syntaxProbe = 'index-Ciz7DZxv.compat-probe.js'
+const legacyEntry = 'index-Ciz7DZxv.chrome92.js'
+const loader = `const entry = await import('./${syntaxProbe}').then(
+  () => './${originalEntry}',
+  error => { if (error instanceof SyntaxError) return './${legacyEntry}'; throw error }
+)
+await import(entry)
+`
+
+export function apply(ctx) {
+  const legacySource = gunzipSync(readFileSync(new URL(`./compat/${legacyEntry}.gz`, import.meta.url)))
+  const resources = [
+    [loaderEntry, loader],
+    [syntaxProbe, 'class StaticBlockProbe { static {} }\n'],
+    [legacyEntry, legacySource],
+  ]
+  for (const [name, body] of resources) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      path: `/assets/${name}`,
+      async resource(request) {
+        return new Response(request.method === 'HEAD' ? null : body, {
+          headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' },
+        })
+      },
+    }), `browser-compat: ${name}`)
+  }
+
+  // Keep every URL beside the original entry so its existing imports resolve unchanged.
+  ctx.effect(() => ctx.webServer.tapIndex(html => html.replace(
+    /<script\b(?=[^>]*\stype="module"(?:\s|>))[^>]*>/gi,
+    tag => tag.replace(` src="./assets/${originalEntry}"`, ` src="./assets/${loaderEntry}"`),
+  )), 'browser-compat: Workbench entry')
+
+  ctx.on('webserver/index-inject', table => {
+    // Run before Workbench creates its boot promise.
+    table.push({ kind: 'script', placement: 'head', text: script })
+  })
+}
+
+export const inject = ['webServer']

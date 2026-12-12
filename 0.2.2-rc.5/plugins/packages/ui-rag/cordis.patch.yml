@@ -1,0 +1,4 @@
+- insert:
+    - id: ui-rag
+      name: dsh-plugin-ui-rag
+      config: {}

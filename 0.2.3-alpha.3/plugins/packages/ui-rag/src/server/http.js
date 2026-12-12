@@ -1,10 +1,10 @@
+import { webPreviewUrl } from './preview/links.js'
 import { posix } from 'node:path'
-import { importSource } from './imports.js'
-import { renderDocument } from './parse.js'
-import { readerPreference, serveReader } from './reader-assets.js'
-import { previewPath } from './preview.js'
+import { importSource } from './imports/queue.js'
+import { renderDocument } from './documents/parser.js'
+import { readerPreference, serveReader } from './preview/assets.js'
 import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
-import { MiB } from './upload-formats.js'
+import { documentFormats, MiB } from './imports/formats.js'
 
 const base = '/api/ui-rag'
 export function account(ctx, peer, permission = 'system.self.access') {
@@ -146,8 +146,9 @@ export function createHandler(ctx, service, imports) {
       else if (!post && route.startsWith('/reader-assets/')) {
         requireValue(await serveReader(res, route.slice('/reader-assets/'.length)), 404, '资源不存在')
         return
-      } else if (!post && /^\/(?:files|preview|reader-content|reader-info)\/[a-f0-9-]{36}$/.test(route)) {
-        const [, action, id] = route.split('/')
+      } else if (!post && /^\/(?:files|preview|reader-content|reader-info)(?:\/[a-f0-9-]{36})?$/.test(route)) {
+        const [, action, legacyId] = route.split('/')
+        const id = legacyId || service.documentByPath(actor, url.searchParams.get('path')).id
         if (action === 'preview') {
           await serveReader(res, 'reader.html', readerPreference(ctx))
           return
@@ -158,8 +159,13 @@ export function createHandler(ctx, service, imports) {
           send(res, 200, { name: doc.name, kind, revision: doc.digest })
           return
         }
+        if (action === 'reader-content' && documentFormats[kind]?.preview === 'body') {
+          const text = await service.previewText(actor, doc, check, signal)
+          send(res, 200, { text })
+          return
+        }
         const source = await service.original(actor, id, check, signal)
-        if (action === 'reader-content' && ['docx','md'].includes(kind)) {
+        if (action === 'reader-content' && documentFormats[kind]?.preview === 'markup') {
           const markup = await renderDocument(doc.name, source.bytes, signal)
           check()
           const fresh = service.document(actor, id)
@@ -236,8 +242,8 @@ export function createHandler(ctx, service, imports) {
           output = await service.settings(input.tab, input, input.test === true, check, signal)
         else throw new RagError(404, '接口不存在')
       } else throw new RagError(404, '接口不存在')
-      if (Array.isArray(output?.results)) {
-        for (const hit of output.results) hit.url = previewPath(hit.id, hit.page)
+      if (output?.results) {
+        output.results = output.results.map(({ path, ...hit }) => ({ ...hit, url: webPreviewUrl(hit.id, hit.page) }))
       }
       check()
       send(res, status, output)

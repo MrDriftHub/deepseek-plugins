@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-tool_databases",
-  "version": "0.2.2-rc.5-0.8.37",
+  "version": "0.2.2-rc.5-0.8.38",
   "description": "PostgreSQL 数据库插件：持久连接管理、多 Schema 表/视图/函数浏览、数据预览与 ECharts 图表渲染、结构化 SQL 查询",
   "private": true,
   "type": "module",

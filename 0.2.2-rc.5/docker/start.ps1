@@ -182,7 +182,12 @@ function Create-Web([string]$Ref, [string]$Variables, [bool]$Legacy = $false) {
     $cmd = @('create') + $Common + @('--env-file',$Variables,'--restart','unless-stopped','--publish','127.0.0.1:3080:3080')
     if ($Legacy) { $cmd += @('--mount',"type=bind,source=$SshPath,target=/home/node/.ssh,readonly",$Ref) }
     else { $cmd += $SecureSSH + @($Ref,'sh','-ec',$Boot) }
-    Docker @cmd
+    $web = (Docker @cmd | Out-String).Trim()
+    if (Test-Path -LiteralPath (Join-Path $Root 'data/ui-rag-transport/docker-network') -PathType Leaf) {
+        try { Docker network connect dsh-rag-storage $web | Out-Null }
+        catch { Docker rm $web | Out-Null; throw }
+    }
+    $web
 }
 function Wait-Web([string]$Id) {
     for ($i = 0; $i -lt 60; $i++) {
@@ -234,6 +239,10 @@ $SecureSSH = @('--mount',"type=bind,source=$SshPath,target=/run/dsh-ssh,readonly
     '--tmpfs','/home/node/.ssh:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700')
 # NTFS bind mounts do not provide OpenSSH's POSIX key permissions. Recreate the private copy on each container start.
 $Boot = 'umask 077; if find /run/dsh-ssh -type l | grep -q .; then echo SSH-symlink-rejected >&2; exit 1; fi; cp -R /run/dsh-ssh/. /home/node/.ssh/; find /home/node/.ssh -type d -exec chmod 700 {} +; find /home/node/.ssh -type f -exec chmod 600 {} +; exec dsh web --host $(hostname -i) --port 3080 --no-open'
+$SingleNetworkBoot = $Boot
+if (Test-Path -LiteralPath (Join-Path $Root 'data/ui-rag-transport/docker-network') -PathType Leaf) {
+    $Boot = $Boot.Replace('$(hostname -i)', '"$(dsh-web-address)"')
+}
 $DockerExecutable = @(Get-Command docker -CommandType Application -ErrorAction Stop)[0].Source
 $Candidate = Join-Path $PSScriptRoot ".dsh-images/$Name-$Version.tar"
 Assert-PlainPath (Split-Path -Parent $Candidate)
@@ -288,7 +297,9 @@ try {
             $want = $expectedMounts[$mount.Destination]
             if (!$want -or $mount.Type -ne 'bind' -or (Host-Path $mount.Source) -ne (Host-Path $want[0]) -or $mount.RW -ne $want[1]) { throw 'The existing container belongs to another mount root.' }
         }
-        $expectedCmd = if ($legacyMount) { $oldImage.Config.Cmd } else { @('sh','-ec',$Boot) }
+        $expectedCmd = if ($legacyMount) { $oldImage.Config.Cmd } elseif (
+            ($Old.Config.Cmd -join [char]31) -eq (@('sh','-ec',$SingleNetworkBoot) -join [char]31)
+        ) { @('sh','-ec',$SingleNetworkBoot) } else { @('sh','-ec',$Boot) }
         $ports = @($Old.HostConfig.PortBindings.'3080/tcp')
         if ($Old.HostConfig.NetworkMode -ne 'bridge' -or $ports.Count -ne 1 -or $ports[0].HostIp -ne '127.0.0.1' -or $ports[0].HostPort -ne '3080' -or
             @($Old.HostConfig.PortBindings.PSObject.Properties).Count -ne 1 -or !$Old.HostConfig.Init -or $Old.HostConfig.Privileged -or

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Api, ApiError, original, scopeName, type Doc, type Library } from './api'
+import { Api, ApiError, scopeName, type Doc, type Library } from './api'
 import { Icon, Name, type MenuItem } from './components'
 import { ActionMenu } from './QueueActions'
 import { Select } from './Select'
@@ -111,7 +111,7 @@ export function DocumentList({ api, lib, visible, refresh, notify, docActions, o
                     {['moving', 'uploading', 'deleting'].includes(doc.status) ? (
                       <Name value={doc.name} />
                     ) : (
-                      <a href={original(doc.id)} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openPreview(original(doc.id)) } }}>
+                      <a href={doc.url} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openPreview(doc.url) } }}>
                         <Name value={doc.name} />
                       </a>
                     )}

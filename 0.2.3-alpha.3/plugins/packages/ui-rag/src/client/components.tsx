@@ -1,3 +1,4 @@
+import { searchPattern } from '../server/preview/reader/search.js'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Toast } from '../../../../shared/client/Toast.js'
 
@@ -127,21 +128,7 @@ export function Name({ value }: { value: string }) {
   )
 }
 export function Highlight({ text, query }: { text: string; query: string }) {
-  const parts = query
-    .trim()
-    .split(/[\s，。？！、,.?!]+/)
-    .filter(Boolean)
-  const words = Array.from(
-    new Set(
-      parts.flatMap((s) =>
-        s.length > 4 && /[\u3400-\u9fff]/.test(s)
-          ? [s, ...Array.from({ length: s.length - 1 }, (_, i) => s.slice(i, i + 2))]
-          : [s],
-      ),
-    ),
-  ).sort((a, b) => b.length - a.length)
-  if (!words.length) return <>{text}</>
-  const escaped = words.map((w) => w.replace(/[.*+?^$(){ }|[\]\\]/g, '\\$&'))
-  const pieces = text.split(new RegExp('(' + escaped.join('|') + ')', 'ig'))
+  const pattern = searchPattern(query)
+  const pieces = pattern ? text.split(pattern) : [text]
   return <>{pieces.map((s, i) => (i % 2 ? <mark key={i}>{s}</mark> : s))}</>
 }

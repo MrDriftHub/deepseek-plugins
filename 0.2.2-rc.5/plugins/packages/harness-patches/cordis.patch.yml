@@ -1,5 +1,11 @@
 - insert:
     - id: harness-patches
       name: dsh-plugin-harness-patches
+    - id: harness-patches-browser-compat
+      name: dsh-plugin-harness-patches/browser-compat
+    - id: harness-patches-style-compat
+      name: dsh-plugin-harness-patches/style-compat
+    - id: harness-patches-desktop-capabilities
+      name: dsh-plugin-harness-patches/desktop-capabilities
     - id: harness-patches-html-relative-images
       name: dsh-plugin-harness-patches/html-relative-images

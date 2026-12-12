@@ -232,7 +232,7 @@ async function skills() {
   }
 }
 async function rag() {
-  const { readCatalogRecord } = await import('../packages/ui-rag/src/server/postgres-catalog.js')
+  const { readCatalogRecord } = await import('../packages/ui-rag/src/server/storage/postgres-catalog.js')
   const {
     rows: [global],
   } = await query(`SELECT value FROM ${name('kv_globals')} WHERE namespace=$1 AND unit='ui_rag'`, [namespace])

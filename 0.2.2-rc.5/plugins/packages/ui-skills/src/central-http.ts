@@ -9,8 +9,8 @@ import { personalInstallId, unpackInstallArchive } from './enterprise-install.js
 import { ACCOUNT_CHANGED_EVENT, assertAuthority, CAPABILITY_ACCESS, CAPABILITY_BROWSE, HOST_AUTH_SERVICE, SESSION_REVOKED_EVENT, type HostAccount, type HostAuthorizationService, type HostState } from './host-state.js'
 import { contentDigest, decodeInstruction, parseSkillDocument } from './skill-document.js'
 import type { MarketStorage } from './index.js'
-import { changeInstalledSkill, installedSkillDirectory, workspaceExecutionKey, workspaceOwnershipKey, writeSkill, type WorkspaceExecution, type WorkspaceOwnership } from './ssh-skill-writer.js'
-import type { InstallationRecord, PublicationActor, SkillMarketStore } from './store.js'
+import { changeInstalledSkill, receiptDirectory, workspaceExecutionKey, workspaceOwnershipKey, writeSkill, type WorkspaceExecution, type WorkspaceOwnership } from './ssh-skill-writer.js'
+import type { InstallationRecord, PublicationActor, MarketRepository } from './store.js'
 
 interface RequestIdentity { user: { id: string }; session: { id: string } }
 interface CentralAuth extends HostAuthorizationService {
@@ -54,7 +54,7 @@ function parseUpload(input: Record<string, unknown>, publisherId: string) {
   } catch { throw new MarketError('INVALID_SKILL') }
 }
 
-async function ownedInstallation(store: SkillMarketStore, accountId: string, id: string): Promise<InstallationRecord> {
+async function ownedInstallation(store: MarketRepository, accountId: string, id: string): Promise<InstallationRecord> {
   const receipt = await store.installation(accountId, id)
   if (receipt?.scope !== 'personal') throw new MarketError('NOT_FOUND', 404)
   return receipt
@@ -197,7 +197,7 @@ export function mountCentralMarket(ctx: Context, storage: MarketStorage, host: H
           const markdown = await withWorkspace(async (scope, signal, check) => {
             const fs = scope.context.get('fs')
             if (!fs) throw new MarketError('MARKET_UNAVAILABLE', 503)
-            const expected = posix.join(installedSkillDirectory(scope.home, receipt.name, receipt.enabled), 'SKILL.md')
+            const expected = posix.join(receiptDirectory(scope.home, receipt), 'SKILL.md')
             if ((await fs.lstat(expected, undefined, signal))?.type !== 'file') throw new MarketError('NOT_FOUND', 404)
             const target = await fs.resolve(expected, { signal })
             if (fs.processPath(target) !== expected) throw new MarketError('NOT_FOUND', 404)
@@ -220,6 +220,7 @@ export function mountCentralMarket(ctx: Context, storage: MarketStorage, host: H
             const { files } = unpackInstallArchive(archive)
             await withWorkspace(async (scope, signal, check) => {
               try {
+                receiptDirectory(scope.home, current)
                 await changeInstalledSkill(scope, nodeExecutable, action, current.name, files, signal)
                 await check()
                 if (action === 'uninstall') await store.removeInstallation(accountId, id)

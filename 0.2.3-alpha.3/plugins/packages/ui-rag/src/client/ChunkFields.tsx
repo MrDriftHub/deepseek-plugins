@@ -4,6 +4,7 @@ import { FieldTitle } from './FieldTitle'
 import { Select } from './Select'
 
 const strategies = [
+  { id: 'parent-child', name: '父子分块' },
   { id: 'recursive', name: '递归切分' },
   { id: 'fixed', name: '固定长度' },
   { id: 'separator', name: '按分隔符' },
@@ -12,6 +13,7 @@ const strategies = [
   { id: 'semantic', name: '语义分块' },
 ]
 const hints: Record<Chunking['strategy'], string> = {
+  'parent-child': '按子块检索，聊天引用时读取所在父块的上下文。',
   recursive: '优先在段落、句子和标点处分块。',
   fixed: '按固定字符数切分，按指定长度重叠。',
   separator: '在指定分隔符处分块，超长部分继续按长度切分。',
@@ -33,13 +35,18 @@ export function ChunkStrategy({ config, change, busy }: ChunkProps) {
       options={strategies}
       value={config.strategy}
       disabled={busy}
-      onChange={(value) => change({
-        strategy: value as Chunking['strategy'],
-        overlap: Math.max(0, Math.min(config.overlap ?? 100, config.size - 1)),
-        separator: config.separator ?? '\\n',
-        encoding: config.encoding ?? 'cl100k_base',
-        threshold: config.threshold ?? 0.75,
-      })}
+      onChange={(value) => {
+        const size = value === 'parent-child' ? Math.max(config.size, 17) : config.size
+        const childSize = Math.min(config.childSize ?? 250, size - 1)
+        change({
+          strategy: value as Chunking['strategy'], size,
+          overlap: Math.max(0, Math.min(config.overlap ?? 100, size - 1)),
+          separator: config.separator ?? '\n',
+          encoding: config.encoding ?? 'cl100k_base',
+          threshold: config.threshold ?? 0.75,
+          ...(value === 'parent-child' ? { childSize, childOverlap: Math.min(config.childOverlap ?? 40, childSize - 1) } : {}),
+        })
+      }}
     />
   )
 }
@@ -81,6 +88,7 @@ function LengthInput({ label, unit, value, min, max, onChange }: {
 
 export function ChunkFields({ config, change, busy }: ChunkProps) {
   const { strategy, size, overlap = 100, separator = '\\n', encoding = 'cl100k_base', threshold = 0.75 } = config
+  const parent = strategy === 'parent-child'
   const unit = strategy === 'token' ? 'Token' : '字符'
   return (
     <div className="uir-chunk-fields">
@@ -109,17 +117,23 @@ export function ChunkFields({ config, change, busy }: ChunkProps) {
         </label>
       )}
       <label>
-        <FieldTitle text="最大分块长度" hint="每个片段的长度上限，取值 16 至 8192。" />
-        <LengthInput label="最大分块长度" unit={unit} min={16} max={8192} value={size}
+        <FieldTitle text={parent ? "父块长度" : "最大分块长度"} hint="每个片段的长度上限，取值 16 至 8192。" />
+        <LengthInput label={parent ? "父块长度" : "最大分块长度"} unit={unit} min={16} max={8192} value={size}
           onChange={(value) => change({ size: value })} />
       </label>
       {strategy !== 'structure' && strategy !== 'semantic' && (
         <label>
-          <FieldTitle text="重叠长度" hint="相邻片段允许重复的最大长度，须小于分块长度。" />
-          <LengthInput label="重叠长度" unit={unit} min={0} max={size - 1} value={overlap}
+          <FieldTitle text={parent ? "父块重叠" : "重叠长度"} hint="相邻片段允许重复的最大长度，须小于分块长度。" />
+          <LengthInput label={parent ? "父块重叠" : "重叠长度"} unit={unit} min={0} max={size - 1} value={overlap}
             onChange={(value) => change({ overlap: value })} />
         </label>
       )}
+      {parent && <>
+        <label>子块长度<LengthInput label="子块长度" unit={unit} min={16} max={size - 1} value={config.childSize ?? 250}
+          onChange={value => change({ childSize: value })} /></label>
+        <label>子块重叠<LengthInput label="子块重叠" unit={unit} min={0} max={(config.childSize ?? 250) - 1} value={config.childOverlap ?? 40}
+          onChange={value => change({ childOverlap: value })} /></label>
+      </>}
       {strategy === 'semantic' && (
         <label>
           <FieldTitle text="相似度阈值" hint="相邻句子的余弦相似度低于此值时开始新块。阈值越高，越容易切开。" />

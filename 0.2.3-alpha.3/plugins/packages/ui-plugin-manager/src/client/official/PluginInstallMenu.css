@@ -94,6 +94,13 @@
 
 .dsh-platform-plugin-more-install > [role="menuitem"] { min-height: 32px; }
 
+.dsh-platform-plugin-more-install[data-legacy-layout] {
+  right: auto;
+  bottom: auto;
+  align-content: start;
+  overflow-y: auto;
+}
+
 @position-try --dsh-platform-menu-left {
   left: 12px;
   right: max(12px, calc(anchor(left) + 8px));

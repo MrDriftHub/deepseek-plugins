@@ -10,9 +10,9 @@
 | [PostgreSQL 应用和会话持久化](../../plugins/packages/persistence-postgres/README.md) | [dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz](dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz) |
 | [共享模型设置](../../plugins/packages/ui-model/README.md) | [dsh-plugin-ui-model-0.2.2-rc.3-0.0.42.tgz](dsh-plugin-ui-model-0.2.2-rc.3-0.0.42.tgz) |
 | [登录、账号与授权](../../plugins/packages/user-auth/README.md) | [dsh-plugin-user-auth-0.2.2-rc.3-0.0.74.tgz](dsh-plugin-user-auth-0.2.2-rc.3-0.0.74.tgz) |
-| [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.2-rc.3-0.0.51.tgz](dsh-plugin-user-environment-0.2.2-rc.3-0.0.51.tgz) |
-| [中央插件管理](../../plugins/packages/ui-plugin-manager/README.md) | [dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz](dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz) |
-| [Harness 补丁及 HTML 图片预览](../../plugins/packages/harness-patches/README.md) | [dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz](dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz) |
+| [个人工作区、SSH 与会话归属](../../plugins/packages/user-environment/README.md) | [dsh-plugin-user-environment-0.2.2-rc.3-0.0.52.tgz](dsh-plugin-user-environment-0.2.2-rc.3-0.0.52.tgz) |
+| [中央插件管理](../../plugins/packages/ui-plugin-manager/README.md) | [dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.24.tgz](dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.24.tgz) |
+| [Harness 补丁及 HTML 图片预览](../../plugins/packages/harness-patches/README.md) | [dsh-plugin-harness-patches-0.2.2-rc.3-0.0.9.tgz](dsh-plugin-harness-patches-0.2.2-rc.3-0.0.9.tgz) |
 
 ## 其他基础包
 
@@ -30,7 +30,7 @@
 | 位置 | 用途 |
 |---|---|
 | `$DSH_PLUGIN_SOURCE_DIR` | 手动调试本目录的基础包时，来源可设为本版本目录下的 `$PWD/tgz/base`。 |
-| `$DSH_DEPLOY_DIR/plugins/` | 宿主机部署副本。标准部署在这里放置本版本全部 17 个归档。 |
+| `$DSH_DEPLOY_DIR/plugins/` | 宿主机部署副本。标准部署在这里放置 Web Profile 引用的 17 个归档。 |
 | `/var/lib/dsh/profiles/web/bundles/` | 容器中只读的归档挂载位置。Profile 依赖用 `file:./bundles/文件名.tgz` 引用。 |
 
 宿主机的 `$DSH_DEPLOY_DIR/data/profiles/web/package.json` 保存 Web Profile。容器从 `/var/lib/dsh/profiles/web` 装配 Bundle 与依赖。中央服务通过 Docker 的 `--env-file "$DSH_DEPLOY_DIR/.env"` 读取部署变量。

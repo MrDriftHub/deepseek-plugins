@@ -25,10 +25,10 @@
 }
 
 .dsh-market *, .dsh-market *::before, .dsh-market *::after { box-sizing: border-box; }
-.dsh-market :is(button, input, select) { color: inherit; font: inherit; }
+.dsh-market :is(button, input) { color: inherit; font: inherit; }
 .dsh-market button { cursor: pointer; }
 .dsh-market button:disabled { cursor: default; opacity: .5; }
-.dsh-market :is(button, select, input[type='radio']):focus-visible {
+.dsh-market :is(button, input[type='radio']):focus-visible {
   outline: 2px solid var(--dsh-market-focus);
   outline-offset: 2px;
 }
@@ -124,7 +124,6 @@
   font-variant-numeric: tabular-nums;
 }
 .dsh-market-sort {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -136,24 +135,48 @@
   color: var(--dsh-market-muted);
   white-space: nowrap;
 }
-.dsh-market-sort select {
+.dsh-market-select-seat {
+  position: relative;
+  display: inline-flex;
+  height: 100%;
+}
+.dsh-market-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   min-width: 0;
   height: 100%;
-  padding-block: 0;
-  padding-inline: 10px 28px;
+  padding: 0 9px 0 10px;
   border: 1px solid var(--dsh-market-border);
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsh-market-surface);
-  appearance: none;
+  white-space: nowrap;
+}
+.dsh-market-select-trigger:is(:hover, [aria-expanded='true']) { background: var(--dsh-market-hover); }
+.dsh-market-select-value { display: grid; }
+.dsh-market-select-value > span { grid-area: 1 / 1; text-align: start; }
+.dsh-market-select-value > [aria-hidden='true'] { visibility: hidden; }
+.dsh-market-select-trigger > svg { flex: none; }
+.dsh-market-select-list {
+  z-index: 3;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  min-inline-size: 100%;
+  inline-size: max-content;
+}
+.dsh-market-toolbar-right .dsh-market-select-list { inset-inline: auto 0; }
+.dsh-market-select-option {
+  display: grid;
+  grid-template-columns: 1fr 14px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--dsw-radius-sm, 6px);
+  white-space: nowrap;
   cursor: pointer;
 }
-.dsh-market-sort > svg {
-  position: absolute;
-  inset-inline-end: 9px;
-  width: 14px;
-  height: 14px;
-  pointer-events: none;
-}
+.dsh-market-select-option[data-active] { background: var(--dsh-market-hover); }
 .dsh-market-search {
   display: flex;
   align-items: center;
@@ -381,18 +404,20 @@
   background: transparent;
 }
 .dsh-market-card-more:hover, .dsh-market-card-more[aria-expanded='true'] { background: var(--dsh-market-hover); }
-.dsh-market-card-menu {
+.dsh-market-card-menu, .dsh-market-select-list {
   position: absolute;
-  z-index: 2;
-  inset-inline-end: 0;
-  inset-block-end: calc(100% + 4px);
   display: grid;
-  min-width: 116px;
   padding: 4px;
   border: 1px solid var(--dsh-market-border);
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsh-market-surface);
   box-shadow: var(--dsw-elevation-prominent, 0 4px 16px #0002);
+}
+.dsh-market-card-menu {
+  z-index: 2;
+  inset-inline-end: 0;
+  inset-block-end: calc(100% + 4px);
+  min-width: 116px;
 }
 .dsh-market-card-menu button {
   padding: 6px 9px;
@@ -471,7 +496,13 @@
 .dsh-market-error { margin: 0; color: var(--dsw-alias-state-error-primary, #b72525); overflow-wrap: anywhere; }
 
 .dsh-market-preview-dialog { width: min(720px, calc(100vw - 32px)); max-width: none; overflow: hidden; }
-.dsh-market-preview-shell { display: flex; flex-direction: column; min-width: 0; max-height: min(760px, calc(100dvh - 32px)); }
+.dsh-market-preview-shell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: min(760px, calc(100vh - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+}
 .dsh-market-preview-header {
   display: flex;
   align-items: center;
@@ -512,7 +543,7 @@
 .dsh-market-markdown pre { max-width: 100%; padding: 10px 12px; overflow: auto; }
 
 @media (pointer: coarse) {
-  .dsh-market :is(input[type='search'], select) { font-size: 16px; }
+  .dsh-market :is(input[type='search'], .dsh-market-select-trigger) { font-size: 16px; }
 }
 @container (max-width: 460px) {
   .dsh-market-toolbar, .dsh-market-scroll { --dsh-market-inset: 16px; }

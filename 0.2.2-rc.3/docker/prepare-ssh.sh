@@ -245,6 +245,9 @@ if [ -z "$id" ]; then
     --label "$ROLE=managed" --mount type=volume,source=dsh-prepared-accounts,target=/etc \
     --mount type=volume,source=dsh-prepared-administrator,target=/root \
     --mount type=volume,source=dsh-prepared-homes,target=/home --mount type=volume,source=dsh-prepared-runtime,target=/opt/dsh \
+    --mount type=volume,source=dsh-rag-public,target=/home/.rag,readonly,volume-nocopy \
+    --mount type=volume,source=dsh-rag-opaque,target=/root/.rag,readonly,volume-nocopy \
+    --mount type=volume,source=dsh-rag-home-guard,target=/run/dsh-rag-guard,readonly,volume-nocopy \
     "$sshd_image" sh -ec "echo $cmd|base64 -d >/run/dsh-start;exec sh /run/dsh-start")
   [ -d "$root/ssh" ] || mkdir -m 0755 "$root/ssh"
   printf '%s\n' "$id" > "$root/ssh/.dsh-ssh-container"

@@ -220,7 +220,12 @@ run_service() {
     custom='{{with .HostConfig}}{{if or .Dns .DnsOptions .DnsSearch .Links .GroupAdd .Binds .VolumesFrom .DeviceRequests .Devices .DeviceCgroupRules (index . "Tmpfs") .ReadonlyRootfs .PublishAllPorts .PidMode .UTSMode .UsernsMode .CgroupParent .CpusetCpus .Ulimits .PidsLimit .AutoRemove .LogConfig.Config}}custom{{end}}{{end}}'
     custom_value=$(docker inspect -f "$custom" "$old")
     limits=$(docker inspect -f '{{with .HostConfig}}{{.CpuShares}} {{.CpuQuota}} {{.NanoCpus}} {{.Memory}} {{.MemoryReservation}} {{.MemorySwap}}{{end}}' "$old")
-    [[ "$(docker inspect -f "$settings" "$old")" == 'true false null ["ALL"] ["no-new-privileges"] unless-stopped null 1' &&
+    network_count=1
+    if [[ -f "$root/data/ui-rag-transport/docker-network" ]] &&
+       [[ "$(docker inspect -f '{{if index .NetworkSettings.Networks "dsh-rag-storage"}}yes{{end}}' "$old")" == yes ]]; then
+      network_count=2
+    fi
+    [[ "$(docker inspect -f "$settings" "$old")" == "true false null [\"ALL\"] [\"no-new-privileges\"] unless-stopped null $network_count" &&
        "$(docker inspect -f "$launch" "$old")" == "$(docker image inspect -f "$launch" "$old_ref")" &&
        -z "$custom_value" && "$limits" == "0 0 0 0 0 0" &&
        "$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "$old")" == "$(docker info -f '{{.LoggingDriver}}')" ]] ||
@@ -235,7 +240,12 @@ run_service() {
     --mount "type=bind,source=$root/plugins,target=/var/lib/dsh/profiles/web/bundles,readonly"
     --mount "type=bind,source=$root/ssh,target=/home/node/.ssh,readonly")
   create_web() {
-    docker create "${common[@]}" --env-file "$2" --restart unless-stopped --publish 127.0.0.1:3080:3080 "$1"
+    local web
+    web=$(docker create "${common[@]}" --env-file "$2" --restart unless-stopped --publish 127.0.0.1:3080:3080 "$1") || return 1
+    if [[ -f "$root/data/ui-rag-transport/docker-network" ]]; then
+      docker network connect dsh-rag-storage "$web" || { docker rm "$web" >/dev/null; return 1; }
+    fi
+    printf '%s\n' "$web"
   }
   wait_web() {
     local attempt

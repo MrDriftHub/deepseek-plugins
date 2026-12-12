@@ -96,6 +96,13 @@ const archiveHome = [
   '    mark_deleted',
   '  fi',
   '  private_home "$retired_home" "$uid" || exit 23',
+  // The guard releases only its recorded empty inode after the atomic move.
+  '  if [ -f /run/dsh-rag-guard/enabled ] && [ -d "$retired_home/.rag" ]; then',
+  '    receipt="/run/dsh-rag-guard/home-$(/usr/bin/stat -c "%d-%i" -- "$retired_home")"',
+  '    if [ -f "$receipt" ] && [ "$(cat "$receipt")" = "$(/usr/bin/stat -c "%d:%i" -- "$retired_home/.rag")" ]; then',
+  '      n=0; while [ -d "$retired_home/.rag" ]; do n=$((n+1)); [ "$n" -le 50 ] || exit 23; sleep 0.2; done',
+  '    fi',
+  '  fi',
   // Check after the path fence so a late SSH child cannot modify the snapshot.
   '  require_no_processes "$uid"',
   '  if [ ! -e "$archive" ]; then',

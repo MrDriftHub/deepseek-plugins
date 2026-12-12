@@ -6,19 +6,19 @@
     "dsh-plugin-fs-mongodb": "file:./bundles/dsh-plugin-fs-mongodb-0.2.2-rc.3-0.0.24.tgz",
     "dsh-plugin-fs-postgres": "file:./bundles/dsh-plugin-fs-postgres-0.2.2-rc.3-0.0.31.tgz",
     "dsh-plugin-fs-s3": "file:./bundles/dsh-plugin-fs-s3-0.2.2-rc.3-0.0.25.tgz",
-    "dsh-plugin-harness-patches": "file:./bundles/dsh-plugin-harness-patches-0.2.2-rc.3-0.0.3.tgz",
+    "dsh-plugin-harness-patches": "file:./bundles/dsh-plugin-harness-patches-0.2.2-rc.3-0.0.9.tgz",
     "dsh-plugin-persistence-mongodb": "file:./bundles/dsh-plugin-persistence-mongodb-0.2.2-rc.3-0.0.23.tgz",
     "dsh-plugin-persistence-postgres": "file:./bundles/dsh-plugin-persistence-postgres-0.2.2-rc.3-0.0.29.tgz",
     "dsh-plugin-prompt-enhancer": "file:./bundles/dsh-plugin-prompt-enhancer-0.2.2-rc.3-0.2.26.tgz",
-    "dsh-plugin-tool_databases": "file:./bundles/dsh-plugin-tool_databases-0.2.2-rc.3-0.8.37.tgz",
+    "dsh-plugin-tool_databases": "file:./bundles/dsh-plugin-tool_databases-0.2.2-rc.3-0.8.38.tgz",
     "dsh-plugin-ui-brand": "file:./bundles/dsh-plugin-ui-brand-0.2.2-rc.3-0.0.1.tgz",
     "dsh-plugin-ui-data-management": "file:./bundles/dsh-plugin-ui-data-management-0.2.2-rc.3-0.1.4.tgz",
     "dsh-plugin-ui-model": "file:./bundles/dsh-plugin-ui-model-0.2.2-rc.3-0.0.42.tgz",
-    "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.23.tgz",
-    "dsh-plugin-ui-skills": "file:./bundles/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.30.tgz",
+    "dsh-plugin-ui-plugin-manager": "file:./bundles/dsh-plugin-ui-plugin-manager-0.2.2-rc.3-0.0.24.tgz",
+    "dsh-plugin-ui-skills": "file:./bundles/dsh-plugin-ui-skills-0.2.2-rc.3-0.0.33.tgz",
     "dsh-plugin-ui-trajectory": "file:./bundles/dsh-plugin-ui-trajectory-0.2.2-rc.3-0.1.9.tgz",
     "dsh-plugin-user-auth": "file:./bundles/dsh-plugin-user-auth-0.2.2-rc.3-0.0.74.tgz",
-    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.51.tgz"
+    "dsh-plugin-user-environment": "file:./bundles/dsh-plugin-user-environment-0.2.2-rc.3-0.0.52.tgz"
   },
   "dsh": {
     "profile": {

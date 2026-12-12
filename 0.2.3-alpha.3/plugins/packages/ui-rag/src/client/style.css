@@ -790,7 +790,8 @@
   top: 0;
   z-index: 1;
   height: var(--queue-head);
-  background: var(--r-hover);
+  background-color: var(--r-bg);
+  background-image: linear-gradient(var(--r-hover), var(--r-hover));
   color: var(--r-muted);
   font-weight: 550;
 }
@@ -822,6 +823,15 @@
 }
 .uir-queue-status[data-status='processing']::before { background: var(--r-accent); }
 .uir-queue-status[data-status='failed']::before { background: var(--dsw-alias-state-error, #b7443c); }
+.uir-queue-table .uir-field-title {
+  display: block;
+  width: 100%;
+  cursor: help;
+}
+.uir-queue-dialog [role='tooltip'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .uir-queue-reason {
   display: block;
   overflow: hidden;

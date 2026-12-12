@@ -1,12 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { installLegacyAnchorLayout } from './browser-compat-layout.js'
-
-const scripts = [
-  readFileSync(new URL('./src/browser-compat.js', import.meta.url), 'utf8'),
-  `(${installLegacyAnchorLayout.toString()})(window, document)`,
-]
-if (scripts.some(script => /<\/script/i.test(script))) throw new Error('Invalid inline browser compatibility script')
+const script = readFileSync(new URL('./src/browser-compat.js', import.meta.url), 'utf8')
+if (/<\/script/i.test(script)) throw new Error('Invalid inline browser compatibility script')
 
 const originalEntry = 'index-BeE8uOOg.js'
 const loaderEntry = 'index-BeE8uOOg.compat-loader.js'
@@ -46,8 +41,8 @@ export function apply(ctx) {
   )), 'browser-compat: Workbench entry')
 
   ctx.on('webserver/index-inject', table => {
-    // Run the classic scripts before Workbench creates its boot promise and mounts menus.
-    for (const text of scripts) table.push({ kind: 'script', placement: 'head', text })
+    // Run before Workbench creates its boot promise.
+    table.push({ kind: 'script', placement: 'head', text: script })
   })
 }
 

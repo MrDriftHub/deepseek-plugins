@@ -9,6 +9,7 @@ import {
   MenuSurface as HostMenuSurface,
   useDismissOnOutsidePointer,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { installSelectLayoutFallback } from './select-layout.js'
 
 /**
  * 旧宿主没有 MenuSurface 时退回普通 div，避免 import 为 undefined 把面板打挂。
@@ -61,6 +62,7 @@ export function Select<T extends string>(props: SelectProps<T>) {
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const listId = useId()
   const selectedValues = props.multiple ? props.value : [props.value]
   const selectedLabels = selectedValues.map(value => options.find(option => option.value === value)?.label ?? '')
@@ -88,7 +90,13 @@ export function Select<T extends string>(props: SelectProps<T>) {
   }
 
   useLayoutEffect(() => {
-    if (open && multiple) panelRef.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true })
+    const trigger = triggerRef.current
+    const panel = panelRef.current
+    const list = listRef.current
+    if (!open || !trigger || !panel || !list) return
+    const cleanup = installSelectLayoutFallback(trigger, panel, list)
+    if (multiple) list.focus({ preventScroll: true })
+    return cleanup
   }, [open, multiple])
 
   // 键盘移动时让高亮行滚进视野。
@@ -146,7 +154,8 @@ export function Select<T extends string>(props: SelectProps<T>) {
     if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); return }
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
-      const index = event.key === 'Home' ? options.findIndex(option => !option.disabled) : options.findLastIndex(option => !option.disabled)
+      let index = event.key === 'Home' ? options.findIndex(option => !option.disabled) : options.length - 1
+      while (index >= 0 && !enabled(index)) index -= 1
       if (index >= 0) setActive(index)
       return
     }
@@ -183,7 +192,7 @@ export function Select<T extends string>(props: SelectProps<T>) {
           className={multiple ? 'dshDbSelectPanel dshDbMultiSelectPanel' : 'dshDbSelectPanel'}
           style={anchorStyle}
         >
-          <MenuSurface role="listbox" id={listId} className="dshDbSelectList" aria-label={ariaLabel}
+          <MenuSurface ref={listRef} role="listbox" id={listId} className="dshDbSelectList" aria-label={ariaLabel}
             aria-multiselectable={multiple || undefined} aria-activedescendant={multiple && options[active] ? optionId(active) : undefined}
             tabIndex={multiple ? -1 : undefined} onKeyDown={multiple ? onKeyDown : undefined}>
             {options.map((option, index) => (

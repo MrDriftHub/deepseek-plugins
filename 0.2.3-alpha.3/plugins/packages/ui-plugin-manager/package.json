@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-plugin-manager",
-  "version": "0.2.3-alpha.3-0.0.23",
+  "version": "0.2.3-alpha.3-0.0.24",
   "description": "Administrator panel for platform-wide DSH plugin management",
   "private": true,
   "type": "module",

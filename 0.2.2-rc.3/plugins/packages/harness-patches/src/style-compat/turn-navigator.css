@@ -1,0 +1,15 @@
+@supports not ((width: 1cqw) and (container-type: inline-size)) {
+  [data-dsh-legacy-turn-navigator='hidden'] {
+    display: none;
+  }
+
+  /* Older Chromium shrinks empty absolute-positioned buttons even with both
+     insets set. Give the marks the same hit area as their rail. */
+  [data-dsh-legacy-turn-navigator] > div > div > button[data-index] {
+    width: 100%;
+  }
+
+  [data-dsh-legacy-turn-navigator] > [role='tooltip'][style*='--turn-preview-center'] {
+    width: min(300px, calc(var(--dsh-legacy-turn-slot-width) - 120px));
+  }
+}

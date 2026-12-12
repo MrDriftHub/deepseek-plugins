@@ -6,6 +6,17 @@ import { Select } from './Select'
 import { QueueDialog, UploadDialog, useImportQueue } from './Upload'
 import { DocumentList } from './DocumentList'
 
+// Fusion scores have a query-dependent scale. Use the strongest returned hit as reference.
+function similarity(hit: Hit, hits: Hit[]) {
+  let value = hit.score
+  if (hit.scoreKind === '全文分') value = value / (1 + value)
+  if (hit.scoreKind === '排序分') value = hits[0].score > 0 ? value / hits[0].score : 0
+  if (hit.scoreKind === '重排分' && hits.some(h => h.score < 0 || h.score > 1)) {
+    value = 1 / (1 + Math.exp(-value))
+  }
+  return (Math.min(1, Math.max(0, value)) * 100).toFixed(2) + '%'
+}
+
 export function Page({ api }: { api: Api }) {
   const [libraries, setLibraries] = useState<Library[]>([]),
     [author, setAuthor] = useState(''),
@@ -146,15 +157,13 @@ export function Page({ api }: { api: Api }) {
   function docActions(doc: Doc, l: Library): MenuItem[] {
     const actions: MenuItem[] = []
     if (!['moving', 'uploading', 'deleting'].includes(doc.status))
-      actions.push({ label: '下载原件', run: () => {
+      actions.push({ label: '下载', run: () => {
         const link = document.createElement('a')
         link.href = '/api/ui-rag/files/' + encodeURIComponent(doc.id)
         link.download = doc.name
         link.click()
       } })
     if (!l.owned || !doc.owned) return actions
-    if (!['uploading', 'moving', 'deleting'].includes(doc.status))
-      actions.push({ label: '编辑', run: () => setDialog({ kind: 'edit-doc', doc, lib: l }) })
     if (['failed', 'moving', 'deleting', 'uploading'].includes(doc.status))
       actions.push({ label: '重试', run: () => void retry(doc) })
     actions.push({ label: '删除', danger: true, run: () => setDialog({ kind: 'delete-doc', doc, lib: l }) })
@@ -250,19 +259,21 @@ export function Page({ api }: { api: Api }) {
           refresh={refresh} notify={notify} docActions={docActions} openPreview={setReader} />}
         {hits !== null ? (
           <div className="uir-hits" aria-live="polite">
-            {hits.map((h, i) => (
-              <a className="uir-hit" key={h.id + '-' + i} href={h.url} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setReader(h.url) } }}>
+            {hits.map((h, i) => {
+              const [path, fragment] = h.url.split('#')
+              const params = new URLSearchParams(fragment)
+              params.set('q', submitted)
+              params.set('hit', h.text.trim().slice(0, 160))
+              const href = path + '#' + params.toString()
+              return (
+              <a className="uir-hit" key={h.id + '-' + i} href={href} onClick={e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setReader(href) } }}>
                 <Icon kind="file" size={19} />
                 <div className="uir-hitbody">
                   <div className="uir-hithead">
                     <Name value={h.name} />
                     <div className="uir-meta">
                       <span title={h.library}>{h.library}</span>
-                      <span>{h.author}</span>
-                      <span title={h.locator}>{h.locator}</span>
-                      <span>
-                        {h.scoreKind} {h.score.toFixed(4)}
-                      </span>
+                      <span>相似度 {similarity(h, hits)}</span>
                     </div>
                   </div>
                   <p>
@@ -270,7 +281,8 @@ export function Page({ api }: { api: Api }) {
                   </p>
                 </div>
               </a>
-            ))}
+              )
+            })}
             {!searching && !hits.length && !error && <p className="uir-empty">当前范围内未找到匹配片段</p>}
           </div>
         ) : !lib && (

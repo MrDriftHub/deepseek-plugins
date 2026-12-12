@@ -5,7 +5,7 @@ import { MarketError, MAX_ICON_BYTES, MAX_PACKAGE_BYTES, object, skillId } from 
 import type { MarketSkill, PersonalSkill } from './contract.js'
 
 interface BlobDescriptor { size: number; sha256: string }
-interface PackageRecord {
+export interface PackageRecord {
   id: string
   name: string
   description: string
@@ -59,19 +59,21 @@ export interface InstallationFile { path: string; size: number }
 export interface InstallationRecord extends InstallationInput {
   id: string
   status: 'pending' | 'installed' | 'removed'
+  /** Location relative to the account home. Present for SQL-managed live copies. */
+  relativePath?: string
   enabled: boolean
   createdAt: number
   /** Most recent successful file publication. Pending reinstallations retain the prior timestamp. */
   installedAt?: number
 }
 
-type StoredInstallation = Omit<InstallationRecord, 'scope' | 'enabled'> & {
+export type StoredInstallation = Omit<InstallationRecord, 'scope' | 'enabled'> & {
   scope: InstallationRecord['scope'] | 'global'
   enabled?: boolean
 }
 interface InstallationUsage { installationId: string; userId: string; skillId: string; usedAt: number }
 type StoredUsage = string | InstallationUsage
-interface UsageObservation {
+export interface UsageObservation {
   readonly installation: Readonly<InstallationRecord>
   record(eventId: string): Promise<void>
 }
@@ -89,17 +91,17 @@ const SHA256 = /^[a-f0-9]{64}$/
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const ICON_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 
-function digest(input: Uint8Array | string): string {
+export function digest(input: Uint8Array | string): string {
   return createHash('sha256').update(input).digest('hex')
 }
 
-function binaryUnit(row: PackageRecord, artifact: 'archive' | 'icon'): KvUnitDescriptor {
+export function binaryUnit(row: PackageRecord, artifact: 'archive' | 'icon'): KvUnitDescriptor {
   // Reuse staged chunks if publishing was interrupted before catalog commit.
   const name = `skill_${artifact}_${digest(publicationKey(row))}`
   return { name, version: 1, tables: ['chunks'], hasGlobal: false, layout: 'per-record' }
 }
 
-function blobDescriptor(bytes: Uint8Array): BlobDescriptor {
+export function blobDescriptor(bytes: Uint8Array): BlobDescriptor {
   return { size: bytes.byteLength, sha256: digest(bytes) }
 }
 
@@ -120,7 +122,7 @@ function isBlob(value: unknown, maximum: number): value is BlobDescriptor & Reco
     && value.size > 0 && value.size <= maximum && typeof value.sha256 === 'string' && SHA256.test(value.sha256)
 }
 
-function isPackage(value: unknown): value is PackageRecord {
+export function isPackage(value: unknown): value is PackageRecord {
   if (!object(value) || !skillId(value.id) || !skillId(value.publisherId) || !validName(value.name)
     || !boundedText(value.description, 16 * 1024) || !validFilename(value.filename)
     || !timestamp(value.createdAt) || (value.removedAt !== undefined && !timestamp(value.removedAt))
@@ -128,7 +130,7 @@ function isPackage(value: unknown): value is PackageRecord {
   return value.icon === undefined || (isBlob(value.icon, MAX_ICON_BYTES) && typeof value.icon.type === 'string' && ICON_TYPES.has(value.icon.type))
 }
 
-function isStoredInstallation(value: unknown): value is StoredInstallation {
+export function isStoredInstallation(value: unknown): value is StoredInstallation {
   if (!object(value) || !skillId(value.id) || !skillId(value.skillId) || !skillId(value.userId)
     || !validName(value.name) || !boundedText(value.description, 16 * 1024)
     || (value.whenToUse !== undefined && !boundedText(value.whenToUse, 16 * 1024))
@@ -168,7 +170,7 @@ function receivedDownload(row: StoredInstallation | undefined): boolean {
   return row !== undefined && (row.installedAt !== undefined || row.status === 'installed')
 }
 
-function normalizeInstallation(row: StoredInstallation): InstallationRecord {
+export function normalizeInstallation(row: StoredInstallation): InstallationRecord {
   if (row.scope === 'global') invalidData()
   return {
     ...row, scope: row.scope, enabled: row.enabled ?? (row.status === 'installed'),
@@ -180,23 +182,23 @@ function invalidData(): never {
   throw new MarketError('MARKET_DATA_INVALID', 500)
 }
 
-function installTarget(input: InstallationInput): string {
+export function installTarget(input: InstallationInput): string {
   switch (input.scope) {
     case 'project': return JSON.stringify([input.scope, input.userId, input.workspaceId, input.directory, input.name])
     case 'personal': return JSON.stringify([input.scope, input.userId, input.name])
   }
 }
 
-function publicationKey(row: Pick<PackageRecord, 'publisherId' | 'name' | 'archive' | 'icon'>): string {
+export function publicationKey(row: Pick<PackageRecord, 'publisherId' | 'name' | 'archive' | 'icon'>): string {
   return JSON.stringify([row.publisherId, row.name, row.archive.sha256, row.icon?.sha256, row.icon?.type])
 }
 
-function canRemovePublication(row: PackageRecord, actor: PublicationActor): boolean {
+export function canRemovePublication(row: Pick<PackageRecord, 'publisherId'>, actor: PublicationActor): boolean {
   return actor.canPublish && (actor.admin || actor.accountId === row.publisherId)
 }
 
 /** Stable UUIDv8 identity for an immutable release or a single installation destination. */
-function catalogId(table: 'packages' | 'installs', key: string): string {
+export function catalogId(table: 'packages' | 'installs', key: string): string {
   const hex = digest(JSON.stringify([table, key]))
   const variant = ((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
@@ -213,7 +215,7 @@ async function writeBlob(unit: KvUnit, bytes: Buffer): Promise<void> {
   }
 }
 
-function readBlob(rows: Record<string, unknown> | undefined, blob: BlobDescriptor): Uint8Array {
+export function readBlob(rows: Record<string, unknown> | undefined, blob: BlobDescriptor): Uint8Array {
   const count = Math.ceil(blob.size / CHUNK_BYTES)
   if (!rows || Object.keys(rows).length !== count) invalidData()
   const bytes = Buffer.alloc(blob.size)
@@ -658,4 +660,13 @@ export class SkillMarketStore {
   close(): Promise<void> {
     return this.closing ??= this.tail.then(() => this.catalog.close())
   }
+}
+
+/** Storage contract consumed by the central HTTP routes and skill registry. */
+export type MarketRepository = Pick<SkillMarketStore,
+  'list' | 'publish' | 'removePublication' | 'readArchive' | 'readPublishedArchive' | 'readIcon'
+  | 'verifyInstallationTarget' | 'reserveInstallation' | 'completeInstallation' | 'installations'
+  | 'installation' | 'listPersonal' | 'setInstallationEnabled' | 'removeInstallation' | 'close'
+> & {
+  observeUsage(userId: string, name: string): UsageObservation[] | Promise<UsageObservation[]>
 }

@@ -4,13 +4,12 @@ import { Modal } from './components'
 export type DialogState =
   | { kind: 'create' }
   | { kind: 'edit' | 'delete-library'; lib: Library }
-  | { kind: 'edit-doc' | 'delete-doc'; doc: Doc; lib: Library }
+  | { kind: 'delete-doc'; doc: Doc; lib: Library }
 
 const labels = {
   create: ['创建知识库', '创建'],
   edit: ['编辑知识库', '保存'],
   'delete-library': ['删除知识库', '删除'],
-  'edit-doc': ['编辑文档', '保存'],
   'delete-doc': ['删除文档', '删除'],
 } as const
 
@@ -31,7 +30,7 @@ export function Dialog({
 }) {
   const lib = 'lib' in state ? state.lib : undefined,
     doc = 'doc' in state ? state.doc : undefined
-  const [name, setName] = useState(doc?.name || (state.kind === 'edit' ? lib?.name : '') || '')
+  const [name, setName] = useState((state.kind === 'edit' ? lib?.name : '') || '')
   const [description, setDescription] = useState(state.kind === 'edit' ? lib?.description || '' : '')
   const [visibility, setVisibility] = useState<Visibility>(
     (state.kind === 'edit' ? lib?.visibility : undefined) || 'private',
@@ -57,8 +56,6 @@ export function Dialog({
         })
       else if (removing)
         await api.call(doc ? 'documents' : 'libraries', { action: 'delete', id: doc?.id || lib?.id })
-      else if (doc && name !== doc.name)
-        await api.call('documents', { action: 'rename', id: doc.id, name })
       done(state.kind === 'delete-library' ? '已开始删除知识库' : button + '成功')
     } catch (e) {
       setError((e as Error).message)
@@ -81,13 +78,13 @@ export function Dialog({
           <p>确认删除「{doc?.name || lib?.name}」？</p>
         ) : (
           <>
-            {(library || doc) && (
+            {library && (
               <label>
                 名称
                 <input
                   required
                   autoFocus
-                  maxLength={doc ? 180 : 100}
+                  maxLength={100}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
