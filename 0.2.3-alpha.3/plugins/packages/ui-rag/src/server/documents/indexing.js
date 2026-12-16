@@ -34,7 +34,7 @@ export async function buildDocumentIndex(service, id, signal, checkImport) {
 
 const stageNames = {
   '读取已存分块': 'loadChunks', '读取原件': 'read', '文档解析': 'parse',
-  '文本分块': 'chunk', '语义分块': 'chunk', '保存解析正文': 'saveText',
+  '文本清洗': 'parse', '文本分块': 'chunk', '语义分块': 'chunk', '保存解析正文': 'saveText',
   '保存文本分块': 'saveChunks', '连接向量存储': 'connect',
   '登记向量索引': 'register', '文本向量化': 'embedding', '写入向量存储': 'vector',
   '发布索引状态': 'publish',
@@ -73,7 +73,7 @@ async function build(service, id, signal, checkImport, metrics) {
       (current.rebuild?.generation || generationOf(current)) === generation
     )
   }
-  let failure,
+  let rebuiltText, failure,
     message,
     vectorReady = false
   let stage = '读取已存分块'
@@ -102,7 +102,10 @@ async function build(service, id, signal, checkImport, metrics) {
       await service.writer.run(async () => {
         requireValue(currentTask(), 409, '文档已更新')
         let existing
-        if (service.repo.metadata) existing = await service.repo.metadata.saveParsedText(doc, parsed.parsedText)
+        // A rebuild always starts with an empty generation. Keep its new body
+        // private until it can be published together with the new offsets.
+        if (doc.rebuild) rebuiltText = parsed.parsedText
+        else if (service.repo.metadata) existing = await service.repo.metadata.saveParsedText(doc, parsed.parsedText)
         else {
           const current = service.repo.docs.get(id)
           existing = current.parsedText
@@ -164,6 +167,7 @@ async function build(service, id, signal, checkImport, metrics) {
         ...d,
         status,
         published: service.hasPublication(d) || status === 'ready',
+        ...(rebuiltText !== undefined && { parsedText: rebuiltText }),
         message,
         chunking,
         rebuild: undefined,

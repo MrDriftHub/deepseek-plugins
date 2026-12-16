@@ -1,6 +1,6 @@
 ﻿/**
- * One inert, viewport-sized container for every transient surface this plugin
- * draws (tooltip bubble, failure notice).
+ * An inert, viewport-sized container for the tooltip this plugin
+ * draws.
  *
  * The layer is appended to `<body>` once, carries its geometry inline so it is
  * out of flow even before the stylesheet lands, and uses `contain: strict` so

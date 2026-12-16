@@ -45,6 +45,7 @@ export interface ProviderDirectoryEntry {
   readonly nativeAuth?: LlmNativeAuth
   readonly setupProtocol?: string
   readonly setupProtocolMixed?: boolean
+  readonly setupOllama?: boolean
   readonly error?: string
 }
 
@@ -71,6 +72,7 @@ export function joinProviderDirectory(
     ...entry.baseURLEnv === undefined ? {} : { baseURLEnv: entry.baseURLEnv },
     ...entry.nativeAuth === undefined ? {} : { nativeAuth: entry.nativeAuth },
     ...'setupProtocol' in entry && typeof entry.setupProtocol === 'string' ? { setupProtocol: entry.setupProtocol } : {},
+    ...'setupOllama' in entry && entry.setupOllama === true ? { setupOllama: true } : {},
     ...'setupProtocolMixed' in entry && entry.setupProtocolMixed === true ? { setupProtocolMixed: true } : {},
     ...entry.error === undefined ? {} : { error: entry.error },
   }))

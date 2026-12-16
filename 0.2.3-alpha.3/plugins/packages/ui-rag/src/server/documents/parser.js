@@ -1,5 +1,12 @@
 import { Worker } from 'node:worker_threads'
-import { defaultChunking, importFailure, RagError } from '../state.js'
+import { defaultChunking, importFailure, RagError, requireValue } from '../state.js'
+import { cleaningDraft } from './cleaning.js'
+
+export function previewCleaning(input, sample, signal) {
+  requireValue(typeof sample === 'string' && sample.length > 0 && sample.length <= 4000 && sample.isWellFormed(),
+    400, '请输入不超过 4000 个字符的样本文本')
+  return runParser('sample.txt', [], signal, { sample, cleaning: cleaningDraft(input) })
+}
 
 // Parsing a large or malformed office document cannot occupy the Host event loop.
 export async function parseDocument(name, bytes, signal, chunking = defaultChunking, embedSentences) {
@@ -33,10 +40,12 @@ async function runParser(name, bytes, signal, options) {
   })
   return new Promise((resolve, reject) => {
     let finished = false
+    let cleaningTimer
     function finish(error, value) {
       if (finished) return
       finished = true
       clearTimeout(timer)
+      clearTimeout(cleaningTimer)
       signal.removeEventListener('abort', abort)
       void worker.terminate()
       if (error) reject(error)
@@ -45,9 +54,16 @@ async function runParser(name, bytes, signal, options) {
     const abort = () => finish(new RagError(409, '解析已中断'))
     const timer = setTimeout(() => finish(new RagError(422, '文档解析超时')), 45000)
     signal.addEventListener('abort', abort, { once: true })
-    worker.once('message', (result) =>
-      result.value !== undefined ? finish(null, result.value) : finish(importFailure(result.stage, new RagError(422, result.error))),
-    )
+    worker.on('message', (result) => {
+      if (result.cleaning === true) {
+        cleaningTimer = setTimeout(() => finish(importFailure('文本清洗',
+          new RagError(422, '清洗超时，请简化正则规则'))), 3000)
+        return
+      }
+      if (result.cleaning === false) return clearTimeout(cleaningTimer)
+      if (result.value !== undefined) finish(null, result.value)
+      else finish(importFailure(result.stage, new RagError(422, result.error)))
+    })
     worker.once('error', () => finish(new RagError(422, '文档解析失败')))
     worker.once('exit', () => finish(new RagError(422, '文档解析中断')))
   })

@@ -35,13 +35,13 @@
 
 模型选择优先级依次为插件配置的 `provider` + `model`、当前会话下一次调用的模型、全局默认模型。每一项都要匹配中央官方模型目录。
 
-使用原版 DSH 的安装入口加载归档，并由 Profile 的 bundle 清单启用。手写配置时，插件条目为 `id: utils_prompt-enhancer`、`name: dsh-plugin-utils_prompt-enhancer`。启用官方 Profile HMR 后，可以在线启用、停用和修改配置。
+使用原版 DSH 的安装入口加载归档，并由 Profile 的 bundle 清单启用。手写配置时，插件条目为 `id: prompt-enhancer`、`name: dsh-plugin-prompt-enhancer`。启用官方 Profile HMR 后，可以在线启用、停用和修改配置。
 
 ## 配置
 
 入口在**设置对话框**左侧导航的「提示词优化」（`settings.section` 插槽，排在模型等分区之后）。DSH 的插件配置归设置域管理；插件页只负责启用/禁用和版本。
 
-设置读取和保存均通过同一中央接口，Host 按 `utils_prompt-enhancer` 条目读取和保存配置。所有字段都是 `.volatile()`，保存后下一次请求（悬停生成或 Tab 优化）就使用新值。
+设置读取和保存均通过同一中央接口，Host 按 `prompt-enhancer` 条目读取和保存配置。所有字段都是 `.volatile()`，保存后下一次请求（悬停生成或 Tab 优化）就使用新值。
 
 两个提示词输入框留空时，会用内置指令作为**淡化的占位文本**显示，让你看得见默认内容；占位不是真实值，不改动就不会写进配置。在空输入框里按 `Tab` 会把这段占位指令直接写成可编辑的真实内容，方便基于它修改。
 
@@ -94,8 +94,8 @@ node scripts/build.mjs --test   # 类型检查 + 浏览器组件测试 + Host �
 产物：`lib/index.js`（Host）与 `lib/client.js`（浏览器工厂）。安装包：
 
 ```sh
-pnpm --dir plugins --filter dsh-plugin-utils_prompt-enhancer run pack
-node plugins/scripts/check-packages.mjs utils_prompt-enhancer
+pnpm --dir plugins --filter dsh-plugin-prompt-enhancer run pack
+pnpm --dir plugins run check:packages --built utils_prompt-enhancer
 ```
 
 ## 目录

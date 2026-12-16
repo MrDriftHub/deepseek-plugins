@@ -41,15 +41,14 @@ export const TABLE_CATALOG_CSS = `
   background: var(--dsp-surface-2);
 }
 .dshDbCatalogModes label { position: relative; display: block; border-radius: 5px; white-space: nowrap; }
-.dshDbCatalogModes label span { display: block; padding: 3px 9px; }
-.dshDbCatalogModes label:has(input:checked) {
+.dshDbCatalogModes label span { display: block; padding: 3px 9px; border-radius: inherit; }
+.dshDbCatalogModes input:checked + span {
   background: var(--dsp-surface);
   color: var(--dsp-text);
   box-shadow: 0 0 0 1px var(--dsp-border);
   font-weight: 600;
 }
-.dshDbCatalogModes label:has(input:focus-visible) { outline: 2px solid var(--dsp-accent); outline-offset: 2px; }
-.dshDbCatalogModes input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.dshDbCatalogModes input { position: absolute; opacity: 0; top: 0; left: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .dshDbCatalogModes input:disabled { cursor: default; }
 .dshDbCatalogScopeActions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .dshDbCatalogCount { margin: 10px 0 0; padding: 0 0 8px; color: var(--dsp-text-2); font-size: 13px; line-height: 20px; }
@@ -68,7 +67,6 @@ export const TABLE_CATALOG_CSS = `
 .dshDbCatalogTable tbody tr:hover > * { background: var(--dsp-hover); }
 .dshDbCatalogTable .dshDbCatalogCheckboxCell { width: 40px; }
 .dshDbCatalogCheckbox { width: 15px; height: 15px; margin: 0; vertical-align: middle; accent-color: var(--dsp-accent); }
-.dshDbCatalogCheckbox:focus-visible { outline: 2px solid var(--dsp-accent); outline-offset: 2px; }
 .dshDbCatalogTable .dshDbCatalogName { width: 38%; }
 .dshDbCatalogTable .dshDbCatalogType { width: 80px; }
 .dshDbCatalogTable .dshDbCatalogActions { width: 108px; text-align: end; }
@@ -88,7 +86,6 @@ export const TABLE_CATALOG_CSS = `
   text-align: start;
   cursor: pointer;
 }
-.dshDbRoutineTrigger:focus-visible { outline: 2px solid var(--dsp-accent); outline-offset: 3px; }
 .dshDbCatalogState { margin-block-start: 38px; }
 .dshDbCatalogSkeleton > div {
   display: grid;

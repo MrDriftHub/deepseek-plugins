@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-rag-eval",
-  "version": "0.2.3-alpha.3-0.1.13",
+  "version": "0.2.3-alpha.3-0.1.18",
   "description": "Evaluate Top K retrieval and monitor search, indexing and document reads in DSH Web.",
   "private": true,
   "type": "module",
@@ -43,17 +43,16 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build-client-plugin.mjs",
-    "check": "node ../../scripts/build-client-plugin.mjs --check && node --check src/server/index.js",
+    "build": "node ../../scripts/build/client.mjs",
+    "check": "node ../../scripts/build/client.mjs --check && node --check src/server/index.js",
     "test": "node --test tests/*.test.mjs",
     "prepack": "npm run build",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   },
   "dependencies": {
     "zod": "4.6.6"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.2",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3"
+    "@deepseek-ai/cordis": "4.2.0-alpha.2"
   }
 }

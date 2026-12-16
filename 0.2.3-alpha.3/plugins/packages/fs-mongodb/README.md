@@ -37,11 +37,11 @@
 
 ## 工作区、附件与执行
 
-企业 Profile 在中央服务装配 `dsh-plugin-fs-mongodb/account-attachments`，按 `platform.attachmentScope.v1` 提供的已授权账号和会话保存 GridFS 对象。该装配项使用中央 MongoDB 文件连接，个人 SSH 执行进程只通过中央授权接口使用附件。独立桌面 Profile 仍可使用 `/fs` 和 `/attachments`。
+企业 Profile 在中央服务装配 `dsh-plugin-fs-mongodb/account-attachments`，按 `platform.attachmentScope.v1` 提供的已授权账号和会话保存 GridFS 对象。该装配项使用中央 MongoDB 文件连接，个人 SSH 执行进程只通过中央授权接口使用附件。
 
 同一选中文件后端可以保存代码、文档、生成文件及聊天图片/上传附件，分别使用内部键前缀。原有 `/fs`、`/attachments`、托管目录和附件传输能力保留；统一服务器通过受限文件网关为用户运行时提供文件服务，不向运行时下发全局数据库/S3秘密。
 
-托管目录是执行时的本地材料化工作目录；持久对象由所选文件供应商保存。Shell、终端与进程由执行供应商负责：Web 使用配置的 SSH 远程环境，桌面执行代理使用本机环境。选择文件后端本身不会创建终端或改变执行位置。
+托管目录是执行时的本地材料化工作目录；持久对象由所选文件供应商保存。Web 的 Shell、终端与进程在配置的 SSH 远程环境中执行。选择文件后端本身不会创建终端或改变执行位置。
 
 ## 验证
 

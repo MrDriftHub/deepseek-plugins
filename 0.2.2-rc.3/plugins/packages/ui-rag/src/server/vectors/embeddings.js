@@ -57,6 +57,8 @@ export async function embed(config, key, texts, signal, query = false) {
       fetch: transport,
     })
   } else {
+    // The JS SDK has no check_embedding_ctx_length option. Pass strings, never token IDs.
+    requireValue(texts.every(text => typeof text === 'string'), 400, 'OpenAI 向量模型需要文本输入')
     const { OpenAIEmbeddings } = await import('@langchain/openai')
     client = new OpenAIEmbeddings({
       model: config.model,

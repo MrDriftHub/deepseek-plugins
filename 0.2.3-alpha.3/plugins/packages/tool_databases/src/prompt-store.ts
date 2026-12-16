@@ -24,22 +24,26 @@ export function promptFile(explicit = ''): string {
  * @returns 读取当前值、串行写入、以及等待写入完成的方法。
  */
 export async function openPromptSettings(file: string, initial: unknown) {
-  let settings = normalizePromptSettings(initial)
+  const guide = await readFile(new URL('../defaults/database-guide.md', import.meta.url), 'utf8')
+  const defaults = normalizePromptSettings({ guide })
+  let settings = normalizePromptSettings(initial, defaults)
   try {
-    settings = normalizePromptSettings(JSON.parse(await readFile(file, 'utf8')))
+    // 旧文件缺少 guide 时采用默认值。已保存的空字符串表示不注入。
+    settings = normalizePromptSettings(JSON.parse(await readFile(file, 'utf8')), defaults)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
 
   let queue: Promise<unknown> = Promise.resolve()
   return {
+    defaults,
     get settings(): PromptSettings {
       return settings
     },
     async change(next: unknown, authorize: () => void) {
       const pending = queue.then(async () => {
         authorize()
-        const normalized = normalizePromptSettings(next)
+        const normalized = normalizePromptSettings(next, settings)
         await mkdir(dirname(file), { recursive: true, mode: 0o700 })
         const temp = `${file}.${randomUUID()}.tmp`
         try {

@@ -32,7 +32,7 @@ function configFile(file) {
 /**
  * Map every installed official `@deepseek-ai/*` package export to its shipped
  * declaration file. The installed peers are the workspace's published-surface
- * toolchain. The plugin also bundles the shared project Toast without a runtime dependency.
+ * toolchain.
  */
 async function declarationPaths() {
   const paths = {}
@@ -83,8 +83,8 @@ await build({
   packages: 'external', external: ['./global-model-settings.js', './native-models.js'], legalComments: 'eof',
 })
 
-const loaderModules = new Set()
-const primitives = join(plugins, 'node_modules/@deepseek-ai/dsh-client-ui-primitives')
+// The Web entry seeds UI primitives even when the package has no dsh.client field.
+const loaderModules = new Set(['@deepseek-ai/dsh-client-ui-primitives'])
 for (const entry of await readdir(join(plugins, 'node_modules/@deepseek-ai'), { withFileTypes: true })) {
   if (!entry.isDirectory()) continue
   try {

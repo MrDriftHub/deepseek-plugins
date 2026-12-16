@@ -3,7 +3,6 @@
 import { EXPERIMENTAL_BUNDLES } from './catalog.ts'
 import type { IncompatiblePlugin, ManagementError, Registry, RestartReason } from '@deepseek-ai/dsh-api-remotes/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ToastTone } from '../../../../../shared/client/Toast.js'
 import type { PluginManagerLocaleKey } from './locales.ts'
 import type { FailedAction, ManagerNotice, PackageRow, PackageView, PluginManagerFace } from './manager-store.ts'
 
@@ -190,7 +189,7 @@ export function noticeText(notice: ManagerNotice, t: Translate): string {
   }
 }
 
-export function noticeTone(notice: ManagerNotice): ToastTone {
+export function noticeTone(notice: ManagerNotice) {
   switch (notice.kind) {
     case 'refresh-failed':
     case 'install-failed':

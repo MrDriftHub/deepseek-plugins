@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { Toast } from '../../../../shared/client/Toast.js'
+import { Toast, IconWarningTriangleOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 const unavailableText = { en: 'The workspace execution environment is unavailable.', zh: '暂时无法连接工作区执行环境。' }
 const retryText = { en: 'Retry', zh: '重试' }
@@ -61,7 +61,7 @@ function SessionRecovery({ sessionId, resolveText }: Omit<RecoveryProps, 'useSes
   return createElement(Toast, {
     key: attempt,
     text: resolveText(unavailableText),
-    tone: 'warning',
+    icon: createElement(IconWarningTriangleOutlineRegular),
     holdMs: 8000,
     actions: [{
       label: resolveText(retryText),

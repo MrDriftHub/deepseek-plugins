@@ -4,7 +4,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createElement } from 'react'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -37,7 +36,6 @@ import { RecentSessionController } from './recent-session.ts'
 import { TrajectoryPage, type TrajectoryPageInjected } from './TrajectoryPage.tsx'
 import { PAGE_NS, pageEn, pageZh } from './page-locales.ts'
 import { installInputModality } from '../vendor/ui-primitives/input-modality.ts'
-import { MenuItemButton } from '../vendor/ui-primitives/Menu.tsx'
 
 const PANEL_ID = 'trajectory' as MainPanelId
 
@@ -49,15 +47,6 @@ function TrajectoryIcon({ size }: { size: number }) {
   }, createElement('path', { d: 'M4 3v14m0-10h5l4 7h3M4 14h4l5-7h3' }),
   ...[[4, 3], [16, 7], [16, 14]].map(([cx, cy]) =>
     createElement('circle', { key: `${cx},${cy}`, cx, cy, r: 1.6, fill: 'currentColor', stroke: 'none' })))
-}
-
-function TrajectoryMenuItem({ open, onDismiss, t }: PropsRuntime<'sidebar.panellist.actions'>
-  & PropsLocale<typeof PAGE_NS> & { open(): void }) {
-  return createElement(MenuItemButton, {
-    icon: createElement(TrajectoryIcon, { size: 16 }),
-    onSelect: () => { onDismiss(); open() },
-    children: t('title'),
-  })
 }
 
 export type { TrajectoryKey } from './locales.ts'
@@ -120,10 +109,10 @@ export function apply(ctx: Context): void {
   })
   ctx.effect(() => () => { recent.dispose() }, 'trajectory: local navigation and Session reference')
 
-  const installSidebar = (): (() => void) => ctx.slots.inject('sidebar.panellist.actions', () => ctx.slots.register({
-    name: 'sidebar.panellist.actions', id: PANEL_ID, order: 30, locale: PAGE_NS,
-    inject: () => ({ open: () => ctx.layout.selectPanel(PANEL_ID) }),
-  }, TrajectoryMenuItem))
+  const t = ctx.locale.bind(PAGE_NS)
+  const installSidebar = (): (() => void) => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist', id: PANEL_ID, order: 17, locale: PAGE_NS, label: () => t('title'),
+  }, TrajectoryIcon))
   const installPage = (): (() => void) => ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: PANEL_ID, locale: PAGE_NS,
     children: { 'workspace.trajectory.view': { kind: 'single', scope: 'session' } },

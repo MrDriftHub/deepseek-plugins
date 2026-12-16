@@ -41,7 +41,7 @@ interface NativeModels {
 }
 
 // Host Settings uses the Cordis entry id as its namespace.
-const namespace = 'utils_prompt-enhancer'
+const namespace = 'prompt-enhancer'
 
 export function centralRoutes(
   ctx: Context, selection: () => ModelSelection | undefined, defaultSelection: () => ModelSelection | undefined,

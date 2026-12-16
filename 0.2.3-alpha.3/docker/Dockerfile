@@ -129,6 +129,16 @@ RUN pnpm pack --recursive --filter @deepseek-ai/dsh --filter @deepseek-ai/dsh-we
  && npm install --prefix /opt/dsh --omit=dev --include=optional --no-audit --no-fund \
       --package-lock=false /tmp/dsh-release/*.tgz
 
+# The official profile fixes its own title. Rebuild only the Web layout with
+# the public client variable so session titles keep the host's formatting.
+ARG DSH_CLIENT_TITLE=YuJun
+RUN test -n "$DSH_CLIENT_TITLE" \
+ && DSH_CLIENT_TITLE="$DSH_CLIENT_TITLE" DSH_CLIENT_BUILD_PROFILE=official DSH_CLIENT_VERSION="${DSH_TAG#dsh-v}" \
+    pnpm --filter @deepseek-ai/dsh-client-ui-layout run bundle --config-loader native --env.DSH_BUILD_FACE client \
+ && install -m 0644 packages/client/ui-layout/lib/client.js packages/client/ui-layout/lib/client.js.map \
+      /opt/dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/ \
+ && grep -Fq -- "$DSH_CLIENT_TITLE" /opt/dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js
+
 RUN test "$(/opt/dsh/node_modules/.bin/dsh --version)" = "${DSH_TAG#dsh-v}" \
  && grep -Fq 'platform.subagentExecution.v1' /opt/dsh/node_modules/@deepseek-ai/dsh-subagent/lib/index.js \
  && install -d /opt/dsh/licenses \

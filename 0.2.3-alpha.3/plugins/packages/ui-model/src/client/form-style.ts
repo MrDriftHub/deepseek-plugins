@@ -10,7 +10,7 @@ export const modelFormCss = `
 .dsh-model-settings[data-presentation="setup"] .${classes['editor']} { padding:0; max-width:none; background:transparent; gap:12px; }
 .dsh-model-settings[data-presentation="setup"] :is(.${classes['field']}, .${classes['setupCatalog']}) { gap:5px; }
 .dsh-model-settings[data-presentation="setup"] .${classes['fieldLabel']} { color:var(--dsw-alias-label-primary); font-size:var(--dsh-start-field-font-size, 13px); line-height:18px; }
-.dsh-model-settings[data-presentation="setup"] :is(input, select).${classes['input']} {
+.dsh-model-settings[data-presentation="setup"] .${classes['input']} {
   height:var(--dsh-start-field-height, 40px);
   padding-inline-start:var(--dsh-start-field-padding, 12px);
   border:1px solid var(--dsw-alias-border-l4);
@@ -20,8 +20,10 @@ export const modelFormCss = `
   font-size:var(--dsh-start-field-font-size, 13px);
 }
 .dsh-model-settings[data-presentation="setup"] input.${classes['input']}::placeholder { color:var(--dsw-alias-label-secondary); opacity:.72; }
-.dsh-model-settings[data-presentation="setup"] :is(input, select).${classes['input']}:focus { border-color:var(--dsw-alias-state-business-primary); }
+.dsh-model-settings[data-presentation="setup"] .${classes['input']}:focus { border-color:var(--dsw-alias-state-business-primary); }
 .dsh-model-settings[data-presentation="setup"] input.${classes['setupModelId']} { padding-inline-end:48px; }
+.dsh-model-settings[data-presentation="setup"] .${classes['setupPickerRow']} input[aria-invalid="true"] { border-color:var(--dsw-alias-state-error-label); }
+.dsh-model-settings[data-presentation="setup"] .${classes['capacityInput']} input.${classes['input']} { padding-inline-end:54px; }
 .dsh-auth .dsh-model-settings button.${classes['setupPickerToggle']},
 .dsh-model-settings button.${classes['setupPickerToggle']} { position:absolute; inset-block:1px; right:1px; width:40px; padding:0; min-height:0; display:grid; place-items:center; border:0; border-left:1px solid var(--dsw-alias-border-l3); border-radius:0 7px 7px 0; box-shadow:none; background:transparent; color:var(--dsw-alias-label-primary); }
 .dsh-model-settings button.${classes['setupPickerToggle']}[aria-expanded="true"] svg { transform:rotate(180deg); }

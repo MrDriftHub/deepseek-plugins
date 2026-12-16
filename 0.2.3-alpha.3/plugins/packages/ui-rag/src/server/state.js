@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { cleaningSchema, defaultCleaning } from './documents/cleaning.js'
+import { attachBusinessDatabase, databaseSchema } from './storage/business-database.js'
 import { DomainChunks } from './storage/domain-chunks.js'
 import { PostgresChunks } from './storage/postgres-chunks.js'
 import { PostgresCatalog, legacyDocuments } from './storage/postgres-catalog.js'
 import { DOCUMENT_LIMIT, documentTypes, unsupportedFormat } from './imports/formats.js'
+import { RagError, choice, requireValue, string } from './validation.js'
 
-export class RagError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
+export { RagError, choice, requireValue, string }
 // Carry the innermost failing operation through nested import and index steps.
 export class ImportFailure extends RagError {}
 export function importFailure(stage, error) {
@@ -19,21 +17,6 @@ export function importFailure(stage, error) {
   const failure = new ImportFailure(error instanceof RagError ? error.status : 503, stage + '失败' + detail)
   failure.stage = stage
   return failure
-}
-export function requireValue(ok, status, message) {
-  if (!ok) throw new RagError(status, message)
-}
-export function string(value, max, label) {
-  requireValue(
-    typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max,
-    400,
-    '请检查' + label,
-  )
-  return value.trim()
-}
-export function choice(value, options, label) {
-  requireValue(options.includes(value), 400, '请检查' + label)
-  return value
 }
 export const visibilityOf = (value) => choice(value, ['private', 'public'], '可见范围')
 export const ownerOf = (record) => record.ownerId ?? record.authorId
@@ -83,6 +66,12 @@ export const chunkingSchema = z
   .refine(v => v.strategy !== 'parent-child' || (v.childSize < v.size && v.childOverlap < v.childSize),
     '子块长度须小于父块长度，子块重叠须小于子块长度')
   .refine((v) => !('overlap' in v) || v.overlap < v.size, '重叠长度须小于最大分块长度')
+// Queued uploads and rebuilds carry their own immutable processing plan.
+// A plan from an older release has no cleaning stage.
+const planSchema = chunkingSchema.and(z.object({ cleaning: cleaningSchema.optional() }))
+export function indexingPlan(settings) {
+  return { ...(settings.chunking ?? defaultChunking), cleaning: settings.cleaning ?? defaultCleaning }
+}
 const author = {
   id,
   authorId: word,
@@ -100,7 +89,7 @@ const library = z.object({
   closing: z.boolean().optional(),
   deleting: z.boolean().optional(),
   rebuildJob: z
-    .object({ chunking: chunkingSchema, targets: z.array(z.object({ id, generation: id })) })
+    .object({ chunking: planSchema, targets: z.array(z.object({ id, generation: id })) })
     .optional(),
 })
 const section = z.object({ text: word, locator: word, page: z.number().optional(),
@@ -126,9 +115,9 @@ const doc = z.object({
   generation: id.optional(),
   indexKey: word.optional(),
   pending: word.optional(),
-  chunking: chunkingSchema.optional(),
+  chunking: planSchema.optional(),
   importId: id.optional(),
-  rebuild: z.object({ generation: id, chunking: chunkingSchema }).optional(),
+  rebuild: z.object({ generation: id, chunking: planSchema }).optional(),
 })
 const importEntry = z.object({
   ordinal: z.number().int().nonnegative(),
@@ -161,14 +150,16 @@ const importJob = z.object({
   created: z.number(),
   updated: z.number(),
   attempts: z.number().int().positive(),
-  chunking: chunkingSchema,
+  chunking: planSchema,
   entries: z.array(importEntry),
   message: word.optional(),
   retryable: z.boolean().optional(),
 })
-export const defaultRerank = { provider: 'custom', model: '', address: '', secret: '' }
+export const defaultRerank = { provider: 'siliconflow', model: '', address: '', secret: '' }
+export const rerankProviders = ['bailian', 'siliconflow', 'ollama', 'custom']
 const rerankSchema = z.object({
-  provider: z.enum(['custom', 'jina', 'cohere']),
+  // Accept previously stored records without exposing obsolete presets to new clients.
+  provider: z.enum([...rerankProviders, 'jina', 'cohere']),
   model: word,
   address: word,
   secret: word,
@@ -176,11 +167,27 @@ const rerankSchema = z.object({
 export const promptSchema = z.object({
   text: z.string().max(4000).regex(/^[^\0]*$/).trim(),
 })
+const modelFields = z.object({
+  address: word,
+  model: word,
+  dimension: z.number(),
+  profile: word.optional(),
+  secret: word,
+})
+export const embeddingModelSchema = z.discriminatedUnion('provider', [
+  modelFields.extend({
+    provider: z.literal('openai'),
+    // LangChain JS accepts text directly. Keep this policy local to the plugin.
+    check_embedding_ctx_length: z.literal(false).default(false),
+  }),
+  modelFields.extend({ provider: z.literal('ollama') }),
+])
 export const defaults = {
+  cleaning: defaultCleaning,
   prompt: { text: '' },
   chunking: defaultChunking,
   rerank: defaultRerank,
-  model: { provider: 'openai', address: '', model: '', dimension: 0, secret: '' },
+  model: embeddingModelSchema.parse({ provider: 'openai', address: '', model: '', dimension: 0, secret: '' }),
   store: { engine: 'pgvector', address: '', index: 'hnsw', metric: 'cosine', secret: '' },
   retrieval: {
     mode: 'hybrid',
@@ -193,7 +200,10 @@ export const defaults = {
   },
 }
 const settings = z.object({
+  database: databaseSchema,
+  originalStorage: z.enum(['managed', 'ssh']).optional(),
   prompt: promptSchema.default(defaults.prompt),
+  cleaning: cleaningSchema.default(defaultCleaning),
   chunking: chunkingSchema.default(defaultChunking),
   rerank: rerankSchema.default(defaultRerank),
   namespace: id.nullable(),
@@ -201,14 +211,15 @@ const settings = z.object({
   catalogStorage: z.literal('postgres').optional(),
   routeToken: id.optional(),
   revision: word,
-  model: z.object({
-    provider: z.enum(['openai', 'ollama']),
-    address: word,
-    model: word,
-    dimension: z.number(),
-    profile: word.optional(),
-    secret: word,
-  }),
+  model: embeddingModelSchema,
+  modelSwitch: z.object({
+    id, model: embeddingModelSchema,
+    status: z.enum(['building', 'verifying', 'failed']),
+    total: z.int().nonnegative(), completed: z.int().nonnegative(), failed: z.int().nonnegative(),
+    message: word.optional(),
+  }).optional(),
+  pendingKeyCleanup: z.array(word).optional(),
+  publishingModel: id.optional(),
   store: z.object({
     engine: word,
     address: word,
@@ -228,12 +239,24 @@ const settings = z.object({
     vectorWeight: z.number().min(0).max(100).default(50),
   }),
 })
-export async function openRepository(storage, database) {
+// Persist only a cleanup intent alongside publication. A restart between the
+// settings commit and the catalog update must not orphan the former credential.
+export function retireModelKey(config, secret) {
+  if (!secret || secret === config.model.secret || secret === config.modelSwitch?.model.secret) return config
+  return { ...config, pendingKeyCleanup: [...new Set([...(config.pendingKeyCleanup ?? []), secret])] }
+}
+// Read legacy fields only at the storage boundary. Rewrite them before any
+// cleanup attempt, even if the credential service is temporarily unavailable.
+const storedSettings = settings.extend({
+  modelRollback: z.object({ model: z.object({ secret: word }) }).optional(),
+  modelSwitch: settings.shape.modelSwitch.unwrap().extend({ rollback: z.boolean().optional() }).optional(),
+})
+export async function openRepository(storage, database, credentials) {
   const domain = await storage.open({
     name: 'ui_rag',
     version: 1,
     layout: 'per-record',
-    global: { schema: settings, initial: { namespace: null, revision: '0', ...defaults } },
+    global: { schema: storedSettings, initial: { namespace: null, revision: '0', ...defaults } },
     tables: {
       ...(database ? {} : {
         libraries: { valueSchema: library },
@@ -250,13 +273,16 @@ export async function openRepository(storage, database) {
           generation: id,
           key: word,
           dimension: z.number(),
+          builtFor: id.optional(),
           store: settings.shape.store,
         }),
       },
     },
   })
   try {
-    const config = domain.global.get()
+    const stored = domain.global.get()
+    const config = stored.modelRollback || stored.modelSwitch?.rollback !== undefined
+      ? retireModelKey(settings.parse(stored), stored.modelRollback?.model.secret) : stored
     const space = config.namespace || newId()
     let chunks, metadata
     if (database) {
@@ -267,7 +293,7 @@ export async function openRepository(storage, database) {
       chunks = new PostgresChunks(database, space)
       if (!(await chunks.matchesDomain(routeToken))) {
         await domain.close()
-        return openRepository(storage)
+        return openRepository(storage, undefined, credentials)
       }
       if (config.chunkStorage) {
         await chunks.checkTables()
@@ -283,10 +309,10 @@ export async function openRepository(storage, database) {
       }
     } else {
       requireValue(!config.chunkStorage && !config.catalogStorage, 503, '当前业务存储无法读取已迁移的知识库分块')
-      if (!config.namespace) await domain.global.set({ ...config, namespace: space })
+      if (!config.namespace || config !== stored) await domain.global.set({ ...config, namespace: space })
       chunks = new DomainChunks(domain.table('chunks'))
     }
-    return {
+    const repo = {
       settings: domain.global,
       metadata,
       libraries: metadata?.libraries ?? domain.table('libraries'),
@@ -301,6 +327,8 @@ export async function openRepository(storage, database) {
         await domain.close()
       },
     }
+    await attachBusinessDatabase(repo, credentials, library, doc, WriteQueue)
+    return repo
   } catch (e) {
     await domain.close()
     throw e

@@ -69,7 +69,7 @@ function Comparison({ t, data }: Props) {
         : <span className="re-danger"><Icon name="no" />{t(row.error ? 'error' : 'miss')}</span>)}
     </div>
     {!row.restricted && <>
-      <div className="re-compare">
+      <div className="re-passage-pair">
         <Passage t={t} title={t('expected')} source={reference} query={row.query} />
         <Passage t={t} title={t('actual')} source={hit} query={row.query} message={empty}
           expected={row.rank === selected + 1 ? row.expected : undefined}

@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { selectBackend } from '../../../scripts/select-backend.mjs'
+import { selectBackend } from './select-backend.mjs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
 const root = process.cwd()

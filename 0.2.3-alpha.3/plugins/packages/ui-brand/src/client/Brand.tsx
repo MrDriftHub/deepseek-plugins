@@ -11,8 +11,8 @@ export function BrandMark({ size }: HeroBrandMarkOwnerProps | SidebarBrandMarkOw
 
 export function BrandName() {
   return <span style={{
-    fontFamily: '"Songti SC", STSong, "Noto Serif CJK SC", SimSun, serif',
-    fontWeight: 700, fontSize: 22, lineHeight: '24px', letterSpacing: '.045em',
+    fontFamily: '"Songti SC", STSong, "Noto Serif CJK SC", SimSun, "Times New Roman", serif',
+    fontWeight: 700, fontSize: 22, lineHeight: '24px', letterSpacing: '.02em',
     whiteSpace: 'nowrap', marginInlineStart: 4,
   }}>{name}</span>
 }

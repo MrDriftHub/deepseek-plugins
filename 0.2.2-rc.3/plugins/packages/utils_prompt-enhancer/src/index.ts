@@ -16,7 +16,7 @@ import type { ModelSelection } from './enhance.js'
 import { DEFAULT_SYSTEM_PROMPT, defaultSuggestPrompt, resolveSuggestPrompt, resolveSystemPrompt } from './prompt.js'
 import { enhancerRoute, type RouteConfig, type WebRoute } from './routes.js'
 
-export const name = 'utils_prompt-enhancer'
+export const name = 'prompt-enhancer'
 export const inject = ['webServer', 'connection', 'llm']
 
 /** Deployment policy for the enhancer. */

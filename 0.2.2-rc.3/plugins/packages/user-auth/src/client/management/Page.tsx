@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { accountAuthorized, accountProtected, type Account, type AccountAction, type AccountState } from './contracts.ts'
 import type { ManagementController } from './controller.ts'
 import type { ManagementTranslate, NS } from './locales.ts'
-import { Toast } from '../../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { NEW_PASSWORD_PATTERN } from '../../password-policy.ts'
 import css from './page.css?inline'
 
@@ -18,7 +18,7 @@ export function ManagementToast({ controller, t }: ManagementToastProps) {
   if (!notice) return null
   const { kind, seq } = notice
   const success = kind === 'saved' || kind === 'initialPasswordSaved'
-  return <Toast key={seq} text={t(kind)} tone={success ? 'success' : 'error'} onDone={() => controller.dismissNotice(seq)} />
+  return <Toast key={seq} text={t(kind)} tone={success ? 'success' : undefined} icon={<IconWarningOutlineRegular />} onDone={() => controller.dismissNotice(seq)} />
 }
 type Confirmation = {
   readonly account: Account

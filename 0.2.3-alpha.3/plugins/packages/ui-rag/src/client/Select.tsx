@@ -9,6 +9,7 @@ interface SelectOption {
 
 export function Select({
   label,
+  fallbackLabel,
   description,
   inline = false,
   disabled = false,
@@ -17,6 +18,7 @@ export function Select({
   onChange,
 }: {
   label: string
+  fallbackLabel?: string
   description?: string
   inline?: boolean
   disabled?: boolean
@@ -52,7 +54,10 @@ export function Select({
       }
       const below = bottom - rect.bottom - 4,
         above = rect.top - top - 4
-      const flip = below < Math.min(menu.scrollHeight + 2, 280) && above > below
+      // Leave the test and save buttons visible when opening a footer menu.
+      const preferAbove = !!anchor.closest('.uir-settings-actions')
+      const needed = Math.min(menu.scrollHeight + 2, 280)
+      const flip = (preferAbove && above >= needed) || (below < needed && above > below)
       menu.dataset.side = flip ? 'above' : 'below'
       menu.style.maxHeight = Math.max(0, Math.min(280, flip ? above : below)) + 'px'
       const availableWidth = Math.max(0, right - left)
@@ -166,7 +171,7 @@ export function Select({
           key={option.id}
           id={listId + '-' + option.id}
           role="option"
-          aria-selected={option.id === selected.id}
+          aria-selected={option.id === value}
           data-active={option.id === active.id || undefined}
           onClick={(event) => {
             event.preventDefault()
@@ -176,7 +181,7 @@ export function Select({
           title={option.name}
         >
           <span>{option.name}</span>
-          {option.id === selected.id && (
+          {option.id === value && (
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path
                 d="m2.5 8.5 3 3 8-8"
@@ -210,7 +215,7 @@ export function Select({
         onBlur={() => setActive(null)}
         onKeyDown={navigate}
       >
-        <span>{selected.name}</span>
+        <span>{selected.id === value ? selected.name : fallbackLabel ?? selected.name}</span>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path
             d="m4 6 4 4 4-4"

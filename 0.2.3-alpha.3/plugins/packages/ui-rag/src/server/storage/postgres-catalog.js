@@ -69,7 +69,6 @@ function selectRecords(tables, table) {
     WHERE r.scope=$1`
 }
 
-// Shared with the offline verifier so the old and new sides use the same DTO.
 export async function readCatalogRecord(client, tables, scope, table, id) {
   const { rows } = await client.query(selectRecords(tables, table) + ' AND r.id=$2', [scope, id])
   if (rows.length) return asRecord(rows[0], table)
@@ -97,7 +96,7 @@ export function legacyDocuments(chunks, schema) {
   return chunks.db.read((client) => legacyTable(client, chunks, 'documents', schema))
 }
 
-async function createTables(client, t) {
+export async function createTables(client, t) {
   await client.query(`CREATE TABLE IF NOT EXISTS ${t.libraries} (
     scope text NOT NULL,id uuid NOT NULL, author_id text,author text,owner_id text,visibility text,
     updated text,retired_at double precision,retirement_revision double precision,name text,description text,
@@ -178,9 +177,21 @@ export class PostgresCatalog {
     this.schemas = {libraries: library, documents: document}
   }
 
+  async loadRecords(client, legacy) {
+    const loaded = {}
+    for (const table of ['libraries', 'documents']) {
+      const { rows } = await client.query(selectRecords(this.tables, table), [this.scope])
+      loaded[table] = new Map(rows.map(row => [row.id, this.schemas[table].parse(asRecord(row, table))]))
+      if (legacy && !isDeepStrictEqual(loaded[table], legacy[table]))
+        throw new Error('知识库元数据迁移逐条校验失败：' + table)
+    }
+    return loaded
+  }
+
   async open(settings) {
     const { scope, tables } = this
     const records = await this.chunks.transaction(async client => {
+      if (this.chunks.db.standalone) return this.loadRecords(client)
       const metadata = this.chunks.db.table('_dsh_persistence_meta')
       const marker = 'ui-rag:catalog:v1:' + scope
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [tables.documents + ':initialize'])
@@ -239,13 +250,7 @@ export class PostgresCatalog {
         await writeRows(client, scope, tables.documents, documents.map(documentRow), {insert:true})
         await writeRows(client, scope, tables.generations, documents.flatMap(generations), {insert:true})
       }
-      const loaded = {}
-      for (const table of ['libraries', 'documents']) {
-        const {rows} = await client.query(selectRecords(tables, table), [scope])
-        loaded[table] = new Map(rows.map(row => [row.id, this.schemas[table].parse(asRecord(row, table))]))
-        if (legacy && !isDeepStrictEqual(loaded[table], legacy[table]))
-          throw new Error('知识库元数据迁移逐条校验失败：' + table)
-      }
+      const loaded = await this.loadRecords(client, legacy)
       if (legacy) await client.query(`INSERT INTO ${metadata}(key,value) VALUES ($1,'1')`, [marker])
       if (!settings.catalogStorage || !settings.chunkStorage) {
         const globals = this.chunks.db.table('kv_globals')
@@ -275,6 +280,8 @@ export class PostgresCatalog {
         const next = this.schemas[table].parse(value)
         if (key !== next.id) throw new Error('知识库记录 ID 不一致')
         await this.persist(table, next)
+        // The catalog cache is metadata only, even when publishing a rebuilt body.
+        if (table === 'documents') delete next.parsedText
         records.set(key, next)
       }, table === 'libraries' ? key : value.libraryId),
       delete: key => this.enqueue(async () => {
@@ -286,9 +293,9 @@ export class PostgresCatalog {
   }
 
   async saveParsedText(doc, text) {
-    const saved = await this.chunks.read(`UPDATE ${this.tables.documents} SET parsed_text=$4
+    const saved = await this.chunks.transaction(client => client.query(`UPDATE ${this.tables.documents} SET parsed_text=$4
       WHERE scope=$1 AND id=$2 AND digest=$3 AND parsed_text IS NULL`,
-    [this.scope, doc.id, encode(doc.digest), text])
+    [this.scope, doc.id, encode(doc.digest), text]))
     if (!saved.rowCount) return this.readParsedText(doc, undefined, 0, 2_100_000)
   }
 
@@ -402,7 +409,9 @@ export class PostgresCatalog {
         return
       }
       const versions = generations(next)
-      await writeRows(client, this.scope, this.tables.documents, [documentRow(next)])
+      const row = documentRow(next)
+      if (next.parsedText !== undefined) row.parsed_text = next.parsedText
+      await writeRows(client, this.scope, this.tables.documents, [row])
       await writeRows(client, this.scope, this.tables.generations, versions, {generation:true})
       await client.query(`UPDATE ${this.tables.generations} SET status='superseded' WHERE scope=$1
         AND document_id=$2 AND status<>'superseded' AND NOT(id=ANY($3::uuid[]))`,
@@ -428,7 +437,7 @@ export class PostgresCatalog {
 
         // Remove cutover snapshots before losing the document/generation associations.
         // Body values can be large; only indexed identifiers are needed here.
-        await client.query(`WITH docs AS (
+        if (!chunks.db.standalone) await client.query(`WITH docs AS (
             SELECT id FROM ${tables.documents} WHERE scope=$1 AND library_id=$2
           ), versions AS (
             SELECT g.id FROM ${tables.generations} g JOIN docs ON docs.id=g.document_id WHERE g.scope=$1
@@ -475,6 +484,7 @@ export class PostgresCatalog {
           AND NOT EXISTS(SELECT 1 FROM ${tables.documents} d WHERE d.scope=l.scope AND d.library_id=l.id)`,
         [scope,result.rows[0].library_id])
       }
+      if (this.chunks.db.standalone) return
       const sourceKey = JSON.stringify(key)
       await client.query(`DELETE FROM ${this.chunks.db.table('kv_records')}
         WHERE namespace=$1 AND unit='ui_rag' AND table_name=$2 AND key_hash=$3 AND key=$4`,

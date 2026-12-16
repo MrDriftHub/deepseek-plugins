@@ -16,11 +16,13 @@ import { DEEPSEEK_PROVIDER } from './identity.js'
 export interface MountedModelsForm extends MountedConfigurationForm {
   flush(): Promise<void>
   readDraft(): FormValues
+  hasChanges(): boolean
 }
 /** The host awaits flush before read; no editor commits to global storage until the owner's Next/Save. */
 export const mount = (container: Parameters<MountConfigurationForm>[0], context: Parameters<MountConfigurationForm>[1]): MountedModelsForm => {
   const adapter = createModelDraftAdapter(context), document = container.ownerDocument, restoreStyle = installModelFormStyle(document), restoreIcons = installModelIconSprite(document)
   const compactSetup = context.presentation === 'setup' || context.presentation === 'settings'
+  const initial = JSON.stringify(adapter.read())
   let setupProvider = typeof context.draft?.setupSelection === 'string' ? context.draft.setupSelection
     : typeof context.values.setupProvider === 'string' ? context.values.setupProvider : DEEPSEEK_PROVIDER
   const element = document.createElement('div'), fieldset = document.createElement('fieldset'), surface = document.createElement('div')
@@ -32,6 +34,7 @@ export const mount = (container: Parameters<MountConfigurationForm>[0], context:
   const active = (): RegisteredEditor[] => [...editors.values()].map(read => read()).filter(value => value.visible())
   const reportBusy = (): void => { if (!disposed) context.onBusyChange?.(flushing || active().some(value => value.busy) || adapter.controller.store.getSnapshot().status === 'loading') }
   const registry: EditorDraftRegistry = {
+    settings: context.presentation === 'settings',
     register(id, read) { editors.set(id, read); reportBusy(); return () => { editors.delete(id); reportBusy() } },
     changed() { if (!disposed) { context.changed(); reportBusy() } },
   }
@@ -44,7 +47,16 @@ export const mount = (container: Parameters<MountConfigurationForm>[0], context:
       ? { modelId: '输入模型 ID', fetching: '正在获取模型…', fetchNoMatches: '获取模型失败，请检查 API 地址和密钥。' }
       : { modelId: 'Enter model ID', fetching: 'Loading models…', fetchNoMatches: 'Could not load models. Check the API URL and key.' }
     : {}
-  // The copied widgets edit a global draft, so their credential copy must not advertise the original tenant environment fallback or a completed server save.
+  if (registry.settings) Object.assign(setupCopy, copy === zh ? {
+    maxTokens: '最大输出', contextWindowPlaceholder: '默认', maxTokensPlaceholder: '默认',
+    modelContextInvalid: '请输入大于 1 的整数。', modelMaxTokensInvalid: '请输入正整数。', modelCapacityInvalid: '最大输出须小于上下文窗口。',
+    addModel: '添加', resetModels: '恢复默认',
+  } : {
+    maxTokens: 'Max output', contextWindowPlaceholder: 'Default', maxTokensPlaceholder: 'Default',
+    modelContextInvalid: 'Enter an integer above 1.', modelMaxTokensInvalid: 'Enter a positive integer.',
+    modelCapacityInvalid: 'Max output must be less than the context window.', addModel: 'Add',
+  })
+  // The widgets edit a global draft, so the credential copy should describe server persistence.
   const ownerCopy: Partial<Record<keyof typeof en, string>> = document.documentElement.lang.startsWith('zh') ? {
     apply: compactSetup ? '应用' : '确定', applying: '处理中…', keyPlaceholderFallback: '输入 API 密钥', keyPlaceholderSaved: '留空保留已保存的密钥',
     keyFallbackMissing: '尚未配置 API 密钥。', keyFallbackDetected: '已配置 API 密钥。', keyFallbackDetectedHidden: '已配置 API 密钥。', keyFallbackUnchecked: '凭据状态尚未确认。',
@@ -58,6 +70,11 @@ export const mount = (container: Parameters<MountConfigurationForm>[0], context:
   }
   const renderSlot: ModelsSectionProps['renderSlot'] = (_name, _props, options) => options?.fallback ?? null
   const settleRender = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
+  const focusInvalid = () => {
+    const field = [...surface.querySelectorAll<HTMLInputElement>('input[aria-invalid="true"]')].find(input => input.getClientRects().length > 0)
+    field?.focus()
+    field?.closest('[role="group"]')?.scrollIntoView({ block: 'nearest' })
+  }
   const stageForSwitch = async (): Promise<boolean> => {
     if (flushing) return false
     if (fieldset.disabled) return context.disabled
@@ -95,8 +112,11 @@ export const mount = (container: Parameters<MountConfigurationForm>[0], context:
         const pending = active()
         if (pending.some(value => value.busy)) throw new Error('模型列表正在读取，请稍后保存。')
         const hasProviders = Object.keys(adapter.read().sections).length > 0
-        for (const editor of pending.filter(value => value.dirty || (compactSetup && !hasProviders && value.validationMessage))) {
-          if (!editor.canApply) throw new Error(compactSetup && editor.validationMessage ? editor.validationMessage : '请先完成当前模型编辑项。')
+        for (const editor of pending.filter(value => value.dirty || value.applyOnSave || (compactSetup && !hasProviders && value.validationMessage))) {
+          if (!editor.canApply) {
+            if (registry.settings) focusInvalid()
+            throw new Error(compactSetup && editor.validationMessage ? editor.validationMessage : '请先完成当前模型编辑项。')
+          }
           if (!await editor.apply()) throw new Error(compactSetup ? '请检查当前模型配置后重试。' : '请先完成当前模型编辑项。')
           await settleRender()
         }
@@ -108,6 +128,7 @@ export const mount = (container: Parameters<MountConfigurationForm>[0], context:
   }
   return {
     flush,
+    hasChanges: () => [...editors.values()].some(read => read().dirty) || JSON.stringify(adapter.read()) !== initial,
     readDraft: () => compactSetup ? { ...adapter.read(), setupSelection: setupProvider } : adapter.read(),
     read() {
       if (disposed || flushing || active().some(value => value.dirty || value.busy)) throw new Error('请先应用当前模型编辑项。')

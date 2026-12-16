@@ -5,6 +5,10 @@ import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { MAX_BYTES, extension, ownerOf, requireValue, types } from '../state.js'
 
+// RC file services publish text only. A tagged envelope keeps binary
+// documents reversible through fs, including after an upgrade to writeBytes.
+const binaryPrefix = 'ui-rag:base64:v1:'
+const storedLimit = binaryPrefix.length + 4 * Math.ceil(MAX_BYTES / 3)
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -38,7 +42,9 @@ export function referenceId(path) {
 }
 
 export async function openOriginals(ctx, namespace) {
-  const root = dshHomePath('ui-rag', idPart(namespace))
+  // Canonicalize only the trusted deployment root (e.g. macOS /var).
+  // Links inside the managed tree still fail the path checks below.
+  const root = join(await realpath(dshHomePath()), 'ui-rag', idPart(namespace))
   const scope = ctx.isolate('fs')
   const fiber = scope.plugin(LocalFileSystem, { cwd: root })
   try {
@@ -160,8 +166,10 @@ export function originalFiles(withSpace) {
     })
   }
   async function checkedBytes(fs, file, active, doc) {
-    const bytes = Buffer.from(await fs.readBytes(file, active, MAX_BYTES))
-    requireValue(digest(bytes) === doc.digest, 409, '原文件已在存储端修改，请核对原件')
+    let bytes = Buffer.from(await fs.readBytes(file, active, storedLimit))
+    if (bytes.length !== doc.size && bytes.subarray(0, binaryPrefix.length).toString() === binaryPrefix)
+      bytes = Buffer.from(bytes.toString('ascii', binaryPrefix.length), 'base64')
+    requireValue(bytes.length <= MAX_BYTES && digest(bytes) === doc.digest, 409, '原文件已在存储端修改，请核对原件')
     return bytes
   }
   async function read(doc, visibility, signal) {
@@ -186,12 +194,17 @@ export function originalFiles(withSpace) {
       requireValue(digest(bytes) === doc.digest, 409, '原文件校验失败')
       await target(doc, visibility, signal, async (fs, file, active, policy) => {
         if (await fs.stat(file, active)) {
-          requireValue(
-            digest(await fs.readBytes(file, active, MAX_BYTES)) === doc.digest,
-            409,
-            '目标文件冲突',
-          )
-        } else await fs.writeBytes(file, bytes, { kind: 'createIfAbsent' }, active, policy)
+          await checkedBytes(fs, file, active, doc)
+          return
+        }
+        const intent = { kind: 'createIfAbsent' }
+        if (fs.writeBytes) await fs.writeBytes(file, bytes, intent, active, policy)
+        else {
+          const raw = Buffer.from(bytes)
+          const text = raw.toString('utf8')
+          const value = Buffer.from(text).equals(raw) ? text : binaryPrefix + raw.toString('base64')
+          await fs.writeText(file, value, intent, active, policy)
+        }
       })
     },
     remove(doc, visibility, signal) {

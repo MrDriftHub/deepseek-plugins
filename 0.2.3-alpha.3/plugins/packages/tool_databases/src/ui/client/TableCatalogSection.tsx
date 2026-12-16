@@ -122,7 +122,7 @@ export function TableCatalogSection({
     closeEditor()
   }}>
     <div className="dshDbCatalogToolbar" role="group" aria-label="筛选表与视图">
-      <Input type="search" className="dshDbCatalogSearch" aria-label="搜索表与视图" placeholder="搜索名称或注释"
+      <Input type="search" className="dshDbInput dshDbCatalogSearch" aria-label="搜索表与视图" placeholder="搜索名称或注释"
         value={search} icon={<IconSearchOutlineRegular size={16} aria-hidden />}
         onChange={event => setSearch(event.target.value)} />
       <Select value={schema} ariaLabel="Schema" options={[

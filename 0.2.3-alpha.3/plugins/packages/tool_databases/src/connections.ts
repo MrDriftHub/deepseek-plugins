@@ -2,12 +2,13 @@ import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { DESCRIPTION_LIMIT, normalizePromptText, PROMPT_TEXT_LIMIT, type ConnectionPrompt } from './prompt.js'
 import { isValidTableName } from './guard.js'
 
 export type SslMode = 'disable' | 'require' | 'verify-full'
 const SSL_MODES: readonly SslMode[] = ['disable', 'require', 'verify-full']
 
-export interface ConnectionConfig {
+export interface ConnectionConfig extends Partial<ConnectionPrompt> {
   id: string
   host?: string
   port?: number
@@ -29,6 +30,13 @@ export class InputError extends Error {
 export function objectBody(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new InputError('请求必须是 JSON 对象')
   return value as Record<string, unknown>
+}
+
+export function validateText(value: unknown, limit = PROMPT_TEXT_LIMIT): string {
+  if (typeof value !== 'string' || value.includes('\0') || value.length > limit) {
+    throw new InputError(`提示词必须为不超过 ${limit} 字的文本`)
+  }
+  return normalizePromptText(value, limit)
 }
 
 export function normalizeConnection(value: unknown): ConnectionConfig {
@@ -60,6 +68,8 @@ export function normalizeConnection(value: unknown): ConnectionConfig {
     if (!Array.isArray(body.tables) || body.tables.some(t => typeof t !== 'string' || !isValidTableName(t))) throw new InputError('表名必须为 table 或 schema.table')
     conn.tables = [...new Set(body.tables as string[])]
   }
+  if (body.businessDescription !== undefined) conn.businessDescription = validateText(body.businessDescription, DESCRIPTION_LIMIT)
+  if (body.usageGuide !== undefined) conn.usageGuide = validateText(body.usageGuide)
   // 未知字段（旧版本或前端附带的 hasPassword 等）被忽略，连接文件保持向前兼容。
   return conn
 }

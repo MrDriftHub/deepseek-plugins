@@ -1,9 +1,18 @@
 /** Plugin feedback that can outlive an opened panel or dialog. */
 import type { ReactNode } from 'react'
-import { Toast } from '../../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular, IconWarningTriangleOutlineRegular, IconInfoOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { PluginManagerFace } from './manager-store.ts'
 import { noticeText, noticeTone } from './presentation.ts'
+
+export function noticeAppearance(tone: ReturnType<typeof noticeTone>) {
+  switch (tone) {
+    case 'success': return { tone: 'success' as const }
+    case 'info': return { icon: <IconInfoOutlineRegular /> }
+    case 'warning': return { icon: <IconWarningTriangleOutlineRegular /> }
+    case 'error': return { icon: <IconWarningOutlineRegular /> }
+  }
+}
 
 /** The controller's shared notice source and dismissal action. */
 export type PluginRefreshToastFace = Pick<PluginManagerFace, 'dismissNotice'> & {
@@ -26,7 +35,7 @@ export function PluginRefreshToast({ usePluginManager, dismissNotice, t }: Plugi
     <Toast
       key={notice.seq}
       text={text}
-      tone={noticeTone(notice)}
+      {...noticeAppearance(noticeTone(notice))}
       holdMs={Math.min(8_000, Math.max(4_000, text.length * 80))}
       onDone={dismissNotice}
     />

@@ -1,0 +1,77 @@
+{
+  "name": "dsh-plugin-memory",
+  "version": "0.2.3-alpha.3-0.3.2",
+  "description": "管理个人和工作区记忆、待确认建议、会话检查点、召回与上下文压缩。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./lib/cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./compaction": "./lib/compaction/index.js",
+    "./compaction/locale/*.json": "./locale/*.json",
+    "./compaction/icon": "./icon.svg",
+    "./client": "./lib/client.js"
+  },
+  "files": [
+    "lib/*.js",
+    "lib/server/*.js",
+    "lib/compaction/*.js",
+    "lib/longterm/*.js",
+    "lib/cordis.patch.yml",
+    "version",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./lib/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit && node scripts/presets.mjs --check && node ../../scripts/build/client.mjs --check",
+    "build": "tsc && node scripts/presets.mjs && node ../../scripts/build/client.mjs",
+    "prepack": "node ../../scripts/check/versions.mjs && npm run build",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-brand": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-compaction": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-util-values": "0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2",
+    "@deepseek-ai/dsh-atomic-write": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-home-paths": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3"
+  },
+  "dependencies": {
+    "zod": "4.6.6",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-commands": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-token-meter": "0.2.3-alpha.3",
+    "@types/pg": "8.23.1"
+  }
+}

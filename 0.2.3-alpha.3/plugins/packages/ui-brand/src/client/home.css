@@ -21,6 +21,9 @@
   -webkit-mask-image: radial-gradient(ellipse 53% 68%, #000 65%, transparent 98%);
   mask-image: radial-gradient(ellipse 53% 68%, #000 65%, transparent 98%);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .fangxu-landscape::before { background-image: url("/fangxu/peaks-motion.webp"); }
+}
 body[data-ds-dark-theme] .fangxu-landscape::before {
   filter: invert(1) hue-rotate(180deg);
   mix-blend-mode: screen;

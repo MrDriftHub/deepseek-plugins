@@ -12,12 +12,12 @@ import { connectOriginals } from './documents/remote-originals.js'
 export const name = 'ui-rag'
 export const inject = ['storageDomain', 'credentials', 'webServer', 'connection']
 export async function apply(ctx) {
-  const repo = await openRepository(ctx.storageDomain, ctx.get('postgresPersistence'))
+  const repo = await openRepository(ctx.storageDomain, ctx.get('postgresPersistence'), ctx.credentials)
   let files, old
   try {
     const namespace = repo.settings.get().namespace
     old = await openOriginals(ctx, namespace)
-    files = await connectOriginals(ctx, namespace, old)
+    files = await connectOriginals(ctx, namespace, old, repo)
   } catch (e) {
     await old?.close()
     await repo.close()

@@ -62,23 +62,30 @@ export interface Hit {
 }
 export interface Model {
   provider: 'openai' | 'ollama'
+  check_embedding_ctx_length?: false
   address: string
   model: string
   dimension: number
   hasSecret: boolean
   key?: string
 }
-export interface Store {
+export interface StorageEngine {
+  label: string
+  addressExample?: string
+}
+export interface StorageConnection {
   engine: string
   address: string
   schema?: string
-  index: string
-  metric: string
   hasSecret: boolean
   key?: string
 }
+export interface Store extends StorageConnection {
+  index: string
+  metric: string
+}
 export interface Rerank {
-  provider: 'custom' | 'jina' | 'cohere'
+  provider: 'bailian' | 'siliconflow' | 'ollama' | 'custom'
   model: string
   address: string
   hasSecret: boolean
@@ -93,6 +100,14 @@ export interface Retrieval {
   fusion: 'rrf' | 'weighted-rrf'
   vectorWeight: number
 }
+export interface Cleaning {
+  spaces: boolean
+  blankLines: boolean
+  invalidCharacters: boolean
+  links: boolean
+  paths: boolean
+  rules: { pattern: string; flags: string; replacement: string }[]
+}
 export interface Chunking {
   strategy: 'recursive' | 'fixed' | 'separator' | 'token' | 'structure' | 'semantic' | 'parent-child'
   size: number
@@ -103,17 +118,31 @@ export interface Chunking {
   encoding?: 'cl100k_base' | 'o200k_base'
   threshold?: number
 }
+export interface Database extends StorageConnection {
+  ssl?: boolean
+}
+export interface ModelSwitch {
+  id: string
+  status: 'building' | 'verifying' | 'failed'
+  model: Model
+  total: number
+  completed: number
+  failed: number
+  message?: string
+}
 export interface Config {
+  database: Database
+  databaseEngines: Record<string, StorageEngine & { defaults: Pick<Database, 'schema' | 'ssl'> }>
   rerank: Rerank
+  cleaning: Cleaning
   chunking: Chunking
   revision: string
   model: Model
+  modelSwitch?: ModelSwitch
   store: Store
   engines: Record<
     string,
-    {
-      label: string
-      addressExample?: string
+    StorageEngine & {
       indexHint?: string
       indexes: Record<string, string>
       metrics: Record<string, string>
@@ -122,7 +151,7 @@ export interface Config {
   retrieval: Retrieval
   prompt: { text: string }
 }
-export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval' | 'prompt'
+export type Section = 'database' | 'model' | 'rerank' | 'store' | 'cleaning' | 'chunking' | 'retrieval' | 'prompt'
 export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有')
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }

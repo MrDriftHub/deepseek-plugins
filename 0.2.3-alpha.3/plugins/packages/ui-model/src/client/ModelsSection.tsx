@@ -127,7 +127,7 @@ interface CatalogDraft {
 /** Values that vary around the shared provider-editor rendering. */
 interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'compactSetup' | 'hideActions' | 'credentialRequired' | 'hideTitle' | 'setupProtocol' | 'setupProtocolMixed' | 'onBusyChange'
+  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'compactSetup' | 'hideActions' | 'credentialRequired' | 'hideTitle' | 'setupProtocol' | 'setupProtocolMixed' | 'active' | 'onBusyChange' | 'focusModel'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -138,6 +138,7 @@ function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderPro
   return (
     <ProviderEditor
       provider={target.provider}
+      setupOllama={row.entry.setupOllama}
       displayName={target.displayName}
       settingsPath={target.settingsPath}
       {...target.declared === true ? { declared: true } : {}}
@@ -274,6 +275,7 @@ function SetupModels({ injected, showHeading, setup }: {
   const { controller, schema, operations, t } = injected
   const state = injected.useSnapshot(value => value)
   const [preference, setPreference] = useState<string>()
+  const [focusModel, setFocusModel] = useState<{ id: string }>()
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set())
   const [toast, notify] = useModelLoadToast(state, t)
   const piAi = state.namespaces.get('llm-pi-ai')
@@ -289,18 +291,26 @@ function SetupModels({ injected, showHeading, setup }: {
   const selected = options.some(option => option.id === preferred) ? preferred
     : options.find(option => option.id === DEEPSEEK_PROVIDER)?.id ?? options[0]?.id
   const shown = (id: string): boolean => selected === id || visited.has(id)
-  const activate = (id: string): void => {
+  const activate = (id: string, modelId?: string): void => {
+    setFocusModel(modelId ? { id: modelId } : undefined)
     setPreference(id)
     setVisited(current => new Set([...current, id]))
   }
   useEffect(() => {
     if (selected && options.some(option => option.id === selected)) {
-      setup.onSupplierChange({ selected, options, select: id => {
-        if (id === selected || !options.some(option => option.id === id)) return
+      setup.onSupplierChange({ selected, options, select: (id, modelId) => {
+        if (!options.some(option => option.id === id)) {
+          notify('找不到该供应商，请重新打开模型设置。')
+          return
+        }
+        if (id === selected) {
+          activate(id, modelId)
+          return
+        }
         void setup.stageForSwitch().then(staged => {
           if (staged) {
             setVisited(current => new Set([...current, selected]))
-            activate(id)
+            activate(id, modelId)
           }
         }).catch(error => notify(error instanceof Error ? error.message : t('loadFailed')))
       } })
@@ -316,9 +326,11 @@ function SetupModels({ injected, showHeading, setup }: {
       {rows.filter(row => shown(row.entry.provider)).map(row => (
         <div key={row.entry.provider} hidden={selected !== row.entry.provider}>
           {renderProviderEditor({
+            active: selected === row.entry.provider,
+            focusModel: selected === row.entry.provider ? focusModel : undefined,
             row, namespace: state.namespaces.get(row.entry.settingsNs)!, target: targetOf(row), schema, operations, t, readOnly: !state.writable,
             compactSetup: true, hideTitle: true, hideActions: true, setupProtocol: row.entry.setupProtocol, setupProtocolMixed: row.entry.setupProtocolMixed,
-            credentialRequired: !keyConfiguredOf(row), onClose() {},
+            credentialRequired: !row.entry.setupOllama && !keyConfiguredOf(row), onClose() {},
           })}
         </div>
       ))}

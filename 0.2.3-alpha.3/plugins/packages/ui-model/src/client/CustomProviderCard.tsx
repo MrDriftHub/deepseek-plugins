@@ -37,11 +37,12 @@ import { SetupModelCatalog } from './SetupModelCatalog.tsx'
 import type { ModelDraft } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import { deriveKeyRef } from './store.ts'
-import { protocolLabel } from './protocol-label.ts'
+import { ProtocolSelect } from './ProtocolSelect.tsx'
 import type { ModelsOperations } from './operations.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
-import { useEditorDraft } from './editor-drafts.tsx'
+import { capacityError, customDefaults } from './ModelCapacity.tsx'
+import { useEditorDraft, useModelSettings } from './editor-drafts.tsx'
 import { useModelFormToast } from './form-toast.tsx'
 
 /** The settings namespace a hand-declared provider is written into. */
@@ -133,6 +134,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   // bad row is named by its position here too. Capacities have route-level
   // fallbacks; what a route cannot default is at least one model. Every row of
   // this hand-declared route edits its reasoning levels, so they are checked too.
+  const settings = useModelSettings()
   const modelFailure = validateDeepSeekModels(models) ?? validateReasoningEfforts(models)
   const keyFailure = apiKeyFailure(keyDraft)
   // The typed key with paste whitespace removed. A blank field yields an empty
@@ -148,6 +150,12 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     if (props.compactSetup && !keyValue) return { message: t('keyRequired'), field: 'apiKey' }
     if (models.length === 0) return { message: t('customNeedsModels') }
     if (modelFailure !== undefined) return { message: `${t('model')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}` }
+    if (settings) {
+      for (const model of models) {
+        const error = capacityError(model, customDefaults)
+        if (error) return { message: t(error) }
+      }
+    }
   }
   const validationFailure = validate()
 
@@ -266,18 +274,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           onChange={(event) => { setBaseURL(event.target.value) }}
         />
       </div>
-      <div className={styles['field']}>
-        <span className={styles['fieldLabel']}>{t('customApi')}</span>
-        <select
-          className={`${styles['input']} ${styles['selectInput']}`}
-          value={protocol}
-          aria-label={t('customApi')}
-          disabled={profileDisabled}
-          onChange={(event) => { setProtocol(event.target.value) }}
-        >
-          {protocols.map(choice => <option key={choice} value={choice}>{protocolLabel(t, choice)}</option>)}
-        </select>
-      </div>
+      <ProtocolSelect t={t} protocols={protocols} value={protocol} disabled={profileDisabled} onChange={setProtocol} />
       <div className={styles['field']}>
         <span className={styles['fieldLabel']}>{t('keyInput')}</span>
         <ApiKeyInput
@@ -292,6 +289,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         />
       </div>
       {props.compactSetup ? <SetupModelCatalog
+        capacity={settings ? customDefaults : undefined}
         models={models}
         onChange={setModels}
         probe={{

@@ -52,7 +52,10 @@ export function Select({
       }
       const below = bottom - rect.bottom - 4,
         above = rect.top - top - 4
-      const flip = below < Math.min(menu.scrollHeight + 2, 280) && above > below
+      // Leave the test and save buttons visible when opening a footer menu.
+      const preferAbove = !!anchor.closest('.uir-settings-actions')
+      const needed = Math.min(menu.scrollHeight + 2, 280)
+      const flip = (preferAbove && above >= needed) || (below < needed && above > below)
       menu.dataset.side = flip ? 'above' : 'below'
       menu.style.maxHeight = Math.max(0, Math.min(280, flip ? above : below)) + 'px'
       const availableWidth = Math.max(0, right - left)

@@ -118,6 +118,7 @@
   }
 
   function showToast(text, tone) {
+    clearTimeout(toastTimer)
     toast.dataset.tone = tone
     toast.setAttribute('role', tone === 'error' ? 'alert' : 'status')
     toast.hidden = false

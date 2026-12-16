@@ -43,7 +43,7 @@ export function PersonalSkills({ term, filter, sort, listing, setListing, refres
   refreshGeneration: number; t: MarketTranslate; onNotice(notice?: MarketNotice): void
 }) {
   const [preview, setPreview] = useState<Target>()
-  const [remove, setRemove] = useState<Target>()
+  const [remove, setRemove] = useState<Target & { error?: MarketKey }>()
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const [reload, setReload] = useState(0)
   const listingRequest = useRef<AbortController>()
@@ -84,6 +84,7 @@ export function PersonalSkills({ term, filter, sort, listing, setListing, refres
     setPending(new Set(requests.current.keys()))
     onNotice(undefined)
     const uninstall = enabled === undefined
+    if (uninstall && remove) setRemove({ ...remove, error: undefined })
     try {
       if (uninstall) await uninstallPersonalSkill(id, controller.signal)
       else await setPersonalSkillEnabled(id, enabled, controller.signal)
@@ -100,7 +101,9 @@ export function PersonalSkills({ term, filter, sort, listing, setListing, refres
       if (uninstall) setRemove(undefined)
       onNotice({ key: uninstall ? 'uninstalled' : enabled ? 'skillEnabled' : 'skillDisabled' })
     } catch (error) {
-      if (!controller.signal.aborted) onNotice({ key: failureKey(error, uninstall ? 'uninstallFailed' : 'enableFailed'), error: true })
+      if (controller.signal.aborted) return
+      if (uninstall && remove) setRemove({ ...remove, error: failureKey(error, 'uninstallFailed') })
+      else onNotice({ key: failureKey(error, 'enableFailed'), error: true })
     } finally {
       if (requests.current.get(id) === controller) {
         requests.current.delete(id)
@@ -136,7 +139,7 @@ export function PersonalSkills({ term, filter, sort, listing, setListing, refres
       })}</ul>}
     {preview && <PreviewDialog key={preview.item.id} {...preview} t={t} load={fetchPersonalPreview} onClose={() => setPreview(undefined)} />}
     {remove && <SkillRemovalDialog trigger={remove.trigger} title={t('confirmUninstall', { name: remove.item.name })}
-      detail={t('uninstallDetail')} confirm={t(pending.has(remove.item.id) ? 'uninstalling' : 'uninstall')} busy={pending.has(remove.item.id)} t={t}
+      error={remove.error && t(remove.error)} detail={t('uninstallDetail')} confirm={t(pending.has(remove.item.id) ? 'uninstalling' : 'uninstall')} busy={pending.has(remove.item.id)} t={t}
       onClose={() => setRemove(undefined)} onConfirm={() => { void change(remove.item.id, undefined) }} />}
   </>
 }

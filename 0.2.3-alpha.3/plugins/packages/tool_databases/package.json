@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-tool_databases",
-  "version": "0.2.3-alpha.3-0.8.38",
+  "version": "0.2.3-alpha.3-0.8.41",
   "description": "PostgreSQL 数据库插件：持久连接管理、多 Schema 表/视图/函数浏览、数据预览与 ECharts 图表渲染、结构化 SQL 查询",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
   },
   "files": [
     "lib",
+    "defaults",
     "version",
     "cordis.patch.yml",
     "locale",
@@ -34,8 +35,8 @@
     "build": "node scripts/build.mjs",
     "check": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
     "typecheck": "npm run check",
-    "prepack": "node ../../scripts/check-versions.mjs && node scripts/build.mjs",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "prepack": "node ../../scripts/check/versions.mjs && node scripts/build.mjs",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   },
   "dsh": {
     "bundle": {

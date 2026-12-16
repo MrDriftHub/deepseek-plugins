@@ -1,11 +1,12 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { loadDocuments } from './loaders.js'
+import { createCleaner } from './cleaning.js'
 import { splitSections, semanticUnits } from './chunking.js'
 import { recursiveBody, splitRecursiveBody } from './recursive.js'
-import { extension } from '../state.js'
+import { extension, RagError } from '../state.js'
 
 const config = workerData.chunking
-const sections = []
+let sections = []
 let total = 0
 function add(raw, locator, page) {
   const text = raw.trim().replace(/\0/g, '')
@@ -72,10 +73,35 @@ async function wordSections(text, bytes) {
   writer.flush()
 }
 let stage = '文档解析'
+function cleanPages(documents, kind, rules, field = 'pageContent', limit = 2_000_000) {
+  stage = '文本清洗'
+  parentPort.postMessage({ cleaning: true })
+  const clean = createCleaner(rules, kind, limit)
+  let before = 0, after = 0, hadText = false, hasText = false
+  for (const doc of documents) {
+    // Never match across page / record boundaries or drop empty PDF pages.
+    before += doc[field].length
+    if (before > limit) throw new Error('文档文字过多，请拆分后上传')
+    hadText ||= !!doc[field].trim()
+    doc[field] = clean(doc[field])
+    if (field === 'text') doc.locator = clean(doc.locator).trim().slice(0, 240) || '正文'
+    after += doc[field].length
+    if (after > limit) throw new RagError(422, '清洗结果过长，请检查正则替换规则')
+    hasText ||= !!doc[field].trim()
+  }
+  if (hadText && !hasText && workerData.sample === undefined)
+    throw new RagError(422, '清洗后没有可索引文字，请检查清洗规则')
+  parentPort.postMessage({ cleaning: false })
+  stage = '文档解析'
+}
 async function extract(name, bytes) {
   const kind = extension(name)
   const documents = await loadDocuments(kind, bytes)
-  if (config.strategy === 'recursive' || config.strategy === 'parent-child') {
+  const recursive = config.strategy === 'recursive' || config.strategy === 'parent-child'
+  // Word heading anchors come from the original markup. Resolve them before
+  // transforming text so an edited or removed heading cannot shift the match.
+  if (config.cleaning && (kind !== 'docx' || recursive)) cleanPages(documents, kind, config.cleaning)
+  if (recursive) {
     const body = await recursiveBody(documents, kind)
     if (!body.text.trim()) throw new Error('没有可索引文字，扫描件需先做 OCR')
     stage = '文本分块'
@@ -102,6 +128,10 @@ async function extract(name, bytes) {
       writer.flush()
     } else if (kind === 'docx') {
       await wordSections(text, bytes)
+      if (config.cleaning) {
+        cleanPages(sections, kind, config.cleaning, 'text')
+        sections = sections.filter(section => section.text.trim())
+      }
     } else {
       text.split(/\n\s*\n/).forEach((paragraph, i) => add(paragraph, '第 ' + (i + 1) + ' 段'))
     }
@@ -129,9 +159,14 @@ async function extract(name, bytes) {
   return workerData.includeText ? { chunks, parsedText } : chunks
 }
 try {
-  const value = workerData.preview
-    ? await (await import('../preview/markup.js')).renderMarkup(workerData.name, workerData.bytes)
-    : await extract(workerData.name, workerData.bytes)
+  let value
+  if (workerData.sample !== undefined) {
+    const sample = { pageContent: workerData.sample }
+    cleanPages([sample], 'txt', workerData.cleaning, 'pageContent', 16000)
+    value = { text: sample.pageContent.trim() }
+  } else if (workerData.preview) {
+    value = await (await import('../preview/markup.js')).renderMarkup(workerData.name, workerData.bytes)
+  } else value = await extract(workerData.name, workerData.bytes)
   parentPort.postMessage({ value })
 } catch (e) {
   const known = [
@@ -144,7 +179,8 @@ try {
   ]
   parentPort.postMessage({
     stage,
-    error: known.includes(e.message) ? e.message : stage === '文本分块' ? '未能生成可索引片段' :
+    error: known.includes(e.message) || (stage === '文本清洗' && e instanceof RagError) ? e.message :
+      stage === '文本清洗' ? '请检查清洗规则' : stage === '文本分块' ? '未能生成可索引片段' :
       '无法读取 .' + extension(workerData.name) + ' 文件，请检查文件完整性、加密状态或文本编码',
   })
 }

@@ -1,22 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Toast } from '../../../../shared/client/Toast.js'
+import { useCallback, useRef, useState } from 'react'
+import { Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 export function useModelFormToast() {
-  const [notice, setNotice] = useState<{ message: string; kind: 'error' | 'success' }>()
-
-  useEffect(() => {
-    if (!notice) return
-    const timeout = window.setTimeout(() => setNotice(undefined), 5000)
-    return () => window.clearTimeout(timeout)
-  }, [notice])
-
+  const sequence = useRef(0)
+  const [notice, setNotice] = useState<{ id: number; message: string; kind: 'error' | 'success' }>()
   const notify = useCallback((message?: string, kind: 'error' | 'success' = 'error') => {
-    setNotice(message ? { message, kind } : undefined)
+    setNotice(message ? { id: ++sequence.current, message, kind } : undefined)
   }, [])
 
   const success = notice?.kind === 'success'
   const toast = notice ? (
-    <Toast text={notice.message} tone={success ? 'success' : 'error'} />
+    <Toast key={notice.id} text={notice.message} tone={success ? 'success' : undefined} icon={<IconWarningOutlineRegular />}
+      holdMs={4000} onDone={() => setNotice(undefined)} />
   ) : null
   return [toast, notify] as const
 }

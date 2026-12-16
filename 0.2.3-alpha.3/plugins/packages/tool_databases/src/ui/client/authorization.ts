@@ -12,7 +12,7 @@ interface AuthorizationSnapshot {
   }
 }
 
-interface AuthorizationState {
+export interface AuthorizationState {
   getSnapshot(): AuthorizationSnapshot | undefined
   subscribe(listener: () => void): () => void
   refresh(): Promise<void>

@@ -72,27 +72,29 @@ export class PostgresChunks {
   }
 
   async initialize() {
-    await this.transaction(async (client) => {
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [this.chunks])
-      await client.query(`CREATE TABLE IF NOT EXISTS ${this.chunks} (
-        scope text NOT NULL, chunk_id text NOT NULL, library_id uuid NOT NULL, document_id uuid NOT NULL,
-        generation_id uuid NOT NULL, ordinal integer NOT NULL CHECK (ordinal >= 0),
-        locator text NOT NULL, page integer, token_count integer NOT NULL, term_freq jsonb NOT NULL,
-        generation_chunks integer, generation_tokens bigint,
-        PRIMARY KEY (scope, chunk_id), UNIQUE (scope, generation_id, ordinal)
-      )`)
-      await this.addChunkColumns(client)
-      await client.query(`CREATE TABLE IF NOT EXISTS ${this.bodies} (
-        scope text NOT NULL, chunk_id text NOT NULL, body json NOT NULL,
-        PRIMARY KEY (scope, chunk_id),
-        FOREIGN KEY (scope, chunk_id) REFERENCES ${this.chunks}(scope, chunk_id) ON DELETE CASCADE
-      )`)
-      await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_library_document_idx
-        ON ${this.chunks} (scope, library_id, document_id)`)
-      await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_terms_idx ON ${this.chunks} USING gin(term_freq)`)
-      await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_generation_stats_idx
-        ON ${this.chunks} (scope, generation_id) INCLUDE (generation_chunks, generation_tokens) WHERE ordinal = 0`)
-    })
+    await this.transaction(client => this.createTables(client))
+  }
+
+  async createTables(client) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [this.chunks])
+    await client.query(`CREATE TABLE IF NOT EXISTS ${this.chunks} (
+      scope text NOT NULL, chunk_id text NOT NULL, library_id uuid NOT NULL, document_id uuid NOT NULL,
+      generation_id uuid NOT NULL, ordinal integer NOT NULL CHECK (ordinal >= 0),
+      locator text NOT NULL, page integer, token_count integer NOT NULL, term_freq jsonb NOT NULL,
+      generation_chunks integer, generation_tokens bigint,
+      PRIMARY KEY (scope, chunk_id), UNIQUE (scope, generation_id, ordinal)
+    )`)
+    await this.addChunkColumns(client)
+    await client.query(`CREATE TABLE IF NOT EXISTS ${this.bodies} (
+      scope text NOT NULL, chunk_id text NOT NULL, body json NOT NULL,
+      PRIMARY KEY (scope, chunk_id),
+      FOREIGN KEY (scope, chunk_id) REFERENCES ${this.chunks}(scope, chunk_id) ON DELETE CASCADE
+    )`)
+    await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_library_document_idx
+      ON ${this.chunks} (scope, library_id, document_id)`)
+    await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_terms_idx ON ${this.chunks} USING gin(term_freq)`)
+    await client.query(`CREATE INDEX IF NOT EXISTS rag_chunks_generation_stats_idx
+      ON ${this.chunks} (scope, generation_id) INCLUDE (generation_chunks, generation_tokens) WHERE ordinal = 0`)
   }
 
   // Each legacy generation was written atomically. Check its first chunk
@@ -233,6 +235,7 @@ export class PostgresChunks {
         [this.scope, generation])
       // Migration retained the original KV row as a cutover snapshot. An
       // explicit removal must erase this copy together with the relational data.
+      if (this.db.standalone) return
       const key = JSON.stringify(generation)
       await client.query(`DELETE FROM ${this.db.table('kv_records')}
         WHERE namespace = $1 AND unit = 'ui_rag' AND table_name = 'chunks' AND key_hash = $2 AND key = $3`,
@@ -276,6 +279,7 @@ export class PostgresChunks {
     const { rows } = await this.read(`SELECT generation_id FROM ${this.chunks}
       WHERE scope = $1 AND ordinal = 0 AND NOT(generation_id = ANY($2::uuid[]))`, [this.scope, [...live]])
     for (const { generation_id } of rows) await this.delete(generation_id)
+    if (this.db.standalone) return
     // Retired and superseded generations can exist only in the legacy source.
     // Select on keys only, so the large TOASTed arrays are never read.
     await this.transaction((client) => client.query(`DELETE FROM ${this.db.table('kv_records')}

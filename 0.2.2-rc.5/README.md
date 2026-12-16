@@ -17,35 +17,11 @@
 
 启动后打开 [http://127.0.0.1:3080](http://127.0.0.1:3080)。执行 `docker exec deepseek-harness dsh --version` 应输出 `0.2.2-rc.5`。默认安装 [Web Profile 清单](docker/profile/package.json) 中的 17 个插件，存储供应商由 `.env` 选择。
 
-[知识库插件](plugins/packages/ui-rag/README.md) 按需安装。在 Web Profile 安装并启用本版本的 [ui-rag 归档](tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.44.tgz)。首次启动生成知识库数据空间 ID，随后按 [原件存储部署说明](docker/rag-storage/README.md) 配置 SSH 主机与 Web，完成后再上传文档。
+[知识库插件](plugins/packages/ui-rag/README.md) 按需安装。在 Web Profile 安装并启用本版本的 [ui-rag 归档](tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.50.tgz)。在「设置 → RAG → 数据库存储」选择存储引擎并配置业务库连接，目前支持 PostgreSQL。原件默认由本地文件服务保管。需要 SSH 文件服务时，在首次上传前按 [原件存储部署说明](docker/rag-storage/README.md) 配置并重启。
 
-[知识库测评](plugins/packages/ui-rag-eval/README.md) 从侧栏直接打开。启用知识库后可安装同版本的 [ui-rag-eval 归档](tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.13.tgz)，默认显示综合大屏，支持按文档生成问题，题集和报告归当前账号所有，运行时可选单库、多库或全部已启用库。
+[知识库测评](plugins/packages/ui-rag-eval/README.md) 从侧栏直接打开。启用知识库后可安装同版本的 [ui-rag-eval 归档](tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.16.tgz)，默认显示综合大屏，支持按文档生成问题，题集和报告归当前账号所有，运行时可选单库、多库或全部已启用库。
 
-运行监测已并入知识库测评。「测评报告」之后的「检索」「索引」「读取」按权限显示。升级前先从 Web Profile 移除原独立监测包，保留监测数据，再安装合并后的测评包。
-
-### 归档迁移后的 Skills 和知识库 KV 记录
-
-PostgreSQL 业务表完成迁移后，可按插件核对旧记录。以下命令从本版本的源码目录运行，沿用部署提供的环境变量 `DSH_PERSISTENCE_POSTGRES_URL`。将 `dsh` 和 `web` 替换为待处理 Profile 的业务 schema 和 namespace。安装依赖后，涉及 Skills 的核对需先构建插件。
-
-```bash
-pnpm --dir plugins --filter dsh-plugin-ui-skills run build
-node plugins/scripts/archive-plugin-kv.mjs check --schema dsh --namespace web --plugin skills
-node plugins/scripts/archive-plugin-kv.mjs check --schema dsh --namespace web --plugin rag
-```
-
-`check` 使用只读事务。`source.*` 是旧记录数，`skills.*` 和 `rag.*` 是核对通过的可归档记录数，`retained.*` 是会留在原处的记录。Skills 核对商店元数据、ZIP、图标、安装记录及历史计数。RAG 核对知识库、文档和分块，保留现用的导入队列、检索排除项、向量位置以及无法和当前版本对应的旧记录。
-
-确认旧版写入实例均已停用后，用 `archive` 将核对通过的行写入一个新备份文件，并在同一数据库事务中移走这些旧行。将路径改为已存在的私有备份目录下的新文件。文件包含原始数据；请按业务备份管理。每次执行需使用新文件名。
-
-```bash
-node plugins/scripts/archive-plugin-kv.mjs archive --schema dsh --namespace web --plugin skills --file /backup/skills-legacy.jsonl
-```
-
-需要恢复旧 KV 时，在原数据库、schema 和 namespace 下用相同的 `--plugin` 读取备份。工具核对 SHA-256 和行数，只补齐缺失行，遇到相同主键但内容不同会回滚整次恢复。新业务表、已增长的 Skills 计数和已发布的文档版本均独立保留。
-
-```bash
-node plugins/scripts/archive-plugin-kv.mjs restore --schema dsh --namespace web --plugin skills --file /backup/skills-legacy.jsonl
-```
+在「知识库测评」的「测评报告」之后，按账号权限显示「检索」「索引」「读取」三个运行监测页签。
 
 ## 开发
 
@@ -53,10 +29,10 @@ node plugins/scripts/archive-plugin-kv.mjs restore --schema dsh --namespace web 
 
 ```bash
 pnpm --dir plugins install --frozen-lockfile
-node plugins/scripts/check-versions.mjs
+pnpm --dir plugins run check:versions
 pnpm --dir plugins --filter dsh-plugin-harness-patches run check
 pnpm --dir plugins --filter dsh-plugin-harness-patches run pack
-node plugins/scripts/check-packages.mjs harness-patches
+pnpm --dir plugins run check:packages --built harness-patches
 ```
 
 `pack` 会运行插件的构建脚本，归档写入 `plugins/.cache/packages/`。验证通过后把相应归档放入 `tgz/base/` 或 `tgz/`，更新本版本 Web Profile 的文件名和插件版本。[Web Profile](docker/profile/package.json)

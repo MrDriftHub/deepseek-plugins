@@ -4,6 +4,8 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { KvUnit } from '@deepseek-ai/dsh-storage'
 import { ConfigurationError, object, values, type SecretReader, type Values } from './contracts.js'
 import { actionDraft, describeModels, discoverModels, probeModels, streamConfiguredPrompt, type PromptRequest } from './controller.js'
+import { providerModels } from './model-provider-catalog.js'
+import { removeModel } from './catalog.js'
 import type { ModelPublisher, PreparedModelPublication } from './native-models.js'
 import { failure, only, parseConfiguration, parseInput, symbolicReferences, validateNativeCredentialOrigins, type ModelConfiguration } from './types.js'
 
@@ -93,6 +95,14 @@ export class DurableModelSettings implements GlobalModelSettings {
 
   async action(revision: string, action: string, input: unknown, signal: AbortSignal): Promise<Values> {
     const existing = this.current(revision)
+    if (action === 'listModels') {
+      only(input, [])
+      signal.throwIfAborted()
+      const groups = await this.publisher.catalog()
+      signal.throwIfAborted()
+      this.current(revision)
+      return values({ groups: groups.filter(group => group.models.length) })
+    }
     if (action !== 'describe' && action !== 'discoverModels' && action !== 'probe') throw invalid('MODEL_ACTION_UNKNOWN', 404)
     signal.throwIfAborted()
     const raw = only(input, ['sections', 'secrets', 'removedCredentials', ...(action === 'discoverModels' ? ['settingsNs', 'request', 'preferEndpoint'] : [])])
@@ -101,6 +111,12 @@ export class DurableModelSettings implements GlobalModelSettings {
     const readSecret = draft.reader(reader(existing))
     if (action === 'describe') return describeModels(draft.configuration, readSecret)
     if (action === 'discoverModels') {
+      // The settings page asks only for the installed catalog when it needs capacity hints.
+      // Never resolve a key or contact an endpoint for this request.
+      if (discovery.preferEndpoint !== true && discovery.settingsNs === 'llm-pi-ai'
+        && object(discovery.request) && typeof discovery.request.provider === 'string' && Object.keys(discovery.request).length === 1) {
+        return values({ models: providerModels(discovery.request.provider).map(({ id, contextWindow, maxTokens }) => ({ id, contextWindow, maxTokens })) })
+      }
       const ephemeralRefs = new Set(Object.keys(parseInput({ secrets }).secrets))
       return discoverModels(draft.configuration, readSecret, { ...discovery, preferEndpoint: true }, signal, { previous: existing.configuration, ephemeralRefs })
     }
@@ -113,23 +129,17 @@ export class DurableModelSettings implements GlobalModelSettings {
     const pending = this.tail.then(async () => {
       const existing = this.current(revision)
       signal.throwIfAborted()
-      const { setupProvider, ...raw } = only(input, ['sections', 'secrets', 'removedCredentials', 'setupProvider'])
-      const selection = readProvider(setupProvider)
-      const { sections, secrets, removedCredentials } = parseInput(raw)
-      const used = new Set(symbolicReferences(sections)), removed = new Set(removedCredentials)
-      const credentialRefs: Record<string, string> = {}, credentials: Record<string, string> = {}
-      for (const symbolic of Object.keys(secrets)) if (!used.has(symbolic)) throw invalid('MODEL_CREDENTIAL_UNUSED')
-      for (const symbolic of used) {
-        const supplied = Object.hasOwn(secrets, symbolic), key = supplied ? generatedReference() : existing.configuration.credentialRefs[symbolic]
-        if (!key || removed.has(symbolic)) continue
-        credentialRefs[symbolic] = key
-        credentials[key] = (supplied ? secrets[symbolic] : existing.credentials[key])!
-      }
-      const next: Document = { revision: randomUUID().replaceAll('-', ''), ...(selection === undefined ? {} : { setupProvider: selection }), configuration: { sections, credentialRefs }, credentials }
-      validateNativeCredentialOrigins(next.configuration, existing.configuration)
+      // Unavailable providers must be removable. A deletion never supplies
+      // settings and does not probe other models or issue inference requests.
+      const deletion = object(input) && Object.hasOwn(input, 'removeModel')
+      const next = deletion ? {
+        ...existing, revision: randomUUID().replaceAll('-', ''),
+        configuration: removeModel(existing.configuration, await this.publisher.catalog(), only(input, ['removeModel']).removeModel),
+      } : this.editedDocument(existing, input)
+      signal.throwIfAborted()
       let publication: PreparedModelPublication | undefined
       try {
-        if (Object.keys(next.configuration.sections).length) await probeModels(next.configuration, reader(next), signal, existing.configuration)
+        if (!deletion && Object.keys(next.configuration.sections).length) await probeModels(next.configuration, reader(next), signal, existing.configuration)
         publication = await this.publisher.prepare(next.configuration, reader(next))
         await authorizeCommit()
         signal.throwIfAborted()
@@ -145,6 +155,24 @@ export class DurableModelSettings implements GlobalModelSettings {
     })
     this.tail = pending.catch(() => {})
     return pending
+  }
+
+  private editedDocument(existing: Document, input: unknown): Document {
+    const { setupProvider, ...raw } = only(input, ['sections', 'secrets', 'removedCredentials', 'setupProvider'])
+    const selection = readProvider(setupProvider)
+    const { sections, secrets, removedCredentials } = parseInput(raw)
+    const used = new Set(symbolicReferences(sections)), removed = new Set(removedCredentials)
+    const credentialRefs: Record<string, string> = {}, credentials: Record<string, string> = {}
+    for (const symbolic of Object.keys(secrets)) if (!used.has(symbolic)) throw invalid('MODEL_CREDENTIAL_UNUSED')
+    for (const symbolic of used) {
+      const supplied = Object.hasOwn(secrets, symbolic), key = supplied ? generatedReference() : existing.configuration.credentialRefs[symbolic]
+      if (!key || removed.has(symbolic)) continue
+      credentialRefs[symbolic] = key
+      credentials[key] = (supplied ? secrets[symbolic] : existing.credentials[key])!
+    }
+    const next: Document = { revision: randomUUID().replaceAll('-', ''), ...(selection === undefined ? {} : { setupProvider: selection }), configuration: { sections, credentialRefs }, credentials }
+    validateNativeCredentialOrigins(next.configuration, existing.configuration)
+    return next
   }
 
   private async commitDocument(next: Document): Promise<void> {

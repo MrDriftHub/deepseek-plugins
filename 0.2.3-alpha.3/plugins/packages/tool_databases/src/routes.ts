@@ -2,7 +2,8 @@ import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { DEFAULT_MAX_OUTPUT_BYTES, describeTable, listFunctions, listTables, queryConnection, quoteTable, schemaRowLimit, testConnection } from './execute.js'
 import { assertTableAllowed } from './guard.js'
-import { InputError, normalizeConnection, objectBody, publicConnection, type ConnectionConfig } from './connections.js'
+import { InputError, normalizeConnection, objectBody, publicConnection, validateText, type ConnectionConfig } from './connections.js'
+import type { PromptSettings } from './prompt.js'
 import { rejectUntrustedRequest } from './http-guard.js'
 
 type ManagementCapability = 'platform.settings.read' | 'platform.settings.write'
@@ -21,7 +22,8 @@ interface RouteDeps {
   connections: ConnectionConfig[]
   /** 人工维护的提示词设置（读写同一存储）。 */
   prompt: {
-    readonly settings: { glossary: string; rules: string }
+    readonly settings: PromptSettings
+    readonly defaults: PromptSettings
     change(next: unknown, authorize: () => void): Promise<void>
   }
   queryTimeoutMs: number
@@ -115,11 +117,17 @@ async function handle(deps: RouteDeps, req: IncomingMessage, res: ServerResponse
     checkAccess()
     // 提示词设置：面板读写，落盘后才返回成功
     if (path === '/prompt' && method === 'GET') {
-      writeJson(res, 200, { prompt: deps.prompt.settings }); return
+      writeJson(res, 200, { prompt: deps.prompt.settings, defaults: deps.prompt.defaults }); return
     }
     if (path === '/prompt' && method === 'PUT') {
       const body = await readBody(req)
-      await deps.prompt.change(body.prompt ?? body, checkAccess)
+      const input = objectBody(body.prompt ?? body)
+      const patch: Partial<PromptSettings> = {}
+      for (const key of ['guide', 'glossary', 'rules'] as const) {
+        if (input[key] !== undefined) patch[key] = validateText(input[key])
+      }
+      if (!Object.keys(patch).length) throw new InputError('请提供提示词')
+      await deps.prompt.change(patch, checkAccess)
       signal.throwIfAborted()
       writeJson(res, 200, { ok: true, prompt: deps.prompt.settings }); return
     }
@@ -143,6 +151,8 @@ async function handle(deps: RouteDeps, req: IncomingMessage, res: ServerResponse
         }
         const saved = {
           ...conn,
+          // 编辑连接参数时保留队列内最新的单库提示词，避免覆盖其他页面刚保存的修改。
+          ...(previous && { businessDescription: previous.businessDescription, usageGuide: previous.usageGuide }),
           ...(conn.password === undefined && !targetChanged && previous?.password !== undefined ? { password: previous.password } : {}),
         }
         return previous ? current.map(c => c.id === conn.id ? saved : c) : [...current, saved]
@@ -153,14 +163,26 @@ async function handle(deps: RouteDeps, req: IncomingMessage, res: ServerResponse
     if (connectionMatch && method === 'PATCH') {
       const id = decodeURIComponent(connectionMatch[1])
       const body = await readBody(req)
-      if (!Array.isArray(body.tables)) throw new InputError('请提供表与视图范围')
-      const tables = normalizeConnection({ id, tables: body.tables }).tables ?? []
+      // 仅支持局部修改这四个字段。连接目标和凭据仍走 POST 的完整校验。
+      const patch: Partial<ConnectionConfig> = {}
+      if (body.enabled !== undefined) {
+        if (typeof body.enabled !== 'boolean') throw new InputError('连接状态必须为布尔值')
+        patch.enabled = body.enabled
+      }
+      const { tables, businessDescription, usageGuide } = normalizeConnection({
+        id, tables: body.tables, businessDescription: body.businessDescription, usageGuide: body.usageGuide,
+      })
+      if (tables !== undefined) patch.tables = tables
+      if (businessDescription !== undefined) patch.businessDescription = businessDescription
+      if (usageGuide !== undefined) patch.usageGuide = usageGuide
+      if (!Object.keys(patch).length) throw new InputError('请提供连接设置')
       await deps.change(current => {
         checkAccess()
         const connection = find(current, id)
-        return current.map(item => item === connection ? { ...connection, tables } : item)
+        return current.map(item => item === connection ? { ...connection, ...patch } : item)
       })
-      writeJson(res, 200, { ok: true, tables }); return
+      checkAccess()
+      writeJson(res, 200, { ok: true, ...patch }); return
     }
     if (connectionMatch && method === 'DELETE') {
       const id = decodeURIComponent(connectionMatch[1])

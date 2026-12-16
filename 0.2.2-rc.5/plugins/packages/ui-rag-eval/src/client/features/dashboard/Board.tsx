@@ -2,11 +2,12 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Cell, Icon, Metric, useHoverDelay } from '../../shared/Controls'
 import type { Dashboard, Metrics, Mode } from '../../shared/api'
 import type { Translate } from '../../shared/locales'
+import { trendLayout } from './trend'
 
 export type Layout = 'wide' | 'overview' | 'issues'
 type Props = { t: Translate; data: Dashboard }
 const modes: Mode[] = ['hybrid', 'vector', 'text']
-const palette = ['var(--accent)', 'var(--violet)', 'var(--amber)', 'var(--teal)']
+const modeColors = ['#386cf4', '#8058d6', '#bd6b13']
 const num = (value: number) => value.toLocaleString('en-US')
 const pct = (n: number, total: number) => total ? (100 * n / total).toFixed(2) + '%' : '—'
 const rate = (b: Metrics) => pct(b.hits, b.evaluated)
@@ -103,7 +104,7 @@ function Gauge({ t, data }: Props) {
       </g>
     </svg>
     <dl>{modes.map((mode,i) => <div key={mode}><dt>{t(mode)}</dt>
-      <dd style={{ color: palette[i] }}>{rate(data.modes[mode])}</dd></div>)}</dl>
+      <dd style={{ color: modeColors[i] }}>{rate(data.modes[mode])}</dd></div>)}</dl>
   </section>
 }
 
@@ -148,9 +149,9 @@ function Distribution({ data, t, ranks }: Props & { ranks?: boolean }) {
     value: b.ranks.slice(lo-1, hi).reduce((a,c) => a+c,0), color,
   })
   const sections = ranks ? [
-    segment(1,1,palette[0]), ...(k>1 ? [segment(2, Math.min(3,k),palette[1])] : []),
+    segment(1,1,'var(--accent)'), ...(k>1 ? [segment(2, Math.min(3,k),'var(--violet)')] : []),
     ...(k>3 ? [segment(4,k,'#6eb9ef')] : []),
-  ] : modes.map((mode, i) => ({ name: t(mode), value: data.modes[mode].hits, color: palette[i] }))
+  ] : modes.map((mode, i) => ({ name: t(mode), value: data.modes[mode].hits, color: modeColors[i] }))
   let start = 0
   const arcs = sections.map(s => {
     const size = sum ? 100*s.value/sum : 0
@@ -178,56 +179,86 @@ function Distribution({ data, t, ranks }: Props & { ranks?: boolean }) {
   </Panel>
 }
 
-function Legend({ t }: { t: Translate }) {
+function Legend({ t, trend }: { t: Translate; trend: boolean }) {
   return <div className="re-legend">{modes.map((mode,i) =>
-    <span key={mode}><i style={{ background: palette[i] }} />{t(mode)}</span>)}</div>
+    <span key={mode}>{trend
+      ? <svg width="20" height="10" aria-hidden="true" stroke={modeColors[i]} strokeWidth="2">
+          <path d="M1 5h18" strokeLinecap="round" /><circle cx="10" cy="5" r="3" fill="var(--paper)" />
+        </svg>
+      : <i style={{ background: modeColors[i] }} />}{t(mode)}</span>)}</div>
 }
 
-function Plot({ data, t, kind }: Props & { kind: 'trend' | 'overall' | 'latency' | 'hits' }) {
+function TrendLines({ series, min, width, height }: {
+  series: (number | null)[][]; min: number; width: number; height: number
+}) {
+  const id = useId().replace(/:/g, '')
+  if (!width || !height) return null
+  const { lines, points, labels } = trendLayout(series, min, width, height)
+  const fill = lines.findIndex(line => line.area)
+  return <svg className="re-trend" aria-hidden="true">
+    {fill >= 0 && <>
+      <defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2={height}>
+        <stop stopColor={modeColors[fill]} stopOpacity=".17" />
+        <stop offset="1" stopColor={modeColors[fill]} stopOpacity="0" />
+      </linearGradient></defs>
+      <path fill={'url(#' + id + ')'} d={lines[fill].area} />
+    </>}
+    {lines.map(({ stroke }, n) => stroke &&
+      <path key={n} d={stroke} stroke={modeColors[n]} strokeWidth="2.3" fill="none" />)}
+    {points.map(({ x, y, modes, latest }, i) =>
+      <g key={i} transform={'translate(' + x + ' ' + y + ')'}>
+        {latest && <circle r={8 + (modes.length - 1) * 2} fill={modeColors[modes[0]]} opacity=".15" />}
+        {modes.map((m, ring) => <circle key={m} r={3.4 + ring * 2} strokeWidth="2"
+          fill={ring ? 'none' : latest ? modeColors[m] : 'var(--paper)'}
+          stroke={latest && !ring ? 'var(--paper)' : modeColors[m]} />)}
+      </g>)}
+    {labels.map(({ x, y, value, modes, latest }, i) =>
+      <text key={i} x={x} y={y} textAnchor="middle" dy=".35em" fill="currentColor"
+        style={{ color: latest && modes.length === 1 ? modeColors[modes[0]] : 'var(--muted)' }}>
+        {value.toFixed(2)}%
+      </text>)}
+  </svg>
+}
+
+function Plot({ data, t, kind }: Props & { kind: 'trend' | 'latency' | 'hits' }) {
   const [index, setIndex] = useState<number>()
   const defer = useHoverDelay()
   const hover = (n?: number) => { defer(); setIndex(n) }
+  const { ref, width, height } = useBox()
   const days = data.days
-  const latency = kind === 'latency', bars = latency || kind === 'hits', multi = kind === 'trend' || kind === 'hits'
-  const caption = t(latency ? 'dailyTime' : bars ? 'perMode' : 'trend')
-  const metric = (b: Metrics) => latency ? average(b) : bars ? b.hits : b.evaluated ? 100*b.hits/b.evaluated : null
+  const latency = kind === 'latency', trend = kind === 'trend'
+  const caption = t(latency ? 'dailyTime' : trend ? 'trend' : 'perMode')
+  const metric = (b: Metrics) => latency ? average(b) : !trend ? b.hits : b.evaluated ? 100*b.hits/b.evaluated : null
   const values = days.map(d => metric(d.totals))
-  const series = multi ? modes.map(mode => days.map(d => metric(d.modes[mode]))) : [values]
-  const min = !!data.totals.evaluated && !bars && series.every(row => row.every(v => v == null || v>=80)) ? 80 : 0
-  const max = bars ? Math.max(1, Math.ceil(Math.max(...values.map(v=>v??0))/4))*4 : 100
+  const series = latency ? [values] : modes.map(mode => days.map(d => metric(d.modes[mode])))
+  const min = data.totals.evaluated && trend && series.every(row => row.every(v => v == null || v >= 80)) ? 80 : 0
+  const max = trend ? 100 : Math.max(1, Math.ceil(Math.max(...values.map(v=>v??0))/4))*4
   const step = 1000 / days.length
-  const y = (v: number) => 200 * (max - v) / (max - min)
   const selected = index === undefined ? undefined : days[index]
   const detail = (b: Metrics) => kind === 'hits' ? num(b.hits) : latency && b.evaluated ? average(b) + ' ms' : rate(b)
-  return <Panel title={caption} extra={multi ? <Legend t={t} /> : latency ? <small>{t('unitMs')}</small> :
-    <b style={{ color: palette[0] }}>{rate(data.totals)}</b>}>
-    <div className="re-plot" onMouseLeave={() => hover(undefined)}>
+  return <Panel title={caption} extra={latency ? <small>{t('unitMs')}</small> : <Legend t={t} trend={trend} />}>
+    <div className={trend ? 're-plot re-trend-plot' : 're-plot'} ref={ref} onMouseLeave={() => hover()}>
       {[0,1,2,3,4].map(i => <div className="re-gridline" key={i} style={{ top: i*25+'%' }}>
-        <span>{max-(max-min)*i/4}{!bars && '%'}</span></div>)}
-      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
-        {kind === 'overall' && !!data.totals.evaluated && <path stroke="var(--muted)" strokeDasharray="5 4"
-          vectorEffect="non-scaling-stroke" d={'M0 ' + y(metric(data.totals)!) + 'h1000'} />}
-        {series.map((row, n) => {
-          const path = row.map((v,i) => v == null ? '' : (row[i-1] == null ? 'M' : 'L') + step*(i+.5) + ' ' + y(v)).join(' ')
-          return bars ? <g key={n} fill={palette[n]}>{row.map((v,i) => {
+        <span>{max-(max-min)*i/4}{trend && '%'}</span></div>)}
+      {trend ? <TrendLines {...{ series, min, width, height }} /> :
+        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+          {series.map((row, n) => <g key={n} fill={latency ? 'var(--accent)' : modeColors[n]}>{row.map((v,i) => {
             const base = series.slice(0,n).reduce((sum,s) => sum + (s[i] ?? 0),0)
-            return v != null && <rect key={i} x={step*(i+.23)} width={step*.54} y={y(base+v)}
+            return v != null && <rect key={i} x={step*(i+.23)} width={step*.54} y={200*(1-(base+v)/max)}
               height={200*v/max} rx="3" opacity={latency ? .85 : 1} />
-          })}</g> : <path key={n} d={path} vectorEffect="non-scaling-stroke" stroke={palette[n]}
-            strokeWidth="2" strokeLinejoin="round" fill="none" />
-        })}
-      </svg>
+          })}</g>)}
+        </svg>}
       {days.map((d,i) => <div className="re-day" key={d.date} onMouseEnter={() => { hover(); defer(() => setIndex(i)) }}
-        onClick={() => hover(i)} onKeyDown={e => { if (e.key === 'Escape') hover() }} onFocus={() => hover(i)} onBlur={() => hover(undefined)}
-        tabIndex={0} role="img" aria-label={d.date + ' ' + (multi ? modes.map(m => t(m)+' '+detail(d.modes[m])).join(', ') : detail(d.totals))}
+        onClick={() => hover(i)} onKeyDown={e => { if (e.key === 'Escape') hover() }} onFocus={() => hover(i)} onBlur={() => hover()}
+        tabIndex={0} role="img" aria-label={d.date + ' ' + (latency ? detail(d.totals) : modes.map(m => t(m)+' '+detail(d.modes[m])).join(', '))}
         style={{ width: 100/days.length+'%', left: i*100/days.length+'%' }}>
-        {!bars && series.map((row,n) => row[i] != null && <i key={n} style={{ top: y(row[i]!)/2+'%', borderColor: palette[n] }} />)}
         {(i === days.length-1 || (i % Math.ceil(days.length/7) === 0 && days.length-1-i >= Math.ceil(days.length/10))) &&
           <span className={Math.round(i/Math.ceil(days.length/7)) % 2 ? 're-minor' : undefined}>{short(d.date)}</span>}
       </div>)}
-      {selected && <div className="re-chart-tip" style={{ left: Math.min(73,Math.max(20,(index!+.5)*100/days.length))+'%' }}>
+      {selected && <div className="re-chart-tip" style={{ left: 'clamp(min(50%, 90px), '+(index!+.5)*100/days.length+'%, max(50%, 100% - 90px))' }}>
         <b>{selected.date}</b>
-        {multi ? modes.map(m => <div key={m}>{t(m)} <b>{detail(selected.modes[m])}</b></div>) : <div>{caption} <b>{detail(selected.totals)}</b></div>}
+        {latency ? <div>{caption} <b>{detail(selected.totals)}</b></div> : modes.map((m,i) =>
+          <div key={m}><span><i style={{ background: modeColors[i] }} />{t(m)}</span><b>{detail(selected.modes[m])}</b></div>)}
       </div>}
     </div>
   </Panel>
@@ -264,11 +295,11 @@ function Heatmap({ data, t }: Props) {
 
 function Comparison({ data, t }: Props) {
   return <Panel title={t('modeChart')}>
-    <div className="re-compare"><table>
+    <div className="re-mode-comparison"><table>
       <thead><tr>{(['method','evaluated','hit','rate','average'] as const).map(k => <th key={k}>{t(k)}</th>)}</tr></thead>
       <tbody>{modes.map((mode,i) => {
         const b = data.modes[mode]
-        return <tr key={mode}><th><i style={{ background: palette[i] }} />{t(mode)}</th>
+        return <tr key={mode}><th><i style={{ background: modeColors[i] }} />{t(mode)}</th>
           <td>{num(b.evaluated)}</td><td>{num(b.hits)}</td><td><b>{rate(b)}</b></td>
           <td>{b.evaluated ? average(b) + ' ms' : '—'}</td></tr>
       })}</tbody>
@@ -296,7 +327,7 @@ function Charts({ t, data, layout, full }: Props & { layout: Layout; full: boole
     <Libraries key="lib" {...props} />, <Gauge key="rate" {...props} />, <Distribution key="modes" {...props} />,
     <Plot key="trend" {...props} kind="trend" />, <Plot key="ms" {...props} kind="latency" />,
   ] : layout === 'overview' ? [
-    <Plot key="all" {...props} kind="overall" />, <Distribution key="rank" {...props} ranks />,
+    <Plot key="trend" {...props} kind="trend" />, <Distribution key="rank" {...props} ranks />,
     <Libraries key="lib" {...props} />, <Comparison key="modes" {...props} />,
   ] : [
     <Heatmap key="heat" {...props} />, <Stages key="stages" {...props} />,

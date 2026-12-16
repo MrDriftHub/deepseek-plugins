@@ -5,7 +5,6 @@
  * @module prompt-enhancer/client/styles
  */
 
-import { toastCss } from './toast-css'
 
 const STYLE_ID = 'dsh-prompt-enhancer-styles'
 
@@ -438,7 +437,7 @@ export function installStyles(): () => void {
   element.id = STYLE_ID
   const nonce = document.querySelector<HTMLMetaElement>('meta[name="dsh-style-nonce"]')?.content
   if (nonce) element.nonce = nonce
-  element.textContent = SHEET + toastCss
+  element.textContent = SHEET
   document.head.appendChild(element)
   return () => element.remove()
 }

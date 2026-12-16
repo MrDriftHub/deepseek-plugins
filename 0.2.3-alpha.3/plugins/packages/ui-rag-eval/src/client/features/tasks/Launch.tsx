@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { useDebounced, useQuery, useSearchPage, type Boot, type Mode, type Named, type Replay, type Run, type Sampling } from '../../shared/api'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useDebounced, useQuery, type Boot, type Mode, type Named, type Replay, type Run, type Sampling } from '../../shared/api'
 import { Icon, Search, Select } from '../../shared/Controls'
 import { useDialog, type DialogProps } from '../../shared/useDialog'
 import type { Key, Translate } from '../../shared/locales'
@@ -7,34 +7,21 @@ import type { Key, Translate } from '../../shared/locales'
 const strategies: Sampling[] = ['stratified', 'random', 'documents', 'specific', 'incremental', 'full']
 const modes: Mode[] = ['hybrid', 'vector', 'text']
 interface Choice extends Named { library: string; document?: string; count?: number }
-interface Options { items: Choice[]; total: number; page: number }
+interface Options { items: Choice[]; total: number; page: number; pageSize: number }
 
-function Picker({ t, strategy, libraryIds, picked, change, notify }: {
+interface PickerProps {
   t: Translate; strategy: 'specific' | 'documents'; libraryIds?: string[]; picked: Choice[]
   change(value: Choice[]): void; notify(key: Key): void
-}) {
+}
+
+function Picker(props: PickerProps) {
+  const { t, strategy, picked, change } = props
   const [text, setText] = useState('')
   const [only, setOnly] = useState(false)
-  const keyword = useDebounced(only ? '' : text, 180)
-  const [page, setPage] = useSearchPage(only ? text.trim() : keyword)
-  const pageSize = 5
+  const search = useDebounced(only ? '' : text, 180)
+  const keyword = only ? text.trim() : search
   const questions = strategy === 'specific'
-  const { data, previous, error } = useQuery<Options>(only ? null : {
-    action: 'candidates', strategy, libraryIds, keyword, page, pageSize,
-  })
-  useEffect(() => { if (error) notify(error) }, [error, notify])
-  const selected = new Set(picked.map(q => q.id))
-  const visible = only ? picked.filter(q => q.name.toLowerCase().includes(text.trim().toLowerCase())) : []
-  // This picker is keyed by strategy and library selection. Never carry
-  // results across scopes or allow actions on an outdated page.
-  const pending = !only && !error && (!data || keyword !== text.trim())
-  const result = data ?? previous
-  const total = only ? visible.length : result?.total ?? 0
-  const pages = Math.max(1, Math.ceil(total / pageSize))
-  const current = only ? Math.min(page, pages) : result?.page ?? 1
-  const items = only ? visible.slice((current - 1) * pageSize, current * pageSize)
-    : result?.items
-  const switchView = (pickedOnly: boolean) => { setOnly(pickedOnly); setText(''); setPage(1) }
+  const switchView = (pickedOnly: boolean) => { setOnly(pickedOnly); setText('') }
   return <section className="re-picks" aria-label={t(strategy)}>
     <div className="re-pick-tools" onKeyDown={e => {
       if (e.target instanceof HTMLInputElement) {
@@ -45,31 +32,56 @@ function Picker({ t, strategy, libraryIds, picked, change, notify }: {
       <Search label={t(questions ? 'searchQ' : 'searchDoc')} value={text} set={setText} t={t} />
       <button type="button" aria-pressed={only} disabled={!only && !picked.length}
         onClick={() => switchView(!only)}>{t(only ? 'showAll' : 'showPicked', { count: picked.length })}</button>
-      <button type="button" className="re-icon" aria-label={t('clear')} data-re-tip={t('clear')} disabled={!picked.length}
+      <button type="button" className="re-icon" aria-label={t('clearPicked')} data-re-tip={t('clearPicked')} disabled={!picked.length}
         onClick={() => { change([]); switchView(false) }}><Icon name="close" size={14} /></button>
     </div>
-    <div className="re-pick-list" aria-busy={pending}>
-      {items?.length ? items.map(item => <label key={item.id}
-        data-re-tip={pending ? undefined : [item.name, item.library, item.document].filter(Boolean).join(' · ')}>
-        <input type="checkbox" disabled={pending} checked={selected.has(item.id)} onChange={e => {
+    {keyword !== text.trim() ? <div className="re-pick-list" aria-busy="true">
+      <div className="re-bones" aria-label={t('loading')} />
+    </div> : <PickList key={JSON.stringify([only, keyword])} {...props} only={only} keyword={keyword}
+      change={items => {
+        if (only && !items.length) switchView(false)
+        change(items)
+      }} />}
+  </section>
+}
+
+// Each scope, search and view starts with its own scroll position and request.
+function PickList({ t, strategy, libraryIds, picked, change, notify, only, keyword }: PickerProps & {
+  only: boolean; keyword: string
+}) {
+  const [prefix, append] = useState<{ page: number; items: Choice[] }>({ page: 1, items: [] })
+  const [attempt, retry] = useState(0)
+  const { data, error } = useQuery<Options>(only ? null : {
+    action: 'candidates', strategy, libraryIds, keyword, page: prefix.page, pageSize: 50,
+  }, attempt)
+  const items = useMemo(() => {
+    if (only) return picked.filter(q => q.name.toLowerCase().includes(keyword.toLowerCase()))
+    if (!data) return prefix.items
+    // A question may move across a page boundary while the list is open.
+    return [...new Map([...prefix.items, ...data.items].map(item => [item.id, item])).values()]
+  }, [only, picked, keyword, prefix, data])
+  const selected = new Set(picked.map(q => q.id))
+  const pending = !only && !data && !error
+  return <div className="re-pick-list" role="group" aria-label={t(strategy)} aria-busy={pending}
+    tabIndex={0} onScroll={e => {
+      const el = e.currentTarget
+      if (data && data.page * data.pageSize < data.total && el.scrollHeight - el.scrollTop < 2 * el.clientHeight) {
+        append({ page: data.page + 1, items })
+      }
+    }}>
+      {items.map(item => <label key={item.id}
+        data-re-tip={[item.library, item.document].filter(Boolean).join(' · ')}>
+        <input type="checkbox" checked={selected.has(item.id)} onChange={e => {
           if (e.target.checked && picked.length >= 2000) { notify('pickLimit'); return }
-          if (!e.target.checked && picked.length === 1 && only) switchView(false)
           change(e.target.checked ? [...picked, item] : picked.filter(q => q.id !== item.id))
         }} />
         <span>{item.name}</span>
         {item.count != null && <small>{t('taskCount', { count: item.count })}</small>}
-      </label>) : error ? <small>{t(error)}</small> : !items ? <div className="re-bones" aria-label={t('loading')} />
-        : <small>{t('noMatch')}</small>}
-    </div>
-    <div className="re-pick-nav">
-      <small>{t('rows', { count: total })}</small>
-      <button type="button" className="re-icon" disabled={pending || current <= 1} aria-label={t('previous')}
-        onClick={() => setPage(current-1)}><Icon name="previous" /></button>
-      <small>{current} / {pages}</small>
-      <button type="button" className="re-icon" disabled={pending || current >= pages} aria-label={t('next')}
-        onClick={() => setPage(current+1)}><Icon name="next" /></button>
-    </div>
-  </section>
+      </label>)}
+      {error ? <small role="alert">{t(error)} <button type="button" onClick={() => retry(n => n + 1)}>{t('retryLoad')}</button></small>
+        : pending ? <div className="re-bones" aria-label={t('loading')} />
+        : !items.length && <small role="status">{t('noMatch')}</small>}
+  </div>
 }
 
 type Source = { task: Run; action: Replay }
@@ -120,7 +132,7 @@ export function Launch({ libraries, counts, config, source, ...props }: Boot & D
       <fieldset className="re-settings" disabled={busy}>
         <div className="re-field">
           <div className="re-scope-label">{t('scope')}{!source && <><small>{t('multi')}</small>
-            <small>{t('taskCount', { count })}</small></>}</div>
+            <small>{t('scopeCount', { count })}</small></>}</div>
           {source ? <input aria-label={t('scope')} data-re-tip={scopeName} value={scopeName} disabled /> :
             <Select label={t('scope')} value={selection?.[0] ?? ''} onChange={value => {
               select(ids => !value ? undefined : ids?.includes(value) ? ids.filter(item => item !== value) : [...(ids ?? []), value])

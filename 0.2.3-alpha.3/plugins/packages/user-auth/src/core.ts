@@ -28,11 +28,11 @@ const ROOT_USERNAME = 'root'
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
 const TOKEN_HASH = /^[0-9a-f]{64}$/
 /** The managed settings grant never confers platform operations. */
-const MEMBER_CAPABILITIES: readonly AuthCapability[] = ['system.self.access', 'feature.skills', 'feature.automation']
+const MEMBER_CAPABILITIES: readonly AuthCapability[] = ['system.self.access', 'feature.skills', 'feature.automation', 'feature.trajectory']
 const MEMBER_SETTINGS_CAPABILITIES: readonly AuthCapability[] = [...MEMBER_CAPABILITIES, 'feature.settings']
 const ADMIN_CAPABILITIES: readonly AuthCapability[] = [
   ...MEMBER_CAPABILITIES,
-  'feature.settings', 'feature.users', 'feature.plugins', 'feature.trajectory', 'feature.agents',
+  'feature.settings', 'feature.users', 'feature.plugins', 'feature.agents',
   'platform.settings.read', 'platform.settings.write', 'platform.users.read', 'platform.users.manage',
 ]
 

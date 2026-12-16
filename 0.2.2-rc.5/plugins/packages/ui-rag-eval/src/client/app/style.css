@@ -271,7 +271,7 @@
 .rag-eval .re-empty { flex: 1; display: grid; place-items: center; text-align: center; color: var(--muted); }
 .rag-eval .re-popup, .rag-eval .re-tooltip {
   position: fixed;
-  z-index: 1240;
+  z-index: 1040;
   max-width: min(560px, calc(100vw - 24px));
   max-height: 50vh;
   overflow: auto;
@@ -327,13 +327,11 @@
   line-height: 1.55;
   user-select: text;
 }
-.rag-eval .re-hint { max-width: min(360px, calc(100vw - 24px)); z-index: 1250; pointer-events: none; }
-/* Keep the shared toast above modal masks on clients without Popover support. */
-.rag-eval > .dsh-plugin-toast { z-index: 1300; }
+.rag-eval .re-hint { max-width: min(360px, calc(100vw - 24px)); z-index: 1050; pointer-events: none; }
 .rag-eval .re-shade {
   position: fixed;
   inset: 0;
-  z-index: 1220;
+  z-index: 1020;
   display: flex;
   justify-content: center;
   align-items: center;

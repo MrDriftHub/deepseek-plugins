@@ -2,8 +2,9 @@ import { useId, useLayoutEffect, useRef } from 'react'
 import type { MarketTranslate } from './locales.ts'
 
 /** Confirm a destructive skill action and return focus when it closes. */
-export function SkillRemovalDialog({ trigger, title, detail, confirm, busy, t, onClose, onConfirm }: {
+export function SkillRemovalDialog({ trigger, title, detail, error, confirm, busy, t, onClose, onConfirm }: {
   trigger: HTMLButtonElement; title: string; detail: string; confirm: string; busy: boolean; t: MarketTranslate
+  error?: string
   onClose(): void; onConfirm(): void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -27,6 +28,7 @@ export function SkillRemovalDialog({ trigger, title, detail, confirm, busy, t, o
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
     <h2 id={titleId}>{title}</h2>
     <p id={detailId}>{detail}</p>
+    {error && <p className="dsh-market-error" role="alert">{error}</p>}
     <div className="dsh-market-actions">
       <button ref={initial} className="dsh-market-button" type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
       <button className="dsh-market-button dsh-market-danger" type="button" disabled={busy} onClick={onConfirm}>{confirm}</button>

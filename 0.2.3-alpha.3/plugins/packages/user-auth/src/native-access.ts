@@ -205,17 +205,18 @@ const followOwnSession: RemoteAccessCondition<'session'> = ({ args, resource }) 
 
 // Client aliases are submitted under the registered name. These handlers
 // operate on the Agent already authorized by the session resource.
-const ownSessionCommands = new Set(['compact', 'feedback', 'goal', 'permission', 'plan'])
-
-const executeOwnSlashCommand: RemoteAccessCondition<'session'> = ({ args }) => {
+const slashCommandPolicy = (allowed: ReadonlySet<string>): RemoteAccessCondition<'session'> => ({ args }) => {
   if (args === undefined) return { kind: 'allow' }
   const { line, submittedAttachments } = args
   if (typeof line === 'string' && Array.isArray(submittedAttachments) && submittedAttachments.length === 0) {
     const command = /^\/([a-z][a-z0-9_-]*)(?=$|[\t\n\r ])/u.exec(line)?.[1]
-    if (command !== undefined && ownSessionCommands.has(command)) return { kind: 'allow' }
+    if (command !== undefined && allowed.has(command)) return { kind: 'allow' }
   }
   return { kind: 'deny', reason: 'unsupported-account-command' }
 }
+
+const executeOrdinarySlashCommand = slashCommandPolicy(new Set(['compact', 'feedback']))
+const executeOwnSlashCommand = slashCommandPolicy(new Set(['compact', 'feedback', 'goal', 'permission', 'plan']))
 
 const selectOwnAgentPreset: RemoteAccessCondition<'session'> = ({ args, resource }) => {
   if (args === undefined) return { kind: 'allow' }
@@ -291,7 +292,8 @@ export function apply(ctx: Context): void {
       }
       const agentPresets = (ctx.get(agentPresetsAvailability) as { version?: number } | undefined)?.version === 1
       if (agentPresets) bindings.push({ role: accountAgentPresetCatalog, resource: { kind: 'global' } })
-      const trajectoryAllowed = identity.authorization.role === 'admin' && identity.authorization.capabilities.includes('feature.trajectory')
+      // Availability only mounts the page. Live results require an owned session below.
+      const trajectoryAllowed = identity.authorization.capabilities.includes('feature.trajectory')
       if (trajectoryAllowed) bindings.push({ role: trajectoryEntry, resource: { kind: 'global' } })
       const attachmentScope = ctx.get(attachmentAuthority) as { version?: number; withPeer?: unknown } | undefined
       const attachments = ctx.get('attachments') as { accountScopedAttachments?: number } | undefined
@@ -322,18 +324,19 @@ export function apply(ctx: Context): void {
       }
       for (const id of sessionIds) {
         const resource = { kind: 'session' as const, id: id as SessionId }
+        const isOrdinary = sessions?.isOrdinarySession?.(identity.user.id, id)
         bindings.push({ role: ownedSession, resource })
         if (scopedWorkspaceWrites) bindings.push({ role: ownWorkspaceSessionChanges, resource })
         if (scopedCreate) bindings.push({ role: accountSessionCommands, resource },
           { role: accountSessionFollow, resource, condition: followOwnSession },
-          { role: ownSessionSlashCommands, resource, condition: executeOwnSlashCommand })
+          { role: ownSessionSlashCommands, resource, condition: isOrdinary ? executeOrdinarySlashCommand : executeOwnSlashCommand })
         if (scopedCreate && agentPresets) bindings.push({ role: ownSessionAgentPreset, resource, condition: selectOwnAgentPreset })
         if (trajectoryAllowed) bindings.push({ role: accountTrajectory, resource })
         if (scopedAttachments) bindings.push({ role: accountSessionAttachment, resource })
         if (scopedFileUpload) bindings.push({ role: accountSessionFileUpload, resource, condition: scopedBinaryUploadOnly })
         if (scopedFiles) bindings.push({ role: accountWorkspaceFiles, resource })
         if (scopedOffice) bindings.push({ role: accountOfficePreview, resource })
-        if (scopedTerminal && !sessions?.isOrdinarySession?.(identity.user.id, id)) {
+        if (scopedTerminal && !isOrdinary) {
           bindings.push({ role: accountSessionTerminal, resource })
         }
       }

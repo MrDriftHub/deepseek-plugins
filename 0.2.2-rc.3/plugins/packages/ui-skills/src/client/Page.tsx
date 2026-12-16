@@ -6,7 +6,7 @@ import { publishAllowed, type MarketListing, type MarketSkill } from '../contrac
 import { fetchMarket, failureKey, installSkill, removePublicSkill } from './api.ts'
 import type { MarketKey, NS } from './locales.ts'
 import { MarketSelect } from './MarketSelect.tsx'
-import { MarketToast, useMarketToast } from './MarketToast.tsx'
+import { useMarketToast } from './MarketToast.tsx'
 import { PersonalSkills, type PersonalFilter, type PersonalListing, type PersonalSort } from './PersonalSkills.tsx'
 import { PreviewDialog } from './PreviewDialog.tsx'
 import { SkillCard, SkillCardSkeletons } from './SkillCard.tsx'
@@ -73,9 +73,9 @@ export function MarketPage({ t }: PageProps) {
   const requests = useRef(new Map<string, AbortController>())
   const catalogRequest = useRef<AbortController>()
   const [preview, setPreview] = useState<CardTarget>()
-  const [remove, setRemove] = useState<CardTarget>()
+  const [remove, setRemove] = useState<CardTarget & { error?: MarketKey }>()
   const [removing, setRemoving] = useState(false)
-  const [notice, setNotice] = useMarketToast()
+  const [toast, setNotice] = useMarketToast(t)
 
   function selectView(next: View) {
     setView(next)
@@ -166,6 +166,7 @@ export function MarketPage({ t }: PageProps) {
     const { id } = remove.item
     const controller = new AbortController()
     requests.current.set(id, controller)
+    setRemove({ ...remove, error: undefined })
     setRemoving(true)
     setNotice(undefined)
     try {
@@ -180,8 +181,10 @@ export function MarketPage({ t }: PageProps) {
     } catch (error) {
       if (controller.signal.aborted) return
       const key = failureKey(error, 'deleteFailed')
-      setNotice({ key, error: true })
-      if (key === 'missing') {
+      if (key !== 'missing') {
+        setRemove({ ...remove, error: key })
+      } else {
+        setNotice({ key, error: true })
         setRemove(undefined)
         setReload(value => value + 1)
       }
@@ -256,10 +259,10 @@ export function MarketPage({ t }: PageProps) {
         listing={personalListing} setListing={setPersonalListing} filter={personalFilter} sort={personalSort} refreshGeneration={personalVisits + installGeneration}
         t={t} onNotice={setNotice} />}
     </div>
-    <MarketToast notice={notice} t={t} />
+    {toast}
     {preview && listing.status === 'ready' && <PreviewDialog key={preview.item.id} item={preview.item} trigger={preview.trigger} t={t} onClose={() => setPreview(undefined)} />}
     {remove && <SkillRemovalDialog trigger={remove.trigger} title={t('confirmDelete', { name: remove.item.name })}
-      detail={t('deleteDetail')} confirm={t(removing ? 'deleting' : 'delete')} busy={removing}
+      error={remove.error && t(remove.error)} detail={t('deleteDetail')} confirm={t(removing ? 'deleting' : 'delete')} busy={removing}
       t={t} onClose={() => setRemove(undefined)} onConfirm={() => { void deletePublication() }} />}
     {upload && canPublish && <UploadDialog trigger={upload} t={t} onClose={() => setUpload(undefined)} onPublished={() => {
       setUpload(undefined)

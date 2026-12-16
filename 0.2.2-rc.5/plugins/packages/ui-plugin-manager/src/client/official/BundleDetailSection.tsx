@@ -1,7 +1,6 @@
 /** A bundle's long description on its page: the Markdown document the Host reads for it. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Toast } from '../../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular, DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { bundleDetailKey, type BundleDetailFailure, type BundleDetailsState } from './detail-store.ts'
 
@@ -31,7 +30,7 @@ export interface BundleDetailSectionProps {
 
 function DetailFailure({ text }: { readonly text: string }): ReactNode {
   const [dismissed, setDismissed] = useState(false)
-  return dismissed ? null : <Toast text={text} tone="error" onDone={() => { setDismissed(true) }} />
+  return dismissed ? null : <Toast text={text} icon={<IconWarningOutlineRegular />} onDone={() => { setDismissed(true) }} />
 }
 
 /**

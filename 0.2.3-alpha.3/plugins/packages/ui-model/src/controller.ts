@@ -1,5 +1,6 @@
 /** Short-lived official LLM compositions for metadata, validation, discovery and actual probes. */
 import { isDeepStrictEqual } from 'node:util'
+import { emptyCatalog, omitEmptyRoutes } from './catalog.js'
 import { DEEPSEEK_PROVIDER } from './identity.js'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { BlockAssembler, ReasoningEffortId, type GenerateOptions, type LlmModelDiscoveryRequest, type RequestUserInput, type StreamChunk, type TextBlock } from '@deepseek-ai/dsh-llm'
@@ -12,6 +13,7 @@ import { ConfigurationError, object, values, type SecretReader, type Values } fr
 import { deepSeekOptions, effective, failure, formSchema, materializedSections, namespaces, only, parseInput, symbolicReferences, type ModelConfiguration } from './types.js'
 import { endpoint, providerModels, setupProviderBaseURL, setupProviderProtocol } from './model-provider-catalog.js'
 import { discoverEndpointModels } from './endpoint-models.js'
+import { applyPolicy, discoverOllama, ollamaDirectory, ollamaPolicies, ollamaRoute, prepareOllama, validateOllama } from './ollama.js'
 
 /** No writes, OAuth grants, or process-environment fallback in a setup operation. */
 class ReadCredentials extends CredentialProvider {
@@ -28,9 +30,10 @@ class ReadCredentials extends CredentialProvider {
 }
 export async function mountOfficialModels(ctx: Context, configuration: ModelConfiguration, reader: SecretReader, options: { catalog?: boolean; strict?: boolean } = {}): Promise<void> {
   ctx.provide('launchEnvironment', createLaunchEnvironmentSnapshot([]))
-  new ReadCredentials(ctx, reader)
-  if (ctx.get('llm') === undefined) await ctx.plugin(LlmRuntime).await()
   const sections = materializedSections(configuration)
+  if (!options.catalog) omitEmptyRoutes(sections)
+  new ReadCredentials(ctx, prepareOllama(sections, reader))
+  if (ctx.get('llm') === undefined) await ctx.plugin(LlmRuntime).await()
   if (sections['llm-deepseek'] || options.catalog) {
     await ctx.plugin(DeepSeekAuth).await()
     await ctx.plugin(DeepSeek, sections['llm-deepseek']).await()
@@ -74,8 +77,9 @@ export async function* streamConfiguredPrompt(configuration: ModelConfiguration,
         || !(await ctx.llm.listModels(provider)).some(entry => entry.id === model)) throw failure('MODEL_ROUTE_UNAVAILABLE')
       signal.throwIfAborted()
       const messages = request.messages.map(message => ({ role: message.role, content: message.content.map(({ text }) => ({ type: 'text' as const, text })) }))
-      for await (const chunk of ctx.llm.stream({ provider, model, messages, system, maxTokens, temperature, signal,
-        ...(reasoningEffort ? { reasoningEffort: ReasoningEffortId(reasoningEffort) } : {}) })) {
+      const policy = ollamaPolicies(configuration.sections)(provider, model)
+      for await (const chunk of ctx.llm.stream(applyPolicy({ provider, model, messages, system, maxTokens, temperature, signal,
+        ...(reasoningEffort ? { reasoningEffort: ReasoningEffortId(reasoningEffort) } : {}) }, policy))) {
         signal.throwIfAborted()
         if (chunk.type === 'text-delta') yield chunk
         if (chunk.type === 'finish') {
@@ -102,11 +106,15 @@ export async function describeModels(configuration: ModelConfiguration, reader: 
     const credentials: Record<string, { configured: boolean; writable: boolean }> = {}
     for (const ref of symbolicReferences(configuration.sections)) credentials[ref] = { configured: !!(configuration.credentialRefs[ref] && await reader.resolveSecret(configuration.credentialRefs[ref]!)), writable: true }
     const views = namespaces.map(ns => ({ ns, schema: formSchema(ns), value: effective(ns, configuration.sections[ns] ?? {}), base: effective(ns, {}), user: configuration.sections[ns] ?? {}, autoGenerate: false, applies: 'live', secrets: [], revision: 0 }))
-    const configurableProviders = ctx.llm.listConfigurableProviders().filter(entry => entry.provider !== 'deepseek-account')
+    const ollama = ollamaDirectory(ollamaRoute(configuration.sections))
+    const others = ctx.llm.listConfigurableProviders().filter(entry => entry.provider !== 'deepseek-account' && entry.provider !== ollama.provider)
       .map(entry => entry.provider === DEEPSEEK_PROVIDER
         ? { ...entry, settingsNs: 'llm-deepseek', defaultBaseURL: entry.defaultBaseURL ?? deepSeekOptions(configuration.sections['llm-deepseek'] ?? {}).baseURL }
         : { ...entry, setupProtocol: setupProviderProtocol(entry.provider), defaultBaseURL: setupProviderBaseURL(entry.provider) ?? entry.defaultBaseURL,
           setupProtocolMixed: new Set(providerModels(entry.provider).map(model => model.api)).size > 1 })
+    const profiles = configuration.sections['llm-pi-ai']?.providers
+    const configurableProviders = [...others.map(entry => entry.error && object(profiles) && emptyCatalog(profiles[entry.provider])
+      ? { ...entry, error: undefined } : entry), ollama]
     return values(JSON.parse(JSON.stringify({ providers: ctx.llm.listProviders().filter(entry => entry.id !== 'deepseek-account'), configurableProviders, namespaces: views, credentials })))
   }, { catalog: true, strict: false })
 }
@@ -140,6 +148,11 @@ export async function discoverModels(
     if (ns !== 'llm-deepseek' && ns !== 'llm-pi-ai') throw failure('MODEL_DISCOVERY_UNSUPPORTED')
     const profile = discoveryProfile(configuration, ns, parsed.provider)
     const base = parsed.baseURL?.trim() || profile.baseURL
+    // Local Ollama lists through its own metadata API, even before a
+    // profile exists. It must never resolve another route's saved key.
+    if (ns === 'llm-pi-ai' && parsed.provider === ollamaRoute(configuration.sections)) {
+      return values({ models: await discoverOllama(base, signal) })
+    }
     if (!base) throw failure('MODEL_URL_INVALID')
     const url = new URL(endpoint(base))
     let key = parsed.apiKey?.trim()
@@ -175,6 +188,7 @@ export async function probeModels(configuration: ModelConfiguration, reader: Sec
   if (!routes.size) throw failure('MODEL_CONFIGURATION_REQUIRED')
   const prior = previous && configuredRoutes(previous)
   const changes = [...routes].filter(([provider, profile]) => {
+    if (emptyCatalog(profile)) return false
     const ref = typeof profile.apiKeyEnv === 'string' ? profile.apiKeyEnv : undefined
     return !isDeepStrictEqual(profile, prior?.get(provider))
       || (ref !== undefined && configuration.credentialRefs[ref] !== previous?.credentialRefs[ref])
@@ -187,6 +201,8 @@ export async function probeModels(configuration: ModelConfiguration, reader: Sec
         const ref = configuration.credentialRefs[profile.apiKeyEnv]
         if (!ref || !await reader.resolveSecret(ref)) throw failure('MODEL_KEY_REQUIRED')
       }
+      const local = provider === ollamaRoute(configuration.sections)
+      if (local) await validateOllama(profile, signal)
       const configured = Array.isArray(profile.models)
         ? profile.models.flatMap(model => object(model) && typeof model.id === 'string' ? [model.id] : []) : []
       const models = configured.length ? configured : (await ctx.llm.listModels(provider)).slice(0, 1).map(model => model.id)
@@ -194,6 +210,9 @@ export async function probeModels(configuration: ModelConfiguration, reader: Sec
       for (const model of models) {
         // Disable optional reasoning before asking for a short connectivity reply.
         const info = await ctx.llm.resolveModelInfo(provider, model, signal)
+        // Saving several local models must not load them all into VRAM.
+        // The explicit probe action still checks generation end to end.
+        if (local && previous) continue
         const reasoningEffort = info.reasoning?.efforts.find(effort => effort.id === 'off')?.id
         const assembler = new BlockAssembler()
         for await (const chunk of ctx.llm.stream({ provider, model, messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK.' }] }], ...(reasoningEffort ? { reasoningEffort } : {}), maxTokens: 128, signal })) assembler.push(chunk)

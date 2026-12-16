@@ -1,5 +1,7 @@
+import type { ConnectionPrompt, PromptSettings } from '../../prompt.js'
+
 export type SslMode = 'disable' | 'require' | 'verify-full'
-export interface ConnectionConfig {
+export interface ConnectionConfig extends Partial<ConnectionPrompt> {
   id: string; host?: string; port?: number; user?: string; database?: string
   password?: string; hasPassword?: boolean; tables?: string[]; enabled?: boolean
   sslMode?: SslMode; sslCa?: string
@@ -24,17 +26,21 @@ async function request<T>(path: string, method: string, body?: unknown, signal?:
   if (!res.ok || value.ok === false) throw new Error(typeof value.error === 'string' ? value.error : `HTTP ${res.status}`)
   return value as T
 }
-/** 面板可编辑的提示词设置。 */
-export interface PromptSettings {
-  glossary: string
-  rules: string
+function patchConnection<T extends Pick<ConnectionConfig, 'tables' | 'businessDescription' | 'usageGuide' | 'enabled'>>(
+  id: string, patch: T, signal?: AbortSignal,
+) {
+  return request<T>(`/connections/${encodeURIComponent(id)}`, 'PATCH', patch, signal)
 }
 
 export const api = {
   listConnections: (signal?: AbortSignal) => request<{ connections: ConnectionConfig[] }>('/connections', 'GET', undefined, signal),
   saveConnection: (conn: ConnectionConfig, create = false) => request('/connections', 'POST', { ...conn, create }),
   saveScope: (id: string, tables: string[], signal?: AbortSignal) =>
-    request<{ tables: string[] }>(`/connections/${encodeURIComponent(id)}`, 'PATCH', { tables }, signal),
+    patchConnection(id, { tables }, signal),
+  saveConnectionPrompt: (id: string, prompt: ConnectionPrompt, signal?: AbortSignal) =>
+    patchConnection(id, prompt, signal),
+  setEnabled: (id: string, enabled: boolean, signal?: AbortSignal) =>
+    patchConnection(id, { enabled }, signal),
   deleteConnection: (id: string) => request(`/connections/${encodeURIComponent(id)}`, 'DELETE'),
   testConnection: (conn: ConnectionConfig, signal?: AbortSignal) => request<{ elapsedMs: number }>('/test', 'POST', conn, signal),
   schema: (connectionId: string, signal?: AbortSignal) => request<QueryResult>('/schema', 'POST', { connectionId, all: true }, signal),
@@ -42,6 +48,6 @@ export const api = {
   describe: (connectionId: string, table: string, signal?: AbortSignal) => request<QueryResult>('/describe', 'POST', { connectionId, table }, signal),
   preview: (connectionId: string, table: string, signal?: AbortSignal) => request<QueryResult>('/preview', 'POST', { connectionId, table }, signal),
   query: (connectionId: string, sql: string, signal?: AbortSignal) => request<QueryResult>('/query', 'POST', { connectionId, sql }, signal),
-  getPrompt: (signal?: AbortSignal) => request<{ prompt: PromptSettings }>('/prompt', 'GET', undefined, signal),
-  savePrompt: (prompt: PromptSettings) => request<{ ok: boolean; prompt: PromptSettings }>('/prompt', 'PUT', { prompt }),
+  getPrompt: (signal?: AbortSignal) => request<{ prompt: PromptSettings; defaults: PromptSettings }>('/prompt', 'GET', undefined, signal),
+  savePrompt: (prompt: PromptSettings, signal?: AbortSignal) => request<{ ok: boolean; prompt: PromptSettings }>('/prompt', 'PUT', { prompt }, signal),
 }

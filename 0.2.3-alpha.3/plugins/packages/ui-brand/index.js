@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs'
 export const inject = ['webServer']
 
 const appearance = JSON.parse(readFileSync(new URL('./appearance.json', import.meta.url), 'utf8'))
+const manifestColor = appearance.background?.color ?? appearance.colors.surface
 const title = appearance.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const manifest = Buffer.from(JSON.stringify({
   name: appearance.name, short_name: appearance.name, start_url: '/', scope: '/', display: 'standalone',
-  background_color: appearance.background.color, theme_color: appearance.background.color,
+  background_color: manifestColor, theme_color: manifestColor,
   icons: [
     { src: '/fangxu/icon-192.png', sizes: '192x192', type: 'image/png' },
     { src: '/fangxu/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -22,6 +23,7 @@ const resources = [
   ['landscape.png', 'image/png'],
   ['landscape-motion.webp', 'image/webp'],
   ['peaks.png', 'image/png'],
+  ['peaks-motion.webp', 'image/webp'],
   ['icon-192.png', 'image/png'],
   ['icon-512.png', 'image/png'],
   ['apple-touch-icon.png', 'image/png'],
@@ -72,9 +74,9 @@ export function apply(ctx) {
   // auth dependency, form access or client code runs before sign-in.
   const { version, name, icon, touchIcon, colors, background, visual, providers } = appearance
   ctx.on('user-auth/brand', put => put({ version, name, icon, touchIcon }))
-  ctx.on('user-auth/background', put => put({ version, ...background }))
+  if (background) ctx.on('user-auth/background', put => put({ version, ...background }))
   ctx.on('user-auth/palette', put => put({ version, colors: { ...colors } }))
-  ctx.on('user-auth/visual', put => put({ version, ...visual }))
+  if (visual) ctx.on('user-auth/visual', put => put({ version, ...visual }))
   if (providers) ctx.on('user-auth/providers', put => put({ version, items: structuredClone(providers) }))
   ctx.effect(() => ctx.webServer.tapIndex(brandIndex), 'ui-brand: Web shell metadata')
 }

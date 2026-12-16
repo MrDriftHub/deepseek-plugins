@@ -1,6 +1,6 @@
 {
     "name":  "dsh-plugin-persistence-postgres",
-    "version":  "0.2.3-alpha.3-0.0.29",
+    "version":  "0.2.3-alpha.3-0.0.30",
     "description":  "PostgreSQL persistence for DSH application data and session events",
     "private":  true,
     "type":  "module",
@@ -25,7 +25,6 @@
                     "./package.json":  "./package.json",
                     "./version":  "./version",
                     "./cordis.patch.yml":  "./lib/cordis.patch.yml",
-                    "./desktop-env.example.ps1":  "./desktop-env.example.ps1",
                     "./locale/*.json":  "./locale/*.json",
                     "./icon":  "./icon.svg",
                     "./storage/locale/*.json":  "./locale/storage/*.json",
@@ -40,7 +39,6 @@
                   "lib/internal/*.d.ts",
                   "version",
                   "lib/cordis.patch.yml",
-                  "desktop-env.example.ps1",
                   "locale",
                   "icon.svg",
                   "README.md",
@@ -57,7 +55,7 @@
                     "check":  "node scripts/build.mjs --check",
                     "test":  "node scripts/build.mjs \u0026\u0026 node --test tests/*.test.mjs",
                     "test:host":  "node scripts/build.mjs \u0026\u0026 node --test tests/host.test.mjs",
-                    "pack":  "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+                    "pack":  "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
                 },
     "dependencies":  {
                          "pg":  "8.23.1"

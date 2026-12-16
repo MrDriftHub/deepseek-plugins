@@ -117,11 +117,11 @@ function namespacedCss() {
       if (!source.endsWith('.module.css') || importer === undefined) return null
       let file = resolve(dirname(importer), source)
       if (!existsSync(file)) file = file.replace(`${sep}lib${sep}types${sep}`, `${sep}src${sep}`)
-      return `\0dsh-css:${file}.mjs`
+      return `\0dsh-css:${relative(root, file).split(sep).join('/')}.mjs`
     },
     async load(id) {
       if (!id.startsWith('\0dsh-css:')) return null
-      const file = id.slice('\0dsh-css:'.length, -'.mjs'.length)
+      const file = resolve(root, id.slice('\0dsh-css:'.length, -'.mjs'.length))
       const result = lightning.transform({ filename: file, code: await readFile(file), cssModules: { pattern: 'trajectory_[hash]_[local]' }, minify: true })
       const classes = Object.fromEntries(Object.entries(result.exports ?? {})
         .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)

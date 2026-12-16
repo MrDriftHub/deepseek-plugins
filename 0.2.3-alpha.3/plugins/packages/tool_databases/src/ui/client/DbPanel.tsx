@@ -1,12 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Button, IconWarningOutlineRegular, SegmentedTabs, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import { api, type ConnectionConfig, type PromptSettings } from './api.js'
+import { IconWarningOutlineRegular, SegmentedTabs, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { api, type ConnectionConfig } from './api.js'
+import type { ConnectionPrompt, PromptSettings } from '../../prompt.js'
+import { ConnectionSettings, PromptDialog } from './PromptSettings.js'
 import { ConnectionLanding } from './ConnectionLanding.js'
 import { DbHeader } from './DbHeader.js'
 import { DbResultSection } from './DbResultSection.js'
 import { DbToast } from './DbToast.js'
 import { connectionEndpoint, connectionName, createConnectionId } from './DbPanelParts.js'
-import { ConfirmDialog, ConnectionDialog, PromptDialog } from './DbDialogs.js'
+import { ConfirmDialog, ConnectionDialog } from './DbDialogs.js'
 import { TableCatalogSection } from './TableCatalogSection.js'
 import { FunctionCatalogSection } from './FunctionCatalogSection.js'
 import { functionItems, tableItems, useCatalog } from './useCatalog.js'
@@ -19,11 +21,11 @@ type Feedback = { tone: 'ok' | 'error'; text: string }
 const detailLabels = [
   ['tables', '表与视图'],
   ['functions', '函数与存储过程'],
-  ['settings', '连接设置'],
+  ['settings', '设置'],
 ] as const
 type DetailTab = typeof detailLabels[number][0]
 
-export function DbPanel() {
+export function DbPanel({ canWrite }: { canWrite: boolean }) {
   const [connections, setConnections] = useState<ConnectionConfig[]>([])
   const [connectionStatus, setConnectionStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [view, setView] = useState<'connections' | 'detail'>('connections')
@@ -36,7 +38,7 @@ export function DbPanel() {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [connectionFeedback, setConnectionFeedback] = useState<Feedback | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<ConnectionConfig | null>(null)
-  const [promptDraft, setPromptDraft] = useState<PromptSettings>({ glossary: '', rules: '' })
+  const [showInfo, setShowInfo] = useState(false)
   const [promptOpen, setPromptOpen] = useState(false)
   const active = useRef<AbortController | null>(null)
   const contentRef = useRef<HTMLElement | null>(null)
@@ -85,25 +87,23 @@ export function DbPanel() {
     if (functionState?.truncated) setConnectionFeedback({ tone: 'error', text: '函数目录仅显示部分结果' })
   }, [functionState])
 
-  // 提示词是全局设置，与选中哪条连接无关，挂载时读一次
-  useEffect(() => {
-    const controller = new AbortController()
-    void api.getPrompt(controller.signal)
-      .then(res => { if (!controller.signal.aborted) setPromptDraft(res.prompt) })
-      .catch(error => {
-        if (!controller.signal.aborted) setFeedback({ tone: 'error', text: error instanceof Error ? error.message : String(error) })
-      })
-    return () => controller.abort()
-  }, [])
-
-  async function savePrompt(): Promise<boolean> {
-    const ok = await run('保存提示词', async () => {
-      const res = await api.savePrompt(promptDraft)
-      setPromptDraft(res.prompt)
-      setFeedback({ tone: 'ok', text: '提示词已保存，下一轮对话生效' })
-    })
+  async function savePrompt(draft: PromptSettings) {
+    const ok = await run('保存提示词', async signal => {
+      await api.savePrompt(draft, signal)
+      if (!signal.aborted) setConnectionFeedback({ tone: 'ok', text: '保存成功' })
+    }, '保存失败')
     if (ok) setPromptOpen(false)
-    return ok
+  }
+
+  function saveConnectionPrompt(draft: ConnectionPrompt) {
+    if (!detail) return Promise.resolve(false)
+    const id = detail.id
+    return run('保存使用指引', async signal => {
+      const { businessDescription, usageGuide } = await api.saveConnectionPrompt(id, draft, signal)
+      if (signal.aborted) return
+      setConnections(current => current.map(item => item.id === id ? { ...item, businessDescription, usageGuide } : item))
+      setConnectionFeedback({ tone: 'ok', text: '保存成功' })
+    }, '保存失败')
   }
 
   function createConnection() {
@@ -120,13 +120,18 @@ export function DbPanel() {
   }
   function openConnection(id: string) {
     tabScroll.current = { tables: 0, functions: 0, settings: 0 }
+    setShowInfo(false)
     setDetailTab('tables')
     setSelectedId(id)
     setView('detail')
     setFeedback(null)
     setConnectionFeedback(null)
   }
-  function backToConnections() {
+  function back() {
+    if (detailTab === 'settings' && showInfo) {
+      setShowInfo(false)
+      return
+    }
     setInspected(null)
     setView('connections')
   }
@@ -204,8 +209,9 @@ export function DbPanel() {
 
   function toggleConnectionEnabled(conn: ConnectionConfig, nextEnabled: boolean) {
     void run(nextEnabled ? '启用连接' : '禁用连接', async signal => {
-      await api.saveConnection({ ...conn, enabled: nextEnabled })
-      await reload(conn.id, signal)
+      const { enabled } = await api.setEnabled(conn.id, nextEnabled, signal)
+      if (signal.aborted) return
+      setConnections(current => current.map(item => item.id === conn.id ? { ...item, enabled } : item))
       setConnectionFeedback({ tone: 'ok', text: nextEnabled ? '启用成功' : '禁用成功' })
     }, nextEnabled ? '启用失败' : '禁用失败')
   }
@@ -220,11 +226,11 @@ export function DbPanel() {
     if (view !== 'detail') return
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== 'Escape' || inspected !== null || editing !== null || promptOpen || deleteTarget !== null) return
-      backToConnections()
+      back()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [view, inspected, editing, promptOpen, deleteTarget])
+  }, [view, inspected, editing, promptOpen, deleteTarget, showInfo, detailTab])
   useEffect(() => {
     if (feedback === null || editing !== null || promptOpen || deleteTarget !== null) return
     const timer = window.setTimeout(() => setFeedback(null), feedback.tone === 'error' ? 6000 : 3500)
@@ -237,7 +243,8 @@ export function DbPanel() {
       busy={busy}
       refreshDisabled={connectionStatus === 'loading'}
       backRef={backRef}
-      onBack={backToConnections}
+      onBack={back}
+      backLabel={detailTab === 'settings' && showInfo ? '返回设置' : '返回连接列表'}
       onCreate={createConnection}
       onPrompt={() => { setPromptOpen(true); setFeedback(null) }}
       onRefresh={() => { void run('刷新连接', signal => reload(undefined, signal), '刷新连接失败') }}
@@ -257,34 +264,12 @@ export function DbPanel() {
               loaded={functionState?.items != null} loading={!functionState || functionState.status === 'loading'}
               error={functionState?.status === 'error'} busy={busy} onRefresh={functions.refresh} />
           </div>
-          <div hidden={detailTab !== 'settings'} id={`${detailId}-settings-panel`} role="tabpanel" aria-labelledby={`${detailId}-settings`}>
-            <section className="dshDbConnectionSettings" aria-labelledby={`${detailId}-connection-info`}>
-              <div className="dshDbSettingsHeading">
-                <h2 id={`${detailId}-connection-info`}>连接信息</h2>
-                <div className="dshDbConnectionSettingActions">
-                  <Button variant="outline" className="dshDbSettingsTest" disabled={!!busy} onClick={() => test(detail)}>
-                    {busy === '测试连接' ? '测试中…' : '测试'}
-                  </Button>
-                  <Button variant="primary" disabled={!!busy} onClick={() => editConnection(detail)}>编辑</Button>
-                </div>
-              </div>
-              <dl>
-                <div><dt>主机</dt><dd>{detail.host ?? 'localhost'}</dd></div>
-                <div><dt>端口</dt><dd>{detail.port ?? 5432}</dd></div>
-                <div><dt>用户名</dt><dd>{detail.user}</dd></div>
-                <div><dt>数据库名</dt><dd>{detail.database}</dd></div>
-              </dl>
-              <div className="dshDbSettingsRow dshDbSettingsAccess">
-                <span>允许模型使用此连接</span>
-                <Switch label="允许模型使用此连接" checked={detail.enabled !== false} disabled={!!busy}
-                  onChange={enabled => toggleConnectionEnabled(detail, enabled)} />
-              </div>
-              <div className="dshDbSettingsRow dshDbSettingsRemoval">
-                <span>删除连接</span>
-                <Button variant="outline" className="dshDbSettingsDelete" disabled={!!busy}
-                  onClick={() => { setFeedback(null); setDeleteTarget(detail) }}>删除</Button>
-              </div>
-            </section>
+          <div className="dshDbSettingsPanel" hidden={detailTab !== 'settings'} id={`${detailId}-settings-panel`} role="tabpanel" aria-labelledby={`${detailId}-settings`}>
+            <ConnectionSettings key={detail.id} connection={detail} busy={busy} canWrite={canWrite}
+              showInfo={showInfo} onShowInfo={setShowInfo}
+              onTest={() => test(detail)} onEdit={() => editConnection(detail)}
+              onDelete={() => { setFeedback(null); setDeleteTarget(detail) }}
+              onToggle={enabled => toggleConnectionEnabled(detail, enabled)} onSave={saveConnectionPrompt} />
           </div>
         </> : <ConnectionLanding
           connections={connections}
@@ -327,14 +312,8 @@ export function DbPanel() {
       onConfirm={() => { if (deleteTarget !== null) removeConnection(deleteTarget) }}
     />
 
-    {promptOpen && <PromptDialog
-      draft={promptDraft}
-      busy={busy}
-      error={feedback?.tone === 'error' ? feedback.text : null}
-      onChange={setPromptDraft}
-      onClose={() => setPromptOpen(false)}
-      onSave={() => void savePrompt()}
-    />}
+    {promptOpen && <PromptDialog busy={busy} canWrite={canWrite}
+      onClose={() => setPromptOpen(false)} onSave={savePrompt} />}
 
     {editing && <ConnectionDialog
       editing={editing}

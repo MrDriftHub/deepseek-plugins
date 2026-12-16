@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { attachBusinessDatabase, databaseSchema } from './storage/business-database.js'
 import { DomainChunks } from './storage/domain-chunks.js'
 import { PostgresChunks } from './storage/postgres-chunks.js'
 import { PostgresCatalog, legacyDocuments } from './storage/postgres-catalog.js'
 import { DOCUMENT_LIMIT, documentTypes, unsupportedFormat } from './imports/formats.js'
+import { RagError, choice, requireValue, string } from './validation.js'
 
-export class RagError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
+export { RagError, choice, requireValue, string }
 // Carry the innermost failing operation through nested import and index steps.
 export class ImportFailure extends RagError {}
 export function importFailure(stage, error) {
@@ -19,21 +16,6 @@ export function importFailure(stage, error) {
   const failure = new ImportFailure(error instanceof RagError ? error.status : 503, stage + '失败' + detail)
   failure.stage = stage
   return failure
-}
-export function requireValue(ok, status, message) {
-  if (!ok) throw new RagError(status, message)
-}
-export function string(value, max, label) {
-  requireValue(
-    typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max,
-    400,
-    '请检查' + label,
-  )
-  return value.trim()
-}
-export function choice(value, options, label) {
-  requireValue(options.includes(value), 400, '请检查' + label)
-  return value
 }
 export const visibilityOf = (value) => choice(value, ['private', 'public'], '可见范围')
 export const ownerOf = (record) => record.ownerId ?? record.authorId
@@ -176,11 +158,26 @@ const rerankSchema = z.object({
 export const promptSchema = z.object({
   text: z.string().max(4000).regex(/^[^\0]*$/).trim(),
 })
+const modelFields = z.object({
+  address: word,
+  model: word,
+  dimension: z.number(),
+  profile: word.optional(),
+  secret: word,
+})
+export const embeddingModelSchema = z.discriminatedUnion('provider', [
+  modelFields.extend({
+    provider: z.literal('openai'),
+    // LangChain JS accepts text directly. Keep this policy local to the plugin.
+    check_embedding_ctx_length: z.literal(false).default(false),
+  }),
+  modelFields.extend({ provider: z.literal('ollama') }),
+])
 export const defaults = {
   prompt: { text: '' },
   chunking: defaultChunking,
   rerank: defaultRerank,
-  model: { provider: 'openai', address: '', model: '', dimension: 0, secret: '' },
+  model: embeddingModelSchema.parse({ provider: 'openai', address: '', model: '', dimension: 0, secret: '' }),
   store: { engine: 'pgvector', address: '', index: 'hnsw', metric: 'cosine', secret: '' },
   retrieval: {
     mode: 'hybrid',
@@ -193,6 +190,8 @@ export const defaults = {
   },
 }
 const settings = z.object({
+  database: databaseSchema,
+  originalStorage: z.enum(['managed', 'ssh']).optional(),
   prompt: promptSchema.default(defaults.prompt),
   chunking: chunkingSchema.default(defaultChunking),
   rerank: rerankSchema.default(defaultRerank),
@@ -201,14 +200,7 @@ const settings = z.object({
   catalogStorage: z.literal('postgres').optional(),
   routeToken: id.optional(),
   revision: word,
-  model: z.object({
-    provider: z.enum(['openai', 'ollama']),
-    address: word,
-    model: word,
-    dimension: z.number(),
-    profile: word.optional(),
-    secret: word,
-  }),
+  model: embeddingModelSchema,
   store: z.object({
     engine: word,
     address: word,
@@ -228,7 +220,7 @@ const settings = z.object({
     vectorWeight: z.number().min(0).max(100).default(50),
   }),
 })
-export async function openRepository(storage, database) {
+export async function openRepository(storage, database, credentials) {
   const domain = await storage.open({
     name: 'ui_rag',
     version: 1,
@@ -267,7 +259,7 @@ export async function openRepository(storage, database) {
       chunks = new PostgresChunks(database, space)
       if (!(await chunks.matchesDomain(routeToken))) {
         await domain.close()
-        return openRepository(storage)
+        return openRepository(storage, undefined, credentials)
       }
       if (config.chunkStorage) {
         await chunks.checkTables()
@@ -286,7 +278,7 @@ export async function openRepository(storage, database) {
       if (!config.namespace) await domain.global.set({ ...config, namespace: space })
       chunks = new DomainChunks(domain.table('chunks'))
     }
-    return {
+    const repo = {
       settings: domain.global,
       metadata,
       libraries: metadata?.libraries ?? domain.table('libraries'),
@@ -301,6 +293,8 @@ export async function openRepository(storage, database) {
         await domain.close()
       },
     }
+    await attachBusinessDatabase(repo, credentials, library, doc, WriteQueue)
+    return repo
   } catch (e) {
     await domain.close()
     throw e

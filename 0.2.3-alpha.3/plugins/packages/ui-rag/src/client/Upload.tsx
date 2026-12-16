@@ -240,6 +240,7 @@ export function QueueDialog({ queue, api, notify, toast, close, refreshed, queue
     }
   }
   return <Modal title="上传队列" detail={queue.jobs.length + ' 个文件'} className="uir-queue-dialog" close={close}>
+    {toast}
     <div className="uir-queue-scroll" tabIndex={0} role="region" aria-label="队列文件">
       <table className="uir-queue-table">
         <colgroup><col className="uir-q-name" /><col className="uir-q-source" /><col className="uir-q-status" /><col className="uir-q-action" /></colgroup>
@@ -258,6 +259,5 @@ export function QueueDialog({ queue, api, notify, toast, close, refreshed, queue
       </table>
       {!queue.jobs.length && <p className="uir-queue-empty">暂无上传任务</p>}
     </div>
-    {toast}
   </Modal>
 }

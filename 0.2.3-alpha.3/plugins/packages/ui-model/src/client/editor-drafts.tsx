@@ -4,6 +4,7 @@ import type { RefObject } from 'react'
 
 export interface EditorDraft {
   dirty: boolean
+  applyOnSave?: boolean
   busy: boolean
   canApply: boolean
   validationMessage?: string
@@ -12,10 +13,13 @@ export interface EditorDraft {
 }
 export interface RegisteredEditor extends EditorDraft { visible(): boolean }
 export interface EditorDraftRegistry {
+  settings: boolean
   register(id: string, editor: () => RegisteredEditor): () => void
   changed(): void
 }
 export const EditorDraftContext = createContext<EditorDraftRegistry | null>(null)
+
+export function useModelSettings(): boolean { return useContext(EditorDraftContext)?.settings === true }
 
 /** @param draft - The editor's current state and exact Apply action. @returns The root ref used to exclude deliberately hidden add-mode drafts from an outer Save. */
 export function useEditorDraft(draft: EditorDraft): RefObject<HTMLDivElement> {

@@ -1,11 +1,10 @@
 ﻿import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
-import { IconSettingsOutlineMedium, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconSettingsOutlineMedium, IconWarningOutlineRegular, Modal, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AccountProfile, AccountSource } from './account-profile.ts'
 import type { AccountKey, NS } from './locales.ts'
-import { Toast } from '../../../../../shared/client/Toast.js'
 import { NEW_PASSWORD_PATTERN } from '../../password-policy.ts'
 import type { AuthorizationStateService } from '../authorization-state.ts'
 import css from './account-settings.css?inline'
@@ -131,7 +130,7 @@ function SignOutAction({ appearance, openLogin, t }:
   </button>
   return <>
     {compact ? <Tooltip label={label}>{button}</Tooltip> : button}
-    {failed && <Toast text={t('signOutFailed')} tone="error" onDone={() => setFailed(false)} />}
+    {failed && <Toast text={t('signOutFailed')} icon={<IconWarningOutlineRegular />} onDone={() => setFailed(false)} />}
   </>
 }
 
@@ -183,28 +182,23 @@ function PasswordAction({ profile, openLogin, t: translate }: PropsLocale<typeof
   const request = useRef<AbortController | undefined>(undefined)
   const [dialog, setDialog] = useState<HTMLButtonElement>()
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<{ message: string }>()
+  const [error, setError] = useState<string>()
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => { if (!profile) setDialog(undefined) }, [profile])
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(undefined), 4000)
-    return () => clearTimeout(timer)
-  }, [toast])
 
   function openPassword(trigger: HTMLButtonElement): void {
     if (request.current) return
-    setToast(undefined)
+    setError(undefined)
     setDialog(trigger)
   }
 
   function closePassword(): void {
-    setToast(undefined)
+    setError(undefined)
     setDialog(undefined)
   }
 
   function showFailure(key: AccountKey): void {
-    setToast({ message: translate(key) })
+    setError(translate(key))
   }
 
   async function submitPassword(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -214,7 +208,7 @@ function PasswordAction({ profile, openLogin, t: translate }: PropsLocale<typeof
     const invalid = form.querySelector<HTMLInputElement>('input:invalid')
     if (invalid) {
       const label = invalid.labels?.[0]?.textContent?.trim()
-      if (invalid.validity.valueMissing && label) setToast({ message: translate('requiredField', { field: label }) })
+      if (invalid.validity.valueMissing && label) setError(translate('requiredField', { field: label }))
       else showFailure('weakPassword')
       invalid.focus()
       return
@@ -229,7 +223,7 @@ function PasswordAction({ profile, openLogin, t: translate }: PropsLocale<typeof
     }
     const pending = request.current = new AbortController()
     setBusy(true)
-    setToast(undefined)
+    setError(undefined)
     try {
       const response = await fetch('/auth/profile/v1/password', {
         method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: pending.signal,
@@ -258,7 +252,7 @@ function PasswordAction({ profile, openLogin, t: translate }: PropsLocale<typeof
       onClick={event => openPassword(event.currentTarget)}>{translate('changePassword')}</button>
     {dialog && <AccountDialog title={translate('changePassword')}
       trigger={dialog} busy={busy} cancel={closePassword}>
-      {toast && <Toast text={toast.message} tone="error" />}
+      {error && <p className="dsh-account-error" role="alert">{error}</p>}
       <form noValidate onSubmit={event => void submitPassword(event)} aria-busy={busy}>
         <fieldset disabled={busy}>
           <div className="dsh-account-password-fields">

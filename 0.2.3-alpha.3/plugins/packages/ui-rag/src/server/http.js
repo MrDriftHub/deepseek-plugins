@@ -6,7 +6,7 @@ import { posix } from 'node:path'
 import { importSource } from './imports/queue.js'
 import { renderDocument } from './documents/parser.js'
 import { readerPreference, serveReader } from './preview/assets.js'
-import { extension, fileName, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
+import { extension, fileName, generationOf, MAX_BYTES, newId, RagError, requireValue, string, types } from './state.js'
 import { documentFormats, MiB } from './imports/formats.js'
 
 const base = '/api/ui-rag'
@@ -182,7 +182,9 @@ export function createHandler(ctx, service, imports) {
         }
         const doc = resolveDocument()
         if (action === 'reader-info') {
-          send(res, 200, { name: doc.name, kind: extension(doc.name), revision: doc.digest })
+          const kind = extension(doc.name)
+          const revision = documentFormats[kind]?.preview === 'body' ? doc.digest + '/' + generationOf(doc) : doc.digest
+          send(res, 200, { name: doc.name, kind, revision })
           return
         }
         const source = await service.original(actor, doc.id, check, signal)

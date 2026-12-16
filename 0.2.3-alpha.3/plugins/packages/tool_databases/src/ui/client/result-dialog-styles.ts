@@ -56,10 +56,6 @@ export const RESULT_DIALOG_CSS = `
   block-size: 36px;
   padding: 0;
 }
-.dshDbInspectionClose:focus-visible {
-  outline: 2px solid var(--dsp-accent);
-  outline-offset: 1px;
-}
 .dshDbInspectionNavigation {
   flex: none;
   min-width: 0;
@@ -100,6 +96,7 @@ export const RESULT_DIALOG_CSS = `
 .dshDbInspectionScroll {
   min-height: 0;
   min-width: 0;
+  max-height: min(460px, 62vh);
   max-height: min(460px, 62dvh);
   overflow: auto;
   overscroll-behavior: contain;
@@ -115,14 +112,15 @@ export const RESULT_DIALOG_CSS = `
 .dshDbInspectionScroll::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--dsp-text-2) 60%, transparent) padding-box;
+  background: var(--dsw-alias-border-l4, var(--dsp-text-3)) padding-box;
 }
-.dshDbInspectionScroll::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--dsp-text-2) 85%, transparent);
-}
-.dshDbInspectionScroll:focus-visible, .dshDbInspectionValue:focus-visible {
-  outline: 2px solid var(--dsp-accent);
-  outline-offset: -2px;
+@supports (color: color-mix(in srgb, black, white)) {
+  .dshDbInspectionScroll::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--dsp-text-2) 60%, transparent);
+  }
+  .dshDbInspectionScroll::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--dsp-text-2) 85%, transparent);
+  }
 }
 .dshDbInspectionTable {
   width: 100%;

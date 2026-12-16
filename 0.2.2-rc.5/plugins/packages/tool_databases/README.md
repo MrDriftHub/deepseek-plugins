@@ -12,7 +12,7 @@ DSH PostgreSQL 插件：原生侧栏菜单、持久连接管理、多 Schema 表
 pnpm --dir plugins --filter dsh-plugin-tool_databases run build
 pnpm --dir plugins --filter dsh-plugin-tool_databases run check
 pnpm --dir plugins --filter dsh-plugin-tool_databases run pack
-node plugins/scripts/check-packages.mjs tool_databases
+pnpm --dir plugins run check:packages --built tool_databases
 ```
 
 客户端注册入口为 [`src/ui/client/index.tsx`](src/ui/client/index.tsx)，主面板为 [`src/ui/client/DbPanel.tsx`](src/ui/client/DbPanel.tsx)，界面样式为 [`src/ui/client/styles.ts`](src/ui/client/styles.ts)。管理员从侧栏「更多 → 数据库查询」进入连接卡片页。菜单和 `main` 面板根据当前会话授权一起挂载和卸载。

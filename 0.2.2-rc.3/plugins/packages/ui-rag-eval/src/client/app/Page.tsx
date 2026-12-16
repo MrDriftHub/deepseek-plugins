@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { monitorTabs, useDebounced, useQuery, useSearchPage, type Boot, type Data, type Filter, type List,
   type Question, type Report, type Run, type Tab } from '../shared/api'
-import { Toast, type ToastTone } from '../../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular, IconWarningTriangleOutlineRegular, IconInfoOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useGeneration } from '../features/dataset/useGeneration'
 import { Board, type Layout } from '../features/dashboard/Board'
 import { Hints, Icon, Loading, Pager, Search, Select } from '../shared/Controls'
@@ -16,7 +16,7 @@ import { Tabs } from './Tabs'
 import { ViewPanel } from './ViewPanel'
 import type { Key, Translate } from '../shared/locales'
 
-const tones: Partial<Record<Key, ToastTone>> = {
+const tones: Partial<Record<Key, 'success' | 'warning' | 'info'>> = {
   added: 'success', saved: 'success', deleted: 'success', started: 'success', stopped: 'success',
   batchReady: 'success', generating: 'info', partialSearch: 'warning', batchStatusError: 'warning',
 }
@@ -109,6 +109,7 @@ function Workspace({ t, config, libraries, monitoring = noMonitoring, panel }: B
     })
   }, [])
   const toast = toasts[0]
+  const tone = toast && tones[toast.key]
   const batch = useGeneration(notify)
   const stage = batch.busy ? 'running' : batch.job?.status
   const batchLabel = stage === 'running' ? t('generating') : batch.job?.status === 'ready' ? t('batchPending', { count: batch.job.made })
@@ -238,7 +239,9 @@ function Workspace({ t, config, libraries, monitoring = noMonitoring, panel }: B
     </ViewPanel>
     {dialog && <Dialog key={dialog.kind === 'generate' ? batch.job?.id : dialog.kind} t={t} batch={batch} dialog={dialog} libraries={libraries} counts={state?.counts ?? {}}
       config={config} close={() => show(undefined)} success={success} notify={notify} />}
-    {toast && <Toast key={toast.id} tone={tones[toast.key] ?? 'error'}
+    {toast && <Toast key={toast.id} tone={tone === 'success' ? 'success' : undefined}
+      icon={tone === 'info' ? <IconInfoOutlineRegular />
+        : tone === 'warning' ? <IconWarningTriangleOutlineRegular /> : <IconWarningOutlineRegular />}
       text={toast.count == null ? t(toast.key) : t(toast.key, { count: toast.count })}
       onDone={() => say(queue => queue.filter(item => item.id !== toast.id))} />}
   </>

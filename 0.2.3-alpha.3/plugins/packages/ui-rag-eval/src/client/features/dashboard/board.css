@@ -36,7 +36,7 @@
 .rag-eval .re-dist dl > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 6px; color: var(--muted); }
 .rag-eval .re-dist dt { grid-column: 1 / -1; }
 .rag-eval .re-dist dt + dd { font-size: 17px; font-weight: 600; color: var(--ink); padding-left: 12px; }
-.rag-eval :is(.re-dist dt,.re-legend span,.re-compare th) i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
+.rag-eval :is(.re-dist dt,.re-legend span,.re-mode-comparison th,.re-chart-tip span) i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
 .rag-eval .re-stages {
   display: grid;
   grid-template-rows: repeat(4, minmax(0, 1fr));
@@ -50,24 +50,28 @@
 .rag-eval .re-ranks dt + dd { font-size: 13px; padding-left: 0; }
 .rag-eval .re-ranks dd:last-child { text-align: right; }
 .rag-eval .re-legend, .rag-eval .re-scale { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+.rag-eval .re-legend span { display: inline-flex; align-items: center; white-space: nowrap; }
+.rag-eval .re-legend svg { margin-right: 5px; }
 .rag-eval .re-plot { position: relative; flex: 1; margin: 9px 4px 27px 40px; font-size: 11px; color: var(--muted); }
 .rag-eval .re-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rag-eval .re-trend-plot { margin-top: 24px; }
+.rag-eval .re-trend { overflow: visible; pointer-events: none; }
+.rag-eval .re-trend text { fill: color-mix(in srgb, currentColor 80%, var(--ink)); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
 .rag-eval .re-gridline { position: absolute; width: 100%; border-top: 1px dashed var(--rule); }
 .rag-eval .re-gridline span { position: absolute; right: calc(100% + 8px); top: -9px; }
 .rag-eval .re-day { position: absolute; inset-block: 0; }
 .rag-eval .re-day:hover, .rag-eval .re-day:focus-visible { background: var(--soft); }
-.rag-eval .re-day > i { position: absolute; left: 50%; width: 7px; height: 7px; background: var(--paper); transform: translate(-50%,-50%); border: 2px solid; border-radius: 50%; }
 .rag-eval .re-day span { position: absolute; top: calc(100% + 9px); left: 50%; transform: translateX(-50%); white-space: nowrap; }
 .rag-eval .re-chart-tip { position: absolute; top: 8px; transform: translateX(-50%); border: 1px solid var(--rule); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 12px; padding: 9px 12px; pointer-events: none; box-shadow: 0 3px 10px #0001; }
 .rag-eval .re-chart-tip div { display: flex; gap: 12px; justify-content: space-between; white-space: nowrap; }
-.rag-eval .re-compare, .rag-eval .re-map { overflow: auto; flex: 1; }
+.rag-eval .re-mode-comparison, .rag-eval .re-map { overflow: auto; flex: 1; }
 .rag-eval .re-board table { table-layout: auto; font-size: 12px; }
 .rag-eval .re-board tbody th { position: static; color: var(--ink); font-weight: 500; }
 .rag-eval .re-board tbody th::before, .rag-eval .re-map th::before { display: none; }
 .rag-eval .re-board :is(td,th) { width: auto; padding: 0 6px; text-align: right; white-space: nowrap; }
-.rag-eval .re-compare table { height: 100%; }
-.rag-eval .re-compare tbody th { border-bottom: 1px solid var(--rule); }
-.rag-eval .re-compare :is(th,td):first-child { text-align: left; }
+.rag-eval .re-mode-comparison table { height: 100%; }
+.rag-eval .re-mode-comparison tbody th { border-bottom: 1px solid var(--rule); }
+.rag-eval .re-mode-comparison :is(th,td):first-child { text-align: left; }
 .rag-eval .re-scale { gap: 3px; }
 .rag-eval .re-scale i { width: 13px; height: 10px; border-radius: 2px; background: var(--accent); }
 .rag-eval .re-map table { border-spacing: 3px; font-size: 11px; }
@@ -115,15 +119,15 @@
 .rag-eval .re-plots[data-short] .re-dist dl { gap: 4px; }
 .rag-eval .re-plots[data-short] .re-dist dt + dd { font-size: 14px; }
 .rag-eval .re-plots[data-short] .re-wheel { max-width: 146px; }
-.rag-eval .re-plots[data-short] .re-compare :is(td,th) { height: 29px; }
+.rag-eval .re-plots[data-short] .re-mode-comparison :is(td,th) { height: 29px; }
 .rag-eval .re-plots[data-short] .re-library-bars:not(.re-stages) { gap: 1px; }
 .rag-eval .re-plots[data-short] .re-most .re-cell button { min-height: 22px; padding: 0; }
 .rag-eval .re-plots[data-short] .re-gauge dl { margin-top: 1px; }
 .rag-eval .re-plots[data-short] .re-gauge dd { font-size: 15px; }
-.rag-eval .re-board .re-compare :is(td,th) { padding-inline: 4px; }
-.rag-eval[data-narrow] .re-compare table { font-size: 11px; }
-.rag-eval[data-narrow] .re-compare :is(td,th) { padding-inline: 2px; }
-.rag-eval[data-narrow] .re-compare th i { display: none; }
+.rag-eval .re-board .re-mode-comparison :is(td,th) { padding-inline: clamp(4px, 1.6%, 10px); }
+.rag-eval[data-narrow] .re-mode-comparison table { font-size: 11px; }
+.rag-eval[data-narrow] .re-mode-comparison :is(td,th) { padding-inline: 2px; }
+.rag-eval[data-narrow] .re-mode-comparison th i { display: none; }
 .rag-eval[data-narrow] .re-blank p { display: none; }
 .rag-eval[data-narrow] .re-blank { gap: 4px; }
 .rag-eval[data-narrow] .re-blank > svg { display: none; }

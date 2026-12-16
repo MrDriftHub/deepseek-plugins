@@ -3,9 +3,7 @@
  * Host half is plain Node ESM emitted by tsc, and the browser half is tsc's
  * CommonJS output assembled into the Host's module-loader factory.
  *
- * The package reads nothing outside the plugins workspace: `react` and
- * `@deepseek-ai/schemastery` resolve from the DSH installation at runtime, and
- * every type it compiles against is declared under `shims/`.
+ * React and the public UI primitives resolve through the Web module loader.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -81,8 +79,6 @@ async function readModules(dir) {
 async function bundleClient() {
   const modules = await readModules(clientOut)
   if (!modules.has(clientEntry)) throw new Error(`client entry ${clientEntry} was not emitted`)
-  const toastCss = await readFile(new URL('../../../shared/client/toast.css', import.meta.url), 'utf8')
-  modules.set('client/toast-css', `exports.toastCss = ${JSON.stringify(toastCss)}`)
   const defs = [...modules].map(([id, code]) => {
     // Route every module-local call through the bundle's resolver so the
     // artifact carries no relative `require("./x")` call a packaging check

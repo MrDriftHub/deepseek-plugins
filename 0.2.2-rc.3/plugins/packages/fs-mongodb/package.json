@@ -1,6 +1,6 @@
 {
     "name":  "dsh-plugin-fs-mongodb",
-    "version":  "0.2.2-rc.3-0.0.24",
+    "version":  "0.2.2-rc.3-0.0.25",
     "description":  "MongoDB GridFS file storage and filesystem provider for DSH",
     "private":  true,
     "type":  "module",
@@ -25,7 +25,6 @@
                     "./package.json":  "./package.json",
                     "./version":  "./version",
                     "./cordis.patch.yml":  "./lib/cordis.patch.yml",
-                    "./desktop-env.example.ps1":  "./desktop-env.example.ps1",
                     "./locale/*.json":  "./locale/*.json",
                     "./icon":  "./icon.svg",
                     "./fs/locale/*.json":  "./locale/fs/*.json",
@@ -52,7 +51,6 @@
                   "lib/fs-mongodb/shared/file-storage/filesystem.*",
                   "lib/fs-mongodb/shared/file-storage/attachments.*",
                   "version",
-                  "desktop-env.example.ps1",
                   "locale",
                   "icon.svg",
                   "README.md",
@@ -69,7 +67,7 @@
                     "check":  "node scripts/build.mjs --check",
                     "test":  "node scripts/build.mjs \u0026\u0026 node --test tests/*.test.mjs",
                     "test:host":  "node scripts/build.mjs \u0026\u0026 node --test tests/host.test.mjs",
-                    "pack":  "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+                    "pack":  "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
                 },
     "dependencies":  {
                          "mongodb":  "7.8.0",

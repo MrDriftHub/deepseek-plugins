@@ -6,10 +6,11 @@
 import type { RefObject } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 
-export function DbHeader({ detailName, busy, refreshDisabled, backRef, onBack, onCreate, onPrompt, onRefresh }: {
+export function DbHeader({ detailName, busy, refreshDisabled, backLabel, backRef, onBack, onCreate, onPrompt, onRefresh }: {
   detailName: string | null
   busy: string
   refreshDisabled: boolean
+  backLabel: string
   backRef: RefObject<HTMLButtonElement>
   onBack: () => void
   onCreate: () => void
@@ -20,14 +21,14 @@ export function DbHeader({ detailName, busy, refreshDisabled, backRef, onBack, o
   return <header className={`dshDbHeader dsp-header ${overview ? 'dshDbLandingHeader' : 'dshDbDetailHeader'}`}>
     <div className="dshDbHeaderRow">
       <div className="dsp-heading">
-        {!overview && <button ref={backRef} type="button" className="dshDbBack" onClick={onBack} aria-label="返回连接列表" title="返回连接列表">←</button>}
+        {!overview && <button ref={backRef} type="button" className="dshDbBack" onClick={onBack} aria-label={backLabel} title={backLabel}>←</button>}
         <div className="dsp-heading-text">
           <h1 className="dsp-title">{detailName ?? '数据库'}</h1>
         </div>
       </div>
       {overview && <div className="dshDbHeaderActions dsp-actions">
         <Button variant="outline" disabled={!!busy || refreshDisabled} onClick={onRefresh}>刷新</Button>
-        <Button variant="outline" disabled={!!busy} onClick={onPrompt}>模型提示词</Button>
+        <Button variant="outline" disabled={!!busy} onClick={onPrompt}>提示词</Button>
         <Button variant="primary" disabled={!!busy} onClick={onCreate}>新建连接</Button>
       </div>}
     </div>

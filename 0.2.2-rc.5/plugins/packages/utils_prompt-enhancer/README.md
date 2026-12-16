@@ -95,7 +95,7 @@ node scripts/build.mjs --test   # 类型检查 + 浏览器组件测试 + Host �
 
 ```sh
 pnpm --dir plugins --filter dsh-plugin-utils_prompt-enhancer run pack
-node plugins/scripts/check-packages.mjs utils_prompt-enhancer
+pnpm --dir plugins run check:packages --built utils_prompt-enhancer
 ```
 
 ## 目录

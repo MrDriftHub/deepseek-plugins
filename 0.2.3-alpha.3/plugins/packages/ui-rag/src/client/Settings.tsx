@@ -1,26 +1,41 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Api, type Config, type Chunking, type Section, type Model, type Store, type Retrieval, type Rerank } from './api'
+import { Api, ApiError, type Config, type Section, type Model, type Retrieval } from './api'
+import {
+  ConfirmModelChange, SwitchProgress, pendingSwitch, useSwitchProgress, type ModelChange, type SwitchAction,
+} from './ModelSwitch'
+import { StorageFields } from './StorageFields'
 import { Select } from './Select'
 import { FieldTitle } from './FieldTitle'
 import { PromptField } from './PromptField'
+import { CleaningFields } from './CleaningFields'
 import { ChunkFields, ChunkStrategy } from './ChunkFields'
 import { useNotice } from './components'
 const tabs: [Section, string][] = [
+  ['database', '数据库存储'],
   ['model', '向量模型'],
   ['rerank', '重排模型'],
   ['store', '向量存储'],
+  ['cleaning', '清洗'],
   ['chunking', '文档分块'],
   ['retrieval', '检索'],
   ['prompt', '提示词'],
 ]
 const rankProviders = {
-  custom: { name: '自托管', address: 'http://rerank:8080/v1/rerank', model: 'BAAI/bge-reranker-v2-m3' },
-  jina: {
-    name: 'Jina AI',
-    address: 'https://api.jina.ai/v1/rerank',
-    model: 'jina-reranker-v2-base-multilingual',
+  bailian: {
+    name: '阿里云百炼',
+    address: 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank',
+    model: 'qwen3-rerank',
   },
-  cohere: { name: 'Cohere', address: 'https://api.cohere.com/v2/rerank', model: 'rerank-v3.5' },
+  siliconflow: {
+    name: '硅基流动',
+    address: 'https://api.siliconflow.cn/v1/rerank',
+    model: 'Qwen/Qwen3-Reranker-8B',
+  },
+  ollama: {
+    name: 'Ollama',
+    address: 'http://host.docker.internal:11435/v1/rerank',
+    model: 'qllama/bge-reranker-v2-m3:latest',
+  },
 }
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
@@ -31,16 +46,26 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
   )
 }
 export function Settings({ api }: { api: Api }) {
-  const [tab, setTab] = useState<Section>('model'),
-    [data, setData] = useState<Config>(),
+  const [tab, setTab] = useState<Section>('database'),
+    [saved, setSaved] = useState<Config>(),
+    [sample, setSample] = useState(''),
+    [preview, setPreview] = useState<string>(),
+    [confirmation, setConfirmation] = useState<ModelChange>(),
+    [drafts, setDrafts] = useState<Partial<Pick<Config, Section>>>({}),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const { notify, toast } = useNotice()
   useEffect(() => {
     let live = true
+    setSaved(undefined)
+    setSample('')
+    setPreview(undefined)
+    setConfirmation(undefined)
+    setDrafts({})
+    setError('')
     api.call<Config>('settings').then(
       (v) => {
-        if (live) setData(v)
+        if (live) setSaved(v)
       },
       (e) => {
         if (live) setError(e.message)
@@ -50,36 +75,56 @@ export function Settings({ api }: { api: Api }) {
       live = false
     }
   }, [api])
-  const model = data?.model,
+  // Server revisions and switch progress may change while another tab is being edited.
+  const job = saved?.modelSwitch
+  useSwitchProgress(api, job, busy, setSaved, notify)
+  const data = saved && { ...saved, ...drafts }
+  const locked = !!job && (tab === 'database' || tab === 'store')
+  const database = data?.database,
+    model = data?.model,
     store = data?.store,
     engine = data && store && data.engines[store.engine],
     retrieval = data?.retrieval,
     rank = data?.rerank
+  const preset = rank && rank.provider !== 'custom' ? rankProviders[rank.provider] : undefined
+  function edit<T extends Section>(section: T) {
+    return (change: Partial<Config[T]>) => {
+      if (!saved) return
+      setDrafts(d => ({ ...d, [section]: { ...saved[section], ...d[section], ...change } }))
+    }
+  }
+  const databaseChange = edit('database'), storeChange = edit('store'), rankChange = edit('rerank'),
+    chunkChange = edit('chunking'), retrieveChange = edit('retrieval')
   function modelChange(change: Partial<Model>) {
-    setData((d) => d && { ...d, model: { ...d.model, ...change, dimension: 0 } })
+    edit('model')({ ...change, dimension: 0 })
   }
-  function rankChange(change: Partial<Rerank>) {
-    setData((d) => d && { ...d, rerank: { ...d.rerank, ...change } })
-  }
-  function storeChange(change: Partial<Store>) {
-    setData((d) => d && { ...d, store: { ...d.store, ...change } })
-  }
-  function chunkChange(change: Partial<Chunking>) {
-    setData((d) => d && { ...d, chunking: { ...d.chunking, ...change } })
-  }
-  function retrieveChange(change: Partial<Retrieval>) {
-    setData((d) => d && { ...d, retrieval: { ...d.retrieval, ...change } })
-  }
-  async function submit(test: boolean) {
-    if (!data || busy) return
+  async function submit(test: boolean, action?: SwitchAction, confirmed?: ModelChange) {
+    if (!saved || !data || busy || locked || (confirmation && !confirmed) || (tab === 'model' && job && !action)) return
+    if (tab === 'model' && !test && !confirmed && !action) {
+      const change = pendingSwitch(saved, data.model)
+      if (change) {
+        setConfirmation(change)
+        return
+      }
+    }
+    setConfirmation(undefined)
     setBusy(true)
     setError('')
     try {
-      const input = { tab, revision: data.revision, input: data[tab], test }
+      // Only submit the draft and settings revision that were shown in the modal.
+      const input = {
+        tab, test, revision: confirmed?.revision ?? data.revision,
+        ...(confirmed && { confirmGlobal: true }),
+        ...(action ? { action, jobId: job?.id } : { input: confirmed?.input ?? data[tab] }),
+      }
       if (test) {
+        if (tab === 'cleaning') {
+          const result = await api.call<{ text: string }>('settings', { ...input, sample })
+          setPreview(result.text)
+          return
+        }
         const result = await api.call<{ dimension?: number }>('settings', input)
-        if (result.dimension)
-          setData((d) => d && { ...d, model: { ...d.model, dimension: result.dimension! } })
+        if (result.dimension) edit('model')({ dimension: result.dimension })
         notify(
           result.dimension
             ? '测试成功，输出 ' + result.dimension + ' 维'
@@ -88,12 +133,31 @@ export function Settings({ api }: { api: Api }) {
               : '连接成功',
         )
       } else {
-        const saved = await api.call<Config>('settings', input)
-        setData((d) => d && { ...d, revision: saved.revision, [tab]: saved[tab] })
-        notify('已保存')
+        const next = await api.call<Config>('settings', input)
+        setSaved(next)
+        setDrafts(d => {
+          const remaining = { ...d }
+          delete remaining[tab]
+          return remaining
+        })
+        if (action === 'cancel') notify('已取消切换')
+        else if (action === 'retry') notify('已开始重试')
+        else notify(tab === 'model' && next.modelSwitch ? '已开始切换' : '已保存')
       }
     } catch (e) {
+      // The server can discover a changed dimension during its probe, or
+      // existing documents when a model is configured for the first time.
+      if (e instanceof ApiError && e.status === 428 && tab === 'model' && !confirmed && !test && !action) {
+        const change = pendingSwitch(saved, data.model, true)
+        if (change) {
+          setConfirmation(change)
+          return
+        }
+      }
       notify((e as Error).message, false)
+      // A switch may finish between the last poll and a save on another tab.
+      if (e instanceof ApiError && e.status === 409)
+        await api.call<Config>('settings').then(setSaved, () => {})
     } finally {
       setBusy(false)
     }
@@ -120,18 +184,63 @@ export function Settings({ api }: { api: Api }) {
           {error}
         </p>
       )}
-      {data && model && store && engine && retrieval && rank && (
+      {job && saved && tab === 'model' ? (
+        <>
+          <div className="uir-fields">
+            <SwitchProgress job={job} current={saved.model} />
+          </div>
+          <footer className="uir-settings-actions">
+            <button type="button" disabled={busy} onClick={() => void submit(false, 'cancel')}>取消</button>
+            {job.status === 'failed' && (
+              <button type="button" className="uir-primary" disabled={busy} onClick={() => void submit(false, 'retry')}>重试</button>
+            )}
+          </footer>
+        </>
+      ) : data && database && model && store && engine && retrieval && rank && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
             void submit(false)
           }}
         >
-          <fieldset className="uir-fields" disabled={busy}>
-            {tab === 'model' ? (
+          {locked && (
+            <div className="uir-model-switch-lock">
+              <span>向量模型切换期间无法更改存储设置</span>
+              <button type="button" disabled={busy} onClick={() => setTab('model')}>
+                {job?.status === 'failed' ? '查看失败原因' : '查看进度'}
+              </button>
+            </div>
+          )}
+          <fieldset className="uir-fields" disabled={busy || locked}>
+            {tab === 'database' ? (
+              <>
+                <StorageFields
+                  connection={database}
+                  engines={data.databaseEngines}
+                  busy={busy || locked}
+                  schema={data.databaseEngines[database.engine].defaults.schema}
+                  change={databaseChange}
+                  select={(id) => setDrafts((d) => ({
+                    ...d,
+                    database: { engine: id, address: '', hasSecret: false, ...data.databaseEngines[id].defaults },
+                  }))}
+                />
+                {data.databaseEngines[database.engine].defaults.ssl !== undefined && (
+                  <Field label="连接加密">
+                    <Select
+                      label="连接加密"
+                      disabled={busy || locked}
+                      value={database.ssl ? 'tls' : 'off'}
+                      options={[{ id: 'off', name: '关闭' }, { id: 'tls', name: 'TLS（验证证书）' }]}
+                      onChange={(id) => databaseChange({ ssl: id === 'tls', key: '', hasSecret: false })}
+                    />
+                  </Field>
+                )}
+              </>
+            ) : tab === 'model' ? (
               <>
                 <div className="uir-pair">
-                  <Field label="模型">
+                  <Field label="模型" hint="所有用户的公共和私有知识库共用此模型。新索引通过校验前，仍使用当前模型检索。">
                     <input
                       required
                       value={model.model}
@@ -170,7 +279,7 @@ export function Settings({ api }: { api: Api }) {
                     aria-label="重排模型名称"
                     maxLength={200}
                     value={rank.model}
-                    placeholder={rankProviders[rank.provider].model}
+                    placeholder={preset?.model ?? '输入重排模型名称'}
                     onChange={(e) => rankChange({ model: e.target.value })}
                   />
                 </Field>
@@ -179,81 +288,56 @@ export function Settings({ api }: { api: Api }) {
                     type="password"
                     autoComplete="new-password"
                     value={rank.key ?? ''}
-                    placeholder={rank.hasSecret ? '已配置，留空保留' : '输入 API 密钥'}
+                    placeholder={rank.hasSecret ? '已配置，留空保留' : rank.provider === 'ollama' ? '可选' : '输入 API 密钥'}
                     onChange={(e) => rankChange({ key: e.target.value })}
                   />
                 </Field>
-                <Field label="API 地址" hint="填写重排接口的完整地址。">
+                <Field label="API 地址" hint={rank.provider === 'bailian'
+                  ? '填写 DashScope 重排地址，可使用百炼业务空间专属域名。'
+                  : '填写重排接口的完整地址。'}>
                   <input
                     aria-label="重排 API 地址"
                     required={!!rank.model.trim()}
                     value={rank.address}
-                    placeholder={rankProviders[rank.provider].address}
-                    onChange={(e) => rankChange({ address: e.target.value })}
+                    placeholder={preset?.address ?? '输入重排接口地址'}
+                    onChange={(e) => rankChange({
+                      address: e.target.value,
+                      hasSecret: !!saved?.rerank.hasSecret && rank.provider === saved.rerank.provider &&
+                        e.target.value === saved.rerank.address,
+                    })}
                   />
                 </Field>
+                {rank.provider === 'ollama' && (
+                  <small>使用 Ollama 已下载的模型。请先在模型所在机器上启动 llama-server 的重排接口。</small>
+                )}
               </>
             ) : tab === 'store' ? (
               <>
-                <Field label="存储引擎">
-                  <Select
-                    label="存储引擎"
-                    value={store.engine}
-                    disabled={busy}
-                    options={Object.entries(data.engines).map(([id, e]) => ({ id, name: e.label }))}
-                    onChange={(id) => {
-                      const next = data.engines[id]
-                      storeChange({
-                        engine: id,
-                        address: '',
-                        schema: '',
-                        key: '',
-                        hasSecret: false,
-                        index: Object.keys(next.indexes)[0],
-                        metric: Object.keys(next.metrics)[0],
-                      })
-                    }}
-                  />
-                </Field>
-                <Field label="连接地址" hint="留空使用部署环境的向量库连接。">
-                  <input
-                    value={store.address}
-                    placeholder={engine.addressExample}
-                    onChange={(e) => storeChange({ address: e.target.value })}
-                  />
-                </Field>
-                {store.engine === 'pgvector' && (
-                  <Field label="数据库架构" hint="填写向量数据库中已有的 schema 名称。留空使用部署配置。">
-                    <input
-                      value={store.schema ?? ''}
-                      placeholder="例如 dsh"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      onChange={(e) => storeChange({ schema: e.target.value })}
-                    />
-                  </Field>
-                )}
-                <Field label="访问凭据">
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={store.key ?? ''}
-                    disabled={!store.address.trim()}
-                    placeholder={
-                      !store.address.trim()
-                        ? '使用部署环境的凭据'
-                        : store.hasSecret
-                          ? '已配置，留空保留'
-                          : '数据库密码'
-                    }
-                    onChange={(e) => storeChange({ key: e.target.value })}
-                  />
-                </Field>
+                <StorageFields
+                  connection={store}
+                  engines={data.engines}
+                  busy={busy || locked}
+                  optional
+                  schema={store.engine === 'pgvector' ? '例如 dsh' : undefined}
+                  change={storeChange}
+                  select={(id) => {
+                    const next = data.engines[id]
+                    storeChange({
+                      engine: id,
+                      address: '',
+                      schema: '',
+                      key: '',
+                      hasSecret: false,
+                      index: Object.keys(next.indexes)[0],
+                      metric: Object.keys(next.metrics)[0],
+                    })
+                  }}
+                />
                 <div className="uir-pair">
                   <Field label="索引类型" hint={engine.indexHint}>
                     <Select
                       label="索引类型"
-                      disabled={busy}
+                      disabled={busy || locked}
                       value={store.index}
                       options={Object.entries(engine.indexes).map(([id, name]) => ({ id, name }))}
                       onChange={(value) => storeChange({ index: value })}
@@ -262,7 +346,7 @@ export function Settings({ api }: { api: Api }) {
                   <Field label="距离度量">
                     <Select
                       label="距离度量"
-                      disabled={busy}
+                      disabled={busy || locked}
                       value={store.metric}
                       options={Object.entries(engine.metrics).map(([id, name]) => ({ id, name }))}
                       onChange={(value) => storeChange({ metric: value })}
@@ -270,6 +354,11 @@ export function Settings({ api }: { api: Api }) {
                   </Field>
                 </div>
               </>
+            ) : tab === 'cleaning' ? (
+              <CleaningFields config={data.cleaning} sample={sample} preview={preview}
+                change={patch => { setPreview(undefined); edit('cleaning')(patch) }}
+                setSample={text => { setPreview(undefined); setSample(text) }}
+                onPreview={() => void submit(true)} />
             ) : tab === 'chunking' ? (
               <ChunkFields
                 config={data.chunking}
@@ -277,7 +366,7 @@ export function Settings({ api }: { api: Api }) {
                 change={chunkChange}
               />
             ) : tab === 'prompt' ? (
-              <PromptField value={data.prompt.text} change={text => setData({ ...data, prompt: { text } })} />
+              <PromptField value={data.prompt.text} change={text => edit('prompt')({ text })} />
             ) : (
               <>
                 <fieldset>
@@ -376,7 +465,7 @@ export function Settings({ api }: { api: Api }) {
               </>
             )}
           </fieldset>
-          <footer className={'uir-settings-actions ' + tab}>
+          <footer className="uir-settings-actions">
             {tab === 'chunking' && (
               <ChunkStrategy config={data.chunking} busy={busy} change={chunkChange} />
             )}
@@ -403,34 +492,41 @@ export function Settings({ api }: { api: Api }) {
             {tab === 'rerank' && (
               <Select
                 label="重排模型供应商"
+                fallbackLabel="已保存的兼容接口"
                 disabled={busy}
                 value={rank.provider}
                 options={Object.entries(rankProviders).map(([id, p]) => ({ id, name: p.name }))}
-                onChange={(value) =>
-                  rankChange({
-                    provider: value as Rerank['provider'],
-                    model: '',
-                    address: '',
-                    key: '',
-                    hasSecret: false,
-                  })
-                }
+                onChange={(value) => {
+                  const provider = value as keyof typeof rankProviders
+                  const { model, address } = rankProviders[provider]
+                  const previous = saved?.rerank
+                  rankChange(previous?.provider === provider && previous.address
+                    ? { ...previous, key: undefined }
+                    : { provider, model, address, key: undefined, hasSecret: false })
+                }}
               />
             )}
-            {(tab === 'model' || tab === 'store' || tab === 'rerank') && (
+            {(tab === 'database' || tab === 'model' || tab === 'store' || tab === 'rerank') && (
               <button
                 type="button"
-                disabled={busy || (tab === 'rerank' && (!rank.model.trim() || !rank.address.trim()))}
+                disabled={busy || locked || (tab === 'rerank' && (!rank.model.trim() || !rank.address.trim()))}
                 onClick={() => void submit(true)}
               >
                 测试
               </button>
             )}
-            <button type="submit" className="uir-primary" disabled={busy}>
+            <button type="submit" className="uir-primary" disabled={busy || locked}>
               保存
             </button>
           </footer>
         </form>
+      )}
+      {confirmation && (
+        <ConfirmModelChange
+          change={confirmation}
+          close={() => setConfirmation(undefined)}
+          confirm={() => void submit(false, undefined, confirmation)}
+        />
       )}
       {toast}
     </section>

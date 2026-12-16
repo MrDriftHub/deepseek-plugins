@@ -49,7 +49,7 @@ export function ConnectionLanding({ connections, status, selectedId, busy, onOpe
 
   return <section className="dshDbLanding" aria-label="数据库连接">
     {connections.length > 4 && <div className="dshDbConnToolbar">
-      <Input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索连接名、主机或数据库" aria-label="搜索连接" />
+      <Input className="dshDbInput" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索连接名、主机或数据库" aria-label="搜索连接" />
       <Select
         value={sort}
         ariaLabel="连接排序"

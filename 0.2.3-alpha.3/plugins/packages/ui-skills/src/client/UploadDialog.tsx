@@ -3,7 +3,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } f
 import { MAX_ICON_BYTES, MAX_PACKAGE_BYTES, type MarketIcon, type MarketPublish } from '../contract.ts'
 import { failureKey, publishSkill } from './api.ts'
 import type { MarketKey, MarketTranslate } from './locales.ts'
-import { MarketToast, useMarketToast } from './MarketToast.tsx'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 
@@ -46,7 +45,6 @@ export function UploadDialog({ trigger, t, onClose, onPublished }: {
   const [icon, setIcon] = useState<{ file: File; type: MarketIcon['type'] }>()
   const [preview, setPreview] = useState<string>()
   const [error, setError] = useState<MarketKey>()
-  const [notice, setNotice] = useMarketToast()
   const [busy, setBusy] = useState(false)
 
   useLayoutEffect(() => {
@@ -68,7 +66,6 @@ export function UploadDialog({ trigger, t, onClose, onPublished }: {
   }, [icon])
 
   function chooseArchive(file: File): void {
-    setNotice(undefined)
     if (file.size > MAX_PACKAGE_BYTES) { setArchive(undefined); setError('packageSize'); return }
     if (!/\.zip$/i.test(file.name) || !file.size) { setArchive(undefined); setError('invalidZip'); return }
     setArchive(file)
@@ -76,7 +73,6 @@ export function UploadDialog({ trigger, t, onClose, onPublished }: {
   }
 
   function chooseIcon(file: File): void {
-    setNotice(undefined)
     if (!iconType(file.type) || !file.size || file.size > MAX_ICON_BYTES) { setError('invalidIcon'); return }
     setIcon({ file, type: file.type })
     setError(undefined)
@@ -89,7 +85,6 @@ export function UploadDialog({ trigger, t, onClose, onPublished }: {
     request.current = controller
     setBusy(true)
     setError(undefined)
-    setNotice(undefined)
     try {
       const [zip, iconBytes] = await Promise.all([
         encodeFile(archive, controller.signal),
@@ -101,7 +96,7 @@ export function UploadDialog({ trigger, t, onClose, onPublished }: {
       await publishSkill(payload, controller.signal)
       if (!controller.signal.aborted) onPublished()
     } catch (error) {
-      if (!controller.signal.aborted) setNotice({ key: failureKey(error, 'publishFailed'), error: true })
+      if (!controller.signal.aborted) setError(failureKey(error, 'publishFailed'))
     } finally {
       request.current = null
       if (!controller.signal.aborted) setBusy(false)
@@ -160,6 +155,5 @@ export function UploadDialog({ trigger, t, onClose, onPublished }: {
         <button type="submit" className="dsh-market-button dsh-market-primary" disabled={!archive || busy}>{t(busy ? 'publishing' : 'publish')}</button>
       </footer>
     </form>
-    <MarketToast notice={notice} t={t} />
   </dialog>
 }

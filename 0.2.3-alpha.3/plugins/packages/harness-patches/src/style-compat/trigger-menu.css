@@ -1,0 +1,8 @@
+/* Older Chromium accepts backdrop-filter but can leave the transcript unblurred.
+   Use the same color-mix capability cutoff as the composer backdrop. */
+@supports not ((color: color-mix(in srgb, black, white)) and
+    ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))) {
+  [data-trigger-menu][data-menu-material='translucent'] {
+    background-color: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base));
+  }
+}

@@ -48,7 +48,7 @@ export class KnowledgeBase {
     this.config = new RagSettings(repo, credentials, engines, this.finalizingLibraries)
     this.vectorAccess = new VectorAccess(engines)
     this.writer = new WriteQueue()
-    this.chunks = repo.chunks.hydrate ? repo.chunks : new DomainChunks(repo.chunks)
+    if (!repo.chunks.hydrate) this.fallbackChunks = new DomainChunks(repo.chunks)
     this.lifetime = new AbortController()
     this.signal = this.lifetime.signal
     this.worker = null
@@ -58,6 +58,7 @@ export class KnowledgeBase {
     this.indexTasks = new Set()
     this.wake = false
   }
+  get chunks() { return this.fallbackChunks || this.repo.chunks }
   library(user, id, owner = false, allowDeleting = false) {
     const lib = this.repo.libraries.get(id)
     if (!canRead(lib, user.id) || (lib.closing && ownerOf(lib) !== user.id)) missing()
@@ -500,7 +501,7 @@ export class KnowledgeBase {
     }
   }
   async settings(tab, body, test, check, signal) {
-    if (!tab) return settingsView(this.repo.settings.get(), this.engines)
+    if (!tab) return settingsView(this.repo.settings.get(), this.engines, this.repo.deployedDatabase)
     const result = await this.writer.run(async () => {
       check()
       const saved = await this.config.update(tab, body, test, signal, check)

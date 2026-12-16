@@ -221,10 +221,6 @@ run_service() {
     custom_value=$(docker inspect -f "$custom" "$old")
     limits=$(docker inspect -f '{{with .HostConfig}}{{.CpuShares}} {{.CpuQuota}} {{.NanoCpus}} {{.Memory}} {{.MemoryReservation}} {{.MemorySwap}}{{end}}' "$old")
     network_count=1
-    if [[ -f "$root/data/ui-rag-transport/docker-network" ]] &&
-       [[ "$(docker inspect -f '{{if index .NetworkSettings.Networks "dsh-rag-storage"}}yes{{end}}' "$old")" == yes ]]; then
-      network_count=2
-    fi
     [[ "$(docker inspect -f "$settings" "$old")" == "true false null [\"ALL\"] [\"no-new-privileges\"] unless-stopped null $network_count" &&
        "$(docker inspect -f "$launch" "$old")" == "$(docker image inspect -f "$launch" "$old_ref")" &&
        -z "$custom_value" && "$limits" == "0 0 0 0 0 0" &&
@@ -242,9 +238,6 @@ run_service() {
   create_web() {
     local web
     web=$(docker create "${common[@]}" --env-file "$2" --restart unless-stopped --publish 127.0.0.1:3080:3080 "$1") || return 1
-    if [[ -f "$root/data/ui-rag-transport/docker-network" ]]; then
-      docker network connect dsh-rag-storage "$web" || { docker rm "$web" >/dev/null; return 1; }
-    fi
     printf '%s\n' "$web"
   }
   wait_web() {

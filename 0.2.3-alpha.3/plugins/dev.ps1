@@ -15,7 +15,7 @@ $nodeCommand = if (Test-Path -LiteralPath $localNode) { $localNode } else { 'nod
 
 $commandRoot = $PSScriptRoot
 $filterArguments = @()
-$versionScript = Join-Path $PSScriptRoot 'scripts/check-versions.mjs'
+$versionScript = Join-Path $PSScriptRoot 'scripts/check/versions.mjs'
 if ($Plugin) {
     if ($Action -eq 'install') { throw 'Dependencies are installed for the whole workspace; omit -Plugin.' }
     $pluginRoot = Join-Path $PSScriptRoot 'packages'

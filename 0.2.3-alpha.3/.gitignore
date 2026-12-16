@@ -8,7 +8,6 @@
 !/docker/prepare-ssh.ps1
 !/docker/start.sh
 !/docker/start.ps1
-!/docker/rag-storage/
 !/docker/profile/
 /docker/profile/*
 !/docker/profile/package.json
@@ -18,8 +17,8 @@
 
 # Publish archives only from the version's delivery directory.
 *.tgz
-!/tgz/*.tgz
-!/tgz/base/*.tgz
+!/tgz/dsh-plugin-*.tgz
+!/tgz/base/dsh-plugin-*.tgz
 
 # Local tools, dependencies, runtime data, and credentials.
 .cache/
@@ -44,6 +43,3 @@ node_modules/
 /openwiki/
 
 .DS_Store
-
-# Retired chart QA report.
-/plugins/packages/chart-image/docs/ACCEPTANCE.md

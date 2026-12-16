@@ -183,10 +183,6 @@ function Create-Web([string]$Ref, [string]$Variables, [bool]$Legacy = $false) {
     if ($Legacy) { $cmd += @('--mount',"type=bind,source=$SshPath,target=/home/node/.ssh,readonly",$Ref) }
     else { $cmd += $SecureSSH + @($Ref,'sh','-ec',$Boot) }
     $web = (Docker @cmd | Out-String).Trim()
-    if (Test-Path -LiteralPath (Join-Path $Root 'data/ui-rag-transport/docker-network') -PathType Leaf) {
-        try { Docker network connect dsh-rag-storage $web | Out-Null }
-        catch { Docker rm $web | Out-Null; throw }
-    }
     $web
 }
 function Wait-Web([string]$Id) {
@@ -240,9 +236,6 @@ $SecureSSH = @('--mount',"type=bind,source=$SshPath,target=/run/dsh-ssh,readonly
 # NTFS bind mounts do not provide OpenSSH's POSIX key permissions. Recreate the private copy on each container start.
 $Boot = 'umask 077; if find /run/dsh-ssh -type l | grep -q .; then echo SSH-symlink-rejected >&2; exit 1; fi; cp -R /run/dsh-ssh/. /home/node/.ssh/; find /home/node/.ssh -type d -exec chmod 700 {} +; find /home/node/.ssh -type f -exec chmod 600 {} +; exec dsh web --host $(hostname -i) --port 3080 --no-open'
 $SingleNetworkBoot = $Boot
-if (Test-Path -LiteralPath (Join-Path $Root 'data/ui-rag-transport/docker-network') -PathType Leaf) {
-    $Boot = $Boot.Replace('$(hostname -i)', '"$(dsh-web-address)"')
-}
 $DockerExecutable = @(Get-Command docker -CommandType Application -ErrorAction Stop)[0].Source
 $Candidate = Join-Path $PSScriptRoot ".dsh-images/$Name-$Version.tar"
 Assert-PlainPath (Split-Path -Parent $Candidate)

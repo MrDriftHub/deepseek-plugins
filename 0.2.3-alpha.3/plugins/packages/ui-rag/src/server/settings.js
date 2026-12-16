@@ -1,21 +1,30 @@
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import { cleaningDraft, defaultCleaning } from './documents/cleaning.js'
 import {
   choice,
   chunkingSchema,
   defaultChunking,
   defaultRerank,
+  embeddingModelSchema,
   newId,
   promptSchema,
   requireValue,
+  retireModelKey,
+  rerankProviders,
   string,
 } from './state.js'
+import { databaseDraft, databaseView, verifyDeployedDatabase } from './storage/business-database.js'
 import { embed, embeddingProfile, indexKey } from './vectors/embeddings.js'
-import { rerank } from './search/rerank.js'
+import { rerank, rerankAddress, savedRerank } from './search/rerank.js'
 import { ledgerStore, sameVectorDestination, withVectors } from './vectors/access.js'
+import { newSwitch, switchTargets } from './vectors/model-switch.js'
 
 function integer(value, min, max, label) {
   requireValue(Number.isInteger(value) && value >= min && value <= max, 400, '请检查' + label)
   return value
+}
+function requireGlobalConfirmation(body) {
+  requireValue(body.confirmGlobal === true, 428, '请确认此操作会影响所有用户的公共和私有知识库')
 }
 function address(raw, protocols) {
   let url
@@ -34,21 +43,27 @@ function address(raw, protocols) {
 }
 function draft(tab, input, engines, old) {
   requireValue(input && typeof input === 'object', 400, '配置无效')
-  if (tab === 'model')
-    return {
+  if (tab === 'database') return databaseDraft(input)
+  if (tab === 'model') {
+    const result = embeddingModelSchema.safeParse({
       provider: choice(input.provider, ['openai', 'ollama'], '供应商'),
+      check_embedding_ctx_length: input.check_embedding_ctx_length,
       address: address(input.address, ['https:', 'http:']),
       model: string(input.model, 200, '模型名称'),
       dimension: 0,
       secret: '',
-    }
+    })
+    requireValue(result.success, 400, 'OpenAI 向量模型仅支持原文输入，请关闭本地 Token 长度检查')
+    return result.data
+  }
   if (tab === 'rerank') {
     requireValue(typeof input.model === 'string', 400, '请检查重排模型')
     const model = input.model.trim()
+    const provider = choice(input.provider, rerankProviders, '重排供应商')
     return {
-      provider: choice(input.provider, ['custom', 'jina', 'cohere'], '重排供应商'),
+      provider,
       model: model ? string(model, 200, '重排模型') : '',
-      address: input.address || model ? address(input.address, ['http:', 'https:']) : '',
+      address: input.address || model ? rerankAddress(provider, address(input.address, ['http:', 'https:'])) : '',
       secret: '',
     }
   }
@@ -66,6 +81,7 @@ function draft(tab, input, engines, old) {
       secret: '',
     }
   }
+  if (tab === 'cleaning') return cleaningDraft(input)
   if (tab === 'chunking') {
     const result = chunkingSchema.safeParse(input)
     requireValue(
@@ -98,12 +114,19 @@ function draft(tab, input, engines, old) {
   )
   return next
 }
-export function settingsView(settings, engines) {
-  const publicPart = ({ secret, profile, destination, ...rest }) => ({ ...rest, hasSecret: !!secret })
+export function settingsView(settings, engines, deployedDatabase) {
+  const publicPart = ({ secret, profile, destination, id, ...rest }) => ({ ...rest, hasSecret: !!secret })
+  const { modelSwitch: job } = settings
   return {
     revision: settings.revision,
+    ...databaseView(settings.database, deployedDatabase),
     prompt: { text: settings.prompt?.text ?? '' },
     model: publicPart(settings.model),
+    ...(job && { modelSwitch: {
+      id: job.id, status: job.status, model: publicPart(job.model),
+      total: job.total, completed: job.completed, failed: job.failed,
+      ...(job.message && { message: job.message }),
+    } }),
     store: publicPart(settings.store),
     engines: Object.fromEntries(
       Object.entries(engines).map(([id, { label, indexes, metrics, addressExample, indexHint }]) => [
@@ -111,9 +134,10 @@ export function settingsView(settings, engines) {
         { label, indexes, metrics, addressExample, indexHint },
       ]),
     ),
+    cleaning: settings.cleaning ?? defaultCleaning,
     chunking: settings.chunking || defaultChunking,
     retrieval: { readMaxCharacters: 6000, ...settings.retrieval, vectorWeight: settings.retrieval.vectorWeight ?? 50 },
-    rerank: publicPart(settings.rerank || defaultRerank),
+    rerank: publicPart(savedRerank(settings.rerank || defaultRerank)),
   }
 }
 export class RagSettings {
@@ -129,10 +153,21 @@ export class RagSettings {
   async update(tab, body, test, signal, check) {
     const old = this.repo.settings.get()
     requireValue(body.revision === old.revision, 409, '设置已更新，请重新打开设置')
+    if (tab === 'model' && body.action !== undefined) {
+      requireValue(!test && !old.publishingModel, 409, '当前无法操作模型切换')
+      return this.controlModel(old, body, check, signal)
+    }
+    if (!test && ['database', 'store', 'model'].includes(tab))
+      requireValue(!old.modelSwitch && !old.publishingModel, 409, '请先完成或取消向量模型切换')
+    if (tab === 'database' && !old.database && await verifyDeployedDatabase(this.repo, body.input)) {
+      check()
+      signal.throwIfAborted()
+      return test ? {} : settingsView(old, this.engines, this.repo.deployedDatabase)
+    }
     const input = body.input,
       next = draft(tab, input, this.engines, old)
-    const previous = old[tab] ?? (tab === 'rerank' ? defaultRerank : undefined)
-    const hasConnection = ['model', 'store', 'rerank'].includes(tab)
+    const previous = tab === 'rerank' ? savedRerank(old.rerank || defaultRerank) : old[tab]
+    const hasConnection = ['database', 'model', 'store', 'rerank'].includes(tab)
     requireValue(!test || (hasConnection && (tab !== 'rerank' || next.model)), 400, '请先填写模型和服务地址')
     let cutover = [],
       key = '',
@@ -140,7 +175,8 @@ export class RagSettings {
     if (hasConnection) {
       requireValue(tab === 'model' || next.address || !input.key, 400, '自定义访问凭据需要指定连接地址')
       reuse =
-        input.key === undefined &&
+        (input.key === undefined || (tab === 'database' || tab === 'rerank') && input.key === '') &&
+        !!previous && previous.ssl === next.ssl &&
         previous.address === next.address &&
         previous.provider === next.provider &&
         previous.engine === next.engine
@@ -150,8 +186,16 @@ export class RagSettings {
         400,
         '访问凭据格式不正确',
       )
-      if (tab === 'model') {
+      if (tab === 'database' && test) {
+        await this.repo.stageDatabase(next, key, true)
+      } else if (tab === 'model') {
+        // A new endpoint must not receive even a probe on an unconfirmed save.
+        // A provider can also change its output dimension under the same name.
+        const globalChange = !test && (old.model.dimension || switchTargets(this.repo).length)
+        if (globalChange && (next.provider !== previous.provider ||
+          next.address !== previous.address || next.model !== previous.model)) requireGlobalConfirmation(body)
         next.dimension = (await embed(next, key, ['维度检测'], signal, true))[0].length
+        if (globalChange && next.dimension !== previous.dimension) requireGlobalConfirmation(body)
         const profile = embeddingProfile(next)
         next.profile = profile === embeddingProfile(old.model) ? indexKey(old) : profile
       } else if (tab === 'store') {
@@ -161,8 +205,11 @@ export class RagSettings {
           await store.test()
           if (moving) cutover = await this.checkCutover(old, store)
         })
-      } else if (tab === 'rerank' && test)
-        await rerank(next, key, '文件如何命名', ['文件按项目与日期命名。', '值班人员交接班。'], 2, signal)
+      } else if (tab === 'rerank' && next.model) {
+        if (next.provider === 'siliconflow' || next.provider === 'bailian')
+          requireValue(key.trim() || (reuse && previous.secret), 400, '请填写对应供应商的 API 密钥')
+        if (test) await rerank(next, key, '文件如何命名', ['文件按项目与日期命名。', '值班人员交接班。'], 2, signal)
+      }
     }
     check()
     signal.throwIfAborted()
@@ -175,15 +222,29 @@ export class RagSettings {
           key,
         }))
     }
-    const updated = { ...old, [tab]: next, revision: newId() }
+    let updated = { ...old, [tab]: next, revision: newId() }
+    if (tab === 'model' && old.model.dimension && next.profile !== indexKey(old)) {
+      const total = switchTargets(this.repo).length
+      if (total) {
+        updated.model = old.model
+        updated.modelSwitch = newSwitch(next, total)
+      }
+    }
+    if (tab === 'model') updated = retireModelKey(updated, old.model.secret)
     if (tab === 'store') {
       updated.store = ledgerStore(next)
       // Capture a legacy physical profile before changing any fields in its old hash.
       if (!old.model.profile) updated.model = { ...old.model, profile: indexKey(old) }
     }
+    let staged
     try {
       check()
       signal.throwIfAborted()
+      if (tab === 'database') {
+        staged = await this.repo.stageDatabase(next, key)
+        check()
+        signal.throwIfAborted()
+      }
       if (cutover.length) {
         await this.trackLocations(old, updated.store, cutover)
         check()
@@ -191,11 +252,30 @@ export class RagSettings {
       }
       await this.repo.settings.set(updated)
     } catch (e) {
+      await staged?.discard()
       if (next.secret && !reuse) await this.releaseKey(next.secret)
       throw e
     }
-    if (previous?.secret && previous.secret !== next.secret) await this.releaseKey(previous.secret)
-    return settingsView(updated, this.engines)
+    await staged?.commit()
+    if (tab !== 'model' && previous?.secret && previous.secret !== next.secret) await this.releaseKey(previous.secret)
+    return settingsView(updated, this.engines, this.repo.deployedDatabase)
+  }
+  async controlModel(old, body, check, signal) {
+    const { action, jobId } = body
+    const job = old.modelSwitch
+    requireValue(action === 'retry' || action === 'cancel', 400, '无效的切换操作')
+    requireValue(job && job.id === jobId, 409, '切换任务已变更')
+    const updated = { ...old, revision: newId() }
+    if (action === 'retry') {
+      requireValue(job.status === 'failed', 409, '当前任务无需重试')
+      updated.modelSwitch = { ...job, status: 'building', message: undefined, failed: 0 }
+    } else {
+      delete updated.modelSwitch
+    }
+    check()
+    signal.throwIfAborted()
+    await this.repo.settings.set(action === 'cancel' ? retireModelKey(updated, job.model.secret) : updated)
+    return settingsView(updated, this.engines, this.repo.deployedDatabase)
   }
   async trackLocations(old, target, active) {
     const key = indexKey(old)
@@ -242,7 +322,9 @@ export class RagSettings {
     if (!secret) return
     const current = this.repo.settings.get()
     if (
+      current.database?.secret === secret ||
       current.model.secret === secret ||
+      current.modelSwitch?.model.secret === secret ||
       current.store.secret === secret ||
       current.rerank?.secret === secret
     )

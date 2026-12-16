@@ -1,64 +1,35 @@
-﻿/**
- * One page-level Toast for settings and composer feedback that must leave
- * the current controls and their drafts in place.
- *
- * The bubble is created once inside the inert layer and toggled by attribute:
- * no node insertion or removal, no layout participation, so a failing request
- * cannot move the page.
- * @module prompt-enhancer/client/notice
- */
-import { ensureLayer } from './layer'
+﻿/** Share the latest notice between the settings and composer entries of this plugin. */
+import { createElement, useSyncExternalStore } from 'react'
+import { Toast, IconInfoOutlineRegular, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
-const NOTICE_ID = 'dsh-prompt-enhancer-notice'
+type Notice = { id: number; text: string; tone: 'info' | 'error' }
+let current: Notice | undefined
+let sequence = 0
+const listeners = new Set<() => void>()
 
-/** How long one notice stays visible. */
-const LIFETIME_MS = 4000
-
-let timer: number | undefined
-
-/** Create the notice once and return it. */
-function bubble(): HTMLElement {
-  const existing = document.getElementById(NOTICE_ID)
-  if (existing !== null) return existing
-  const element = document.createElement('div')
-  element.id = NOTICE_ID
-  element.className = 'dsh-plugin-toast'
-  element.hidden = true
-  if (typeof element.showPopover === 'function') element.setAttribute('popover', 'manual')
-  ensureLayer().appendChild(element)
-  return element
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
-/**
- * Show one transient notice, replacing the previous one.
- * @param text - localized message.
- * @param tone - `error` colors the bubble, `info` keeps it neutral.
- */
-export function showNotice(text: string, tone: 'info' | 'error'): void {
-  if (text === '' || typeof document === 'undefined') return
-  const element = bubble()
-  element.dataset.tone = tone
-  element.setAttribute('role', tone === 'error' ? 'alert' : 'status')
-  element.setAttribute('aria-atomic', 'true')
-  element.textContent = text
-  if (element.hidden) {
-    element.hidden = false
-    element.showPopover?.()
-  }
-  if (timer !== undefined) window.clearTimeout(timer)
-  timer = window.setTimeout(() => {
-    dismissNotice()
-  }, LIFETIME_MS)
+export function showNotice(text: string, tone: Notice['tone']): void {
+  if (!text) return
+  current = { id: ++sequence, text, tone }
+  for (const listener of listeners) listener()
 }
 
-/** Hide the bubble immediately, for plugin teardown. */
 export function dismissNotice(): void {
-  if (timer !== undefined) {
-    window.clearTimeout(timer)
-    timer = undefined
-  }
-  const element = document.getElementById(NOTICE_ID)
-  if (element === null || element.hidden) return
-  element.hidePopover?.()
-  element.hidden = true
+  current = undefined
+  for (const listener of listeners) listener()
+}
+
+export function NoticeOverlay() {
+  const notice = useSyncExternalStore(subscribe, () => current)
+  if (!notice) return null
+  return createElement(Toast, {
+    key: notice.id,
+    text: notice.text,
+    icon: createElement(notice.tone === 'error' ? IconWarningOutlineRegular : IconInfoOutlineRegular),
+    onDone: dismissNotice,
+  })
 }

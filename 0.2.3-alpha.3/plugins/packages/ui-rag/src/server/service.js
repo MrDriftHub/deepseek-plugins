@@ -1,7 +1,7 @@
 import {
   canRead,
   choice,
-  defaultChunking,
+  indexingPlan,
   extension,
   fileName,
   MAX_BYTES,
@@ -25,7 +25,8 @@ import { digest, fileReference, referenceId } from './documents/originals.js'
 import { retireAccounts } from './lifecycle/retirement.js'
 import { purgeLibrary } from './lifecycle/library-deletion.js'
 import { indexKey } from './vectors/embeddings.js'
-import { parseForIndex } from './documents/parser.js'
+import { finishPublication, runModelSwitch } from './vectors/model-switch.js'
+import { parseForIndex, previewCleaning } from './documents/parser.js'
 import { buildDocumentIndex, indexDocument } from './documents/indexing.js'
 import { searchDocuments, searchScope } from './search/search.js'
 import { searchable } from './search/scope.js'
@@ -48,7 +49,7 @@ export class KnowledgeBase {
     this.config = new RagSettings(repo, credentials, engines, this.finalizingLibraries)
     this.vectorAccess = new VectorAccess(engines)
     this.writer = new WriteQueue()
-    this.chunks = repo.chunks.hydrate ? repo.chunks : new DomainChunks(repo.chunks)
+    if (!repo.chunks.hydrate) this.fallbackChunks = new DomainChunks(repo.chunks)
     this.lifetime = new AbortController()
     this.signal = this.lifetime.signal
     this.worker = null
@@ -56,8 +57,10 @@ export class KnowledgeBase {
     this.deletions = new Map()
     this.deletionErrors = new Map()
     this.indexTasks = new Set()
+    this.indexUsers = new Set()
     this.wake = false
   }
+  get chunks() { return this.fallbackChunks || this.repo.chunks }
   library(user, id, owner = false, allowDeleting = false) {
     const lib = this.repo.libraries.get(id)
     if (!canRead(lib, user.id) || (lib.closing && ownerOf(lib) !== user.id)) missing()
@@ -256,11 +259,11 @@ export class KnowledgeBase {
         updated: now(),
         size: bytes.length,
         digest: digest(bytes),
-        chunking: reservation?.chunking || this.repo.settings.get().chunking || defaultChunking,
+        chunking: reservation?.chunking || indexingPlan(this.repo.settings.get()),
         published: false,
         status: 'uploading',
       }
-      doc = this.files.prepare?.(doc, visibility) || doc
+      doc = await this.files.prepare?.(doc, visibility, signal) || doc
       if (!old || doc !== old) await this.repo.docs.put(doc.id, doc)
       try {
         await this.files.write(doc, visibility, bytes, signal)
@@ -335,7 +338,7 @@ export class KnowledgeBase {
   async move(doc, to, signal) {
     doc = await this.adopt(doc)
     if (doc.visibility === to && !doc.target) return
-    doc = this.files.prepare?.(doc, to) || doc
+    doc = await this.files.prepare?.(doc, to, signal) || doc
     this.checkPublication(doc, to)
     // A historical partial copy can live at either endpoint. To restore the
     // original scope, move the tentative copy back, then clear its durable intent.
@@ -464,7 +467,8 @@ export class KnowledgeBase {
     check()
     signal.throwIfAborted()
     const current = this.document(user, doc.id)
-    requireValue(current.digest === doc.digest && current.visibility === doc.visibility, 409, '文档已变更')
+    requireValue(current.digest === doc.digest && current.visibility === doc.visibility &&
+      generationOf(current) === generationOf(doc), 409, '文档已变更')
     requireValue(text != null, 409, '文档尚无解析正文，请重新入库')
     return text
   }
@@ -489,7 +493,7 @@ export class KnowledgeBase {
       : textWindow(page === undefined || doc.parsedText == null
         ? doc.parsedText : doc.parsedText.split('\f')[page - 1] ?? '', range)
     const current = permitted()
-    requireValue(current.digest === doc.digest, 409, '文档已更新，请重新读取')
+    requireValue(current.digest === doc.digest && generationOf(current) === generationOf(doc), 409, '文档已更新，请重新读取')
     requireValue(window != null, 409, '文档尚无解析正文，请重新入库')
     return {
       path,
@@ -500,11 +504,19 @@ export class KnowledgeBase {
     }
   }
   async settings(tab, body, test, check, signal) {
-    if (!tab) return settingsView(this.repo.settings.get(), this.engines)
+    if (!tab) return settingsView(this.repo.settings.get(), this.engines, this.repo.deployedDatabase)
+    // A sample uses the submitted draft only and should never hold the catalog writer.
+    if (tab === 'cleaning' && test) {
+      check()
+      const result = await previewCleaning(body.input, body.sample, signal)
+      check()
+      return result
+    }
     const result = await this.writer.run(async () => {
       check()
       const saved = await this.config.update(tab, body, test, signal, check)
-      if (!test && (tab === 'model' || tab === 'store')) {
+      if (!test && tab === 'model' && body.action === 'cancel') this.modelController?.abort()
+      if (!test && !saved.modelSwitch && !body.action && (tab === 'model' || tab === 'store')) {
         for (const doc of rows(this.repo.docs))
           if (doc.status === 'failed' && this.backgroundIndex(doc)) await this.repo.docs.put(doc.id, { ...doc, status: 'queued' })
       }
@@ -518,7 +530,7 @@ export class KnowledgeBase {
       check()
       const lib = this.library(user, id, true)
       requireValue(!lib.closing, 409, '知识库正在调整可见范围')
-      const chunking = this.repo.settings.get().chunking || defaultChunking
+      const chunking = indexingPlan(this.repo.settings.get())
       const targets = rows(this.repo.docs)
         .filter((doc) => doc.libraryId === id && this.published(doc))
         .map((doc) => ({ id: doc.id, generation: newId() }))
@@ -555,7 +567,7 @@ export class KnowledgeBase {
   }
   async adopt(doc) {
     if (this.currentStorage(doc)) return doc
-    const prepared = this.files.prepare?.(doc, doc.visibility === 'private' ? 'private' : doc.target) || doc
+    const prepared = await this.files.prepare?.(doc, doc.visibility === 'private' ? 'private' : doc.target, this.signal) || doc
     if (prepared !== doc) {
       doc = prepared
       await this.repo.docs.put(doc.id, doc)
@@ -634,6 +646,8 @@ export class KnowledgeBase {
       .then(async () => {
         while (this.wake && !this.signal.aborted) {
           this.wake = false
+          if (this.repo.settings.get().publishingModel)
+            await this.writer.run(() => finishPublication(this.repo))
           const config = this.repo.settings.get(),
             key = indexKey(config)
           for (const doc of rows(this.repo.docs)) {
@@ -645,7 +659,8 @@ export class KnowledgeBase {
             )
               await this.index(doc.id)
           }
-          if (!this.signal.aborted) await this.collect()
+          if (!this.signal.aborted) await runModelSwitch(this)
+          if (!this.signal.aborted && !this.repo.settings.get().publishingModel) await this.collect()
         }
       })
       .catch(() => {})
@@ -658,16 +673,55 @@ export class KnowledgeBase {
     return indexDocument(this, id, signal, checkImport)
   }
   async buildIndex(id, signal, checkImport) {
-    return buildDocumentIndex(this, id, signal, checkImport)
+    // An independent upload may still need its credential after parsing, even
+    // if a concurrent switch publishes before the first embedding batch.
+    const config = this.repo.settings.get()
+    const release = this.retainIndex(indexKey(config), config.model.secret)
+    try { return await buildDocumentIndex(this, id, signal, checkImport) }
+    finally { release() }
+  }
+  // Keep an in-flight operation on its original provider and index. The last
+  // user of a retired profile or credential wakes the existing collector.
+  retainIndex(key, secret) {
+    const use = { key, secret }
+    this.indexUsers.add(use)
+    return () => {
+      this.indexUsers.delete(use)
+      if (this.signal.aborted) return
+      const current = this.repo.settings.get()
+      if ((indexKey(current) !== key || current.model.secret !== secret) &&
+          ![...this.indexUsers].some(r => r.key === key && r.secret === secret)) this.kick()
+    }
+  }
+  async collectKeys() {
+    const { pendingKeyCleanup, ...config } = this.repo.settings.get()
+    if (!pendingKeyCleanup) return
+    const pending = []
+    for (const secret of pendingKeyCleanup) {
+      if ([...this.indexUsers].some(r => r.secret === secret)) pending.push(secret)
+      else {
+        try { await this.config.releaseKey(secret) }
+        catch { pending.push(secret) }
+      }
+    }
+    if (pending.length && pending.length === pendingKeyCleanup.length) return
+    await this.repo.settings.set(pending.length ? { ...config, pendingKeyCleanup: pending } : config)
   }
   async collect() {
+    if (this.repo.settings.get().publishingModel) return
+    if (this.repo.settings.get().pendingKeyCleanup) await this.writer.run(() => this.collectKeys())
+    const keep = (key) => {
+      const config = this.repo.settings.get()
+      return config.publishingModel || key === indexKey(config) || key === config.modelSwitch?.model.profile ||
+        [...this.indexUsers].some(r => r.key === key)
+    }
     const isCurrent = (doc, v) =>
       (v.libraryId && doc && doc.libraryId !== v.libraryId) ||
       this.repo.libraries.get(doc?.libraryId ?? v.libraryId)?.deleting ||
       doc &&
       doc.retiredAt === undefined &&
       doc.status !== 'deleting' &&
-      v.key === indexKey(this.repo.settings.get()) &&
+      (keep(v.key) || (doc.status === 'indexing' && doc.pending === v.key)) &&
       (v.generation === generationOf(doc) || v.generation === doc.rebuild?.generation)
     for (const [record, v] of this.repo.vectors.entries()) {
       if (this.signal.aborted) return

@@ -5,11 +5,12 @@
 
 import { PANEL_CSS } from '../panel-ui/styles.js'
 import { RESULT_DIALOG_CSS } from './result-dialog-styles.js'
+import { PROMPT_CSS } from './prompt-styles.js'
 import { TABLE_CATALOG_CSS } from './table-catalog-styles.js'
 
 const STYLE_ID = 'dsh-db-styles'
 
-export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
+export const STYLE_TEXT = PANEL_CSS + PROMPT_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 .dshDbBack {
   display: grid;
   place-items: center;
@@ -26,7 +27,6 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
   cursor: pointer;
 }
 .dshDbBack:hover { border-color: var(--dsp-accent-line); color: var(--dsp-accent); }
-.dshDbBack:focus-visible { outline: 2px solid var(--dsp-accent); outline-offset: 1px; }
 
 /* ---- 连接卡片 ---- */
 .dshDbLandingPage {
@@ -94,7 +94,6 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 }
 .dshDbConnTile:hover:not(:disabled) { background: var(--dsp-hover); }
 .dshDbConnTile:disabled { cursor: default; }
-.dshDbConnTile:focus-visible { outline: 2px solid var(--dsp-accent); outline-offset: 2px; }
 .dshDbConnTileHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dshDbConnGlyph { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--dsp-text-2); }
 .dshDbConnTileName, .dshDbConnTileMeta, .dshDbConnTileScope {
@@ -167,27 +166,24 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 .dshDbDetailMain .dshDbCatalogTable thead th, .dshDbResultDialog .dshDbInspectionTable thead th {
   background: var(--dsw-alias-bg-module-platform, var(--dsp-surface-2));
 }
-.dshDbConnectionSettings { width: min(480px, 100%); margin-inline: auto; }
 .dshDbSettingsHeading, .dshDbConnectionSettings dl > div, .dshDbSettingsRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
-.dshDbSettingsHeading { min-height: 36px; padding-bottom: 10px; }
+.dshDbSettingsHeading { margin-block: 12px 0; padding-bottom: 14px; flex-wrap: wrap; }
 .dshDbSettingsHeading h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .dshDbConnectionSettingActions { display: flex; flex: none; gap: 8px; }
-.dshDbSettingsTest.dshDbSettingsTest { min-width: 76px; padding-inline: 8px; }
 .dshDbConnectionSettings dl { margin: 0; border-top: 1px solid var(--dsp-border); }
 .dshDbConnectionSettings dl > div {
-  min-height: 40px;
+  min-height: 46px;
   border-bottom: 1px solid var(--dsp-border);
   padding: 8px 0;
 }
 .dshDbConnectionSettings dt { flex: none; color: var(--dsp-text-2); }
 .dshDbConnectionSettings dd { min-width: 0; margin: 0; text-align: end; overflow-wrap: anywhere; font-family: var(--dsp-font-mono); }
-.dshDbSettingsAccess { min-height: 48px; }
-.dshDbSettingsRemoval { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--dsp-border); }
+.dshDbSettingsRemoval { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--dsp-border); }
 .dshDbSettingsDelete.dshDbSettingsDelete {
   color: var(--dsw-alias-state-error-label, var(--dsp-danger));
 }
@@ -267,7 +263,6 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 .dshDbSelect:hover { border-color: var(--dsp-text-3); }
 .dshDbSelect[aria-expanded="true"] { border-color: var(--dsp-accent); }
 .dshDbSelect:disabled { opacity: 0.55; cursor: not-allowed; }
-.dshDbSelect:focus-visible { outline: 2px solid var(--dsp-accent); outline-offset: 1px; }
 .dshDbSelectValue { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshDbSelectChevron {
   position: absolute;
@@ -426,6 +421,7 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 
 /* ---- 弹层 ---- */
 .dshDbConnectionDialog[role="dialog"] {
+  --dsp-accent: var(--dsw-alias-state-business-primary, #4d6bfe);
   width: min(480px, 100%);
   max-height: 100%;
   padding: 0;
@@ -467,11 +463,14 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
   color: var(--dsw-alias-label-secondary);
 }
 .dshDbConnectionField input[aria-invalid="true"] { color: var(--dsw-alias-label-primary); }
-.dshDbConnectionField :has(> input[aria-invalid="true"]) { border-color: var(--dsw-alias-state-error-primary, #cc3146); }
+.dshDbConnectionField[data-invalid="true"] .dshDbInput {
+  --dsh-db-focus: var(--dsw-alias-state-error-primary, #cc3146);
+  border-color: var(--dsh-db-focus);
+}
 .dshDbConnectionFieldFeedback { margin: 0; color: var(--dsw-alias-state-error-label, #b8283c); font-size: 12px; line-height: 18px; }
 .dshDbPasswordField { display: grid; position: relative; }
-.dshDbPasswordField:has(> .dshDbPasswordClear) .dshDbPasswordInput { padding-inline-end: 54px; }
-.dshDbPasswordInput > input::placeholder { color: var(--dsw-alias-label-secondary); }
+.dshDbPasswordField .dshDbPasswordInput { padding-inline-end: 54px; }
+.dshDbPasswordField input::placeholder { color: var(--dsw-alias-label-secondary); }
 .dshDbPasswordClear {
   position: absolute;
   inset-inline-end: 3px;
@@ -496,8 +495,6 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
   .dshDbConnectionDialogHead, .dshDbConnectionDialogFoot, .dshDbConnectionFields { padding-inline: 16px; }
   .dshDbConnectionDialogFoot > button { min-width: 0; flex-shrink: 0; }
 }
-.dshDbForm { width: min(600px, 100%); }
-.dshDbPromptDialog { width: min(680px, 100%); }
 .dshDbConfirm { width: min(440px, 100%); }
 .dshDbDangerBtn {
   display: inline-flex;
@@ -516,7 +513,6 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
 }
 .dshDbDangerBtn:hover:not(:disabled) { filter: brightness(0.95); }
 .dshDbDangerBtn:disabled { opacity: 0.55; cursor: not-allowed; }
-.dshDbDangerBtn:focus-visible { outline: 2px solid var(--dsp-danger); outline-offset: 2px; }
 
 @media (max-width: 600px) {
   .dshDbToast { width: calc(100% - 24px); }
@@ -581,7 +577,6 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .dshDbChatChartBtn:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(255, 255, 255, 0.07)); border-color: var(--db-border); color: var(--db-text); }
-.dshDbChatChartBtn:focus-visible { outline: 2px solid var(--db-accent); outline-offset: 1px; }
 .dshDbChatChartBtn svg { flex-shrink: 0; opacity: 0.9; }
 .dshDbChatChartBody { padding: 10px 12px 14px; }
 .dshDbChatChartContainer { width: 100%; height: clamp(280px, 40vh, 380px); min-height: 240px; }
@@ -593,6 +588,60 @@ export const STYLE_TEXT = PANEL_CSS + TABLE_CATALOG_CSS + RESULT_DIALOG_CSS + `
   color: var(--db-text-secondary);
   font-size: 12px;
   line-height: 18px;
+}
+/* Chromium 92 把 outline 画成直角。输入框只在圆角外壳上着色，不叠加原生输入框的焦点线。 */
+.dshDbPromptField .dsp-textarea:focus,
+.dshDbInput:focus-within,
+.dshDbPage .dsp-select:focus,
+.dshDbSelect[aria-expanded="true"],
+.dshDbPage .dshDbSelect:focus-visible,
+.dshDbResultDialog .dshDbSelect:focus-visible {
+  outline: var(--dsh-db-outline, none);
+  outline-offset: -2px;
+  border-color: var(--dsh-db-focus, var(--dsp-accent));
+  box-shadow: inset 0 0 0 1px var(--dsh-db-focus, var(--dsp-accent));
+}
+.dshDbInput > input:focus { outline: none; box-shadow: none; }
+
+/* 键盘聚焦时沿用控件圆角。弹窗由宿主挂载在页面外，需单独限定作用域。 */
+:is(.dshDbPage, .dshDbPromptDialog, .dshDbConnectionDialog, .dshDbResultDialog) button:focus-visible,
+.dshDbCatalogModes input:focus-visible + span,
+.dshDbChatChartBtn:focus-visible {
+  outline: var(--dsh-db-outline, none);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--dsh-db-focus, var(--dsp-accent));
+}
+.dshDbChatChartBtn { --dsh-db-focus: var(--db-accent); }
+.dshDbHeaderActions button:last-child,
+.dshDbLocalActions button[type="submit"],
+.dshDbPromptForm button[type="submit"],
+.dshDbConnectionForm button[type="submit"],
+.dshDbDangerBtn { --dsh-db-focus: currentColor; }
+.dshDbPage button[role="switch"]:focus-visible,
+.dshDbCatalogCheckbox:focus-visible,
+.dshDbConnectionCheck input:focus-visible,
+.dshDbInspectionScroll:focus-visible {
+  outline: var(--dsh-db-outline, none);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px var(--dsp-accent);
+}
+@media (forced-colors: active) {
+  .dshDbPage, .dshDbPromptDialog, .dshDbConnectionDialog, .dshDbResultDialog, .dshDbChatChartBtn {
+    --dsh-db-outline: 2px solid Highlight;
+  }
+}
+
+/* 旧浏览器接受含 color-mix 的变量，但在使用时整条声明失效。 */
+@supports not (color: color-mix(in srgb, black, white)) {
+  .dshDbPage.dsp-page, [data-ds-dark-theme] .dshDbPage.dsp-page, .dshDbResultDialog.dshDbResultDialog {
+    --dsp-accent-line: var(--dsw-alias-border-l4, var(--dsp-border-2));
+    --dsp-accent-soft: var(--dsp-hover);
+    --dsp-danger-soft: var(--dsp-hover);
+  }
+  .dshDbConnTileScope { border-block-start: 1px solid var(--dsp-border); }
+  .dshDbToast[data-tone="ok"] { border-color: var(--dsp-ok); }
+  .dshDbToast[data-tone="error"] { border-color: var(--dsp-danger); }
+  .dshDbChatChartCard.dshDbChatChartError { background: var(--dsw-alias-bg-layer-1, transparent); }
 }
 `
 

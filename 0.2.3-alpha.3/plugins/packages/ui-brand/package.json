@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-ui-brand",
-  "version": "0.2.3-alpha.3-0.0.4",
-  "description": "Fangxu ink landscape theme for the web workspace and sign-in page.",
+  "version": "0.2.3-alpha.3-0.0.7",
+  "description": "YuJun ink landscape theme for the web workspace and sign-in page.",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -32,9 +32,9 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build-client-plugin.mjs",
-    "check": "node ../../scripts/build-client-plugin.mjs --check",
+    "build": "node ../../scripts/build/client.mjs",
+    "check": "node ../../scripts/build/client.mjs --check",
     "prepack": "npm run build",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   }
 }

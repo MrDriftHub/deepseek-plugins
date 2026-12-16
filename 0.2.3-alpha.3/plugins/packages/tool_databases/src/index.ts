@@ -15,7 +15,7 @@ import {
   testConnection,
 } from './execute.js'
 import { availableColumnsHint } from './sql-hints.js'
-import { promptLines } from './prompt.js'
+import { databasePrompt } from './prompt.js'
 import { openPromptSettings, promptFile } from './prompt-store.js'
 import { connectionFile, openConnections, type ConnectionConfig } from './connections.js'
 import { dbRoute, type DatabaseAuthorization } from './routes.js'
@@ -150,29 +150,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.systemPrompt.section({
     name: 'dsh-db:connections',
     order: 115,
-    text: () => {
-        const active = store.connections.filter(c => c.enabled !== false)
-        if (active.length === 0) return ''
-        const lines = ['### 可用数据库连接 (dsh-db)']
-        for (const c of active) {
-          const target = `${c.host ?? 'localhost'}:${c.port ?? 5432}/${c.database ?? '?'}`
-          const tableScope = (c.tables && c.tables.length > 0)
-            ? `已授权表/视图范围: ${c.tables.join(', ')}`
-            : '允许访问所有未受限的表与视图'
-          lines.push(`- 连接 ID: \`${c.id}\` (${target}) -> ${tableScope}`)
-        }
-        lines.push('【重要·问数与统计工作流规范】用户的统计分析、查数、问数、报表生成、指标计算及图表可视化需求，均直接对应数据库中的实体数据。必须直接使用数据库工具链（`db_schema` -> `db_query` -> `db_chart`）完成闭环，绝对禁止去调用知识库工具（如 `knowledge_*`）或者在非结构化文档中查找数据，不要把时间浪费在非结构化文档搜索上！')
-        lines.push('使用指引：涉及业务数据查询时，先使用 `db_schema` 获取列字段与样例数据（自动附带前 3 行真实数据，可直接了解枚举与数据格式，切勿重复用 SQL 试探枚举），再使用 `db_query` 执行只读 SQL（SELECT/WITH/EXPLAIN 等）。严格遵守白名单限制。')
-        lines.push('查询路径（尽量少往返）：① 先调 `db_schema`（不传 table）拿全量清单 —— 视图注释已说明业务含义，据此选中目标视图；② 用 `tables: ["a","b"]` 一次查看 1–2 张目标视图的字段，不要按名字逐个 describe；③ 直接写最终 SQL 取数，必要时再 `db_chart`。同一口径不要反复试探：视图之间字段命名不统一（如 `profession_*` 用 `deductionscore`，`hzpj_*` 用 `allscore/score/bz/abz`，`zsk_*` 全带下划线后缀），看注释与样例数据比猜列名快。SQL 别名不要用 `rows`、`order`、`desc` 等保留字。')
-        lines.push('需要调用数据库里的函数 / 存储过程时：先调 `db_schema` 并传 `kind: "function"`，按返回的参数与返回类型写 SQL；普通函数可以写在 SELECT 里，存储过程需要 CALL，只有 allowWrite 与 allowDangerousWrite 同时开启时才可执行。函数目录是只读的，不受表白名单限制，但执行权限仍由数据库账号决定。')
-        lines.push('回答「我能查什么数据」这类元问题时：只调一次 `db_schema`（不传 table），依据清单里的表注释、列数、注释覆盖率与行数估算作答，**不要**为了摸底去跑 count(*) / distinct / 抽样之类的画像 SQL —— 那些查询对回答没有额外价值，只会拖慢响应。')
-        lines.push('业务视图命名常识：以 `self_` 开头的视图代表自评环节数据，以 `profession_` 开头的视图代表专业评价环节数据，以 `hzpj_` 开头的视图代表汇总评价环节数据，以 `fbhj_` 开头的视图代表发布环节数据。当用户查询各专业评价扣分时，应优先查看 `profession_` 系列视图。')
-        lines.push('【重要·不要暴露库表结构】表名、视图名、函数名、存储过程名、字段名和 SQL 只用于你自己写查询，**绝对不能出现在给用户的回答正文里**（包括「数据来源：xxx 表」这类说明，以及正文里的 SQL 代码块）。向用户说明数据来源与口径时用业务语言，例如「专业评价扣分数据」「专业评价明细数据」，字段说「评价部门」「扣分分值」「单位名称」，而不是 `evaluationdepartment`、`deductionscore`、`orgname`。只有当用户明确要求查看 SQL、表结构、字段清单或函数签名时才输出这些名称。')
-        lines.push('图表可视化指引：当用户要求查看数据图表、画图、柱状图/折线图/面积图/饼图时，**只**调用 `db_chart` 工具。可以传 `title` + 完整的 ECharts `option`，也可以传 `connectionId` + `sql` + `chartType` 由插件查询并组装。图表由界面统一渲染，**你的回复正文里不要出现 ```echarts 代码块或 ECharts 配置 JSON** —— 正文只写文字结论与表格。')
-        lines.push(...promptLines(prompts.settings))
-        return lines.join('\n')
-      },
-    })
+    text: () => databasePrompt(store.connections, prompts.settings),
+  })
 
   const find = (id: string) => {
     const conn = store.connections.find(c => c.id === id)

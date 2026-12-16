@@ -62,20 +62,27 @@ export interface Hit {
 }
 export interface Model {
   provider: 'openai' | 'ollama'
+  check_embedding_ctx_length?: false
   address: string
   model: string
   dimension: number
   hasSecret: boolean
   key?: string
 }
-export interface Store {
+export interface StorageEngine {
+  label: string
+  addressExample?: string
+}
+export interface StorageConnection {
   engine: string
   address: string
   schema?: string
-  index: string
-  metric: string
   hasSecret: boolean
   key?: string
+}
+export interface Store extends StorageConnection {
+  index: string
+  metric: string
 }
 export interface Rerank {
   provider: 'custom' | 'jina' | 'cohere'
@@ -103,7 +110,12 @@ export interface Chunking {
   encoding?: 'cl100k_base' | 'o200k_base'
   threshold?: number
 }
+export interface Database extends StorageConnection {
+  ssl?: boolean
+}
 export interface Config {
+  database: Database
+  databaseEngines: Record<string, StorageEngine & { defaults: Pick<Database, 'schema' | 'ssl'> }>
   rerank: Rerank
   chunking: Chunking
   revision: string
@@ -111,9 +123,7 @@ export interface Config {
   store: Store
   engines: Record<
     string,
-    {
-      label: string
-      addressExample?: string
+    StorageEngine & {
       indexHint?: string
       indexes: Record<string, string>
       metrics: Record<string, string>
@@ -122,7 +132,7 @@ export interface Config {
   retrieval: Retrieval
   prompt: { text: string }
 }
-export type Section = 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval' | 'prompt'
+export type Section = 'database' | 'model' | 'rerank' | 'store' | 'chunking' | 'retrieval' | 'prompt'
 export const scopeName = (v: Visibility) => (v === 'public' ? '公共' : '私有')
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }

@@ -239,5 +239,5 @@ LaTeX 公式排版。插件不查库、不写业务口径、不内置任何业�
 ```bash
 pnpm --dir plugins --filter dsh-plugin-chart-image run check
 pnpm --dir plugins --filter dsh-plugin-chart-image run pack
-node plugins/scripts/check-packages.mjs chart-image
+pnpm --dir plugins run check:packages --built chart-image
 ```

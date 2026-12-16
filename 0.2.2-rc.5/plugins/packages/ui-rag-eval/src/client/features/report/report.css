@@ -37,7 +37,7 @@
 }
 .rag-eval .re-question > span { line-height: 25px; }
 .rag-eval .re-detail .re-hit { color: var(--dsw-alias-state-success-primary, var(--teal)); }
-.rag-eval .re-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.rag-eval .re-passage-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .rag-eval .re-passage { min-height: 232px; padding: 12px 18px 16px; border: 1px solid var(--rule); border-radius: 10px; }
 .rag-eval .re-passage header { border-bottom: 1px solid var(--rule); padding-bottom: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .rag-eval .re-passage button.re-view { color: var(--accent); margin-left: auto; font-size: 13px; gap: 6px; }
@@ -75,7 +75,7 @@
 .rag-eval[data-short-panel] .re-detail { padding-top: 14px; }
 .rag-eval[data-short-panel] .re-question { margin-bottom: 12px; }
 .rag-eval[data-short-panel] .re-results-heading { margin-top: 16px; }
-.rag-eval[data-compact] .re-compare { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.rag-eval[data-compact] .re-passage-pair { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .rag-eval[data-compact] .re-passage { padding: 8px 12px 12px; min-height: 0; }
 .rag-eval[data-compact] .re-passage header { padding-bottom: 6px; margin-bottom: 6px; }
 .rag-eval[data-compact] .re-passage > p { margin-top: 8px; -webkit-line-clamp: 3; min-height: 4.8em; }

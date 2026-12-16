@@ -1,123 +1,114 @@
-import { readFile } from 'node:fs/promises'
-import { Agent, request } from 'node:https'
-import { join } from 'node:path'
-import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { digest, fileReference } from './originals.js'
-import { MAX_BYTES, ownerOf, RagError, requireValue } from '../state.js'
+import { posix } from 'node:path'
+import { fileReference, legacyMigration, originalFiles } from './originals.js'
+import { ownerOf, requireValue } from '../state.js'
 
-// Only the central plugin has this client identity. The SSH workload receives
-// neither the writer's private volume nor its TLS credentials.
-export function connectOriginals(ctx, namespace, old) {
-  const dir = dshHomePath('ui-rag-transport')
-  let connection
-  async function load() {
-    const [endpoint, ca, cert, key] = await Promise.all(['endpoint', 'ca.crt', 'client.crt', 'client.key']
-      .map(name => readFile(join(dir, name))))
-    const origin = new URL(endpoint.toString().trim())
-    requireValue(origin.protocol === 'https:' && !origin.username && !origin.password &&
-      !origin.search && !origin.hash && origin.pathname === '/', 503, 'SSH 主机的知识库文件服务地址无效')
-    const agent = new Agent({ ca, cert, key, keepAlive: true, maxSockets: 8, minVersion: 'TLSv1.3' })
-    return { origin, agent }
+// A configured SSH deployment must not silently write into the Web profile
+// while the execution provider is still starting or disconnected.
+export async function connectOriginals(ctx, namespace, old, repo) {
+  const config = repo.settings.get()
+  const docs = Array.from(repo.docs.entries(), ([, doc]) => doc)
+  const configured = process.env.DSH_EXECUTION_ADMINISTRATOR_HOST && process.env.DSH_EXECUTION_MEMBER_HOST
+  const ssh = config.originalStorage === 'ssh' || docs.some(doc => doc.storage === 'ssh') ||
+    ((configured || ctx.get('platform.workspaceExecution.v1')) && (!config.originalStorage || !docs.length))
+  const storage = ssh ? 'ssh' : 'managed'
+  if (storage !== config.originalStorage) await repo.settings.set({ ...config, originalStorage: storage })
+  if (!ssh) return { ...old, storage }
+  return sshOriginals(ctx, old, process.env.DSH_AUTH_DEPLOYMENT_ADMIN_ID)
+}
+
+export function sshOriginals(ctx, old, administrator) {
+  async function scoped(doc, visibility, signal, work) {
+    signal.throwIfAborted()
+    const shared = visibility === 'public'
+    requireValue(shared || visibility === 'private', 409, '知识库文件范围无效')
+    const execution = ctx.get('platform.workspaceExecution.v1')
+    requireValue(execution?.version === 1, 503, 'SSH 工作区文件服务尚未就绪')
+    const id = shared ? administrator : ownerOf(doc)
+    requireValue(id, 503, 'SSH 文件账号未配置')
+    const identity = execution.identity(id)
+    const root = identity?.kind === 'deployment-administrator'
+    requireValue(identity?.accountId === id && (!shared || root), 403, '知识库文件账号不匹配')
+    const scope = await execution.openScope(id, signal)
+    try {
+      // The authenticated SSH home can differ from the Web login name.
+      requireValue(root ? scope.home === '/root' : /^\/home\/[a-z0-9][a-z0-9_.-]{2,63}$/.test(scope.home)
+        && scope.home !== '/home/root', 403, 'SSH 个人目录无效')
+      if (!shared && doc.sshHome) requireValue(doc.sshHome === scope.home, 409, 'SSH 个人目录已变更')
+      const active = scope.connectionSignal ? AbortSignal.any([scope.connectionSignal, signal]) : signal
+      const fs = scope.context.get('fs')
+      requireValue(fs?.writeBytes && fs.deleteFile, 503, '请使用与 Web 同版本的 SSH 文件服务')
+      const base = shared ? '/home' : scope.home
+      const directory = posix.join(base, '.rag')
+      const target = await fs.resolve(directory, { signal: active })
+      requireValue(fs.processPath(target) === directory, 409, '知识库目录已变更')
+      return await work(fs, directory, active, scope)
+    } finally {
+      await scope.dispose()
+    }
   }
-  const base = '/originals/' + namespace
-  async function call(method, path, headers, bytes, signal, optional = false) {
-    connection ||= load().catch(() => {
-      connection = undefined
-      throw new RagError(503, '请配置 SSH 主机的知识库文件服务')
+
+  function forScope(fs, directory, active) {
+    return originalFiles((doc, visibility, signal, work) => {
+      const library = posix.dirname(posix.join(posix.dirname(directory), fileReference(doc)))
+      return work(fs, library, posix, active, directory)
     })
-    const { origin, agent } = await connection
-    const active = AbortSignal.any([signal, AbortSignal.timeout(40000)])
-    return new Promise((resolve, reject) => {
-      const req = request(new URL(base + path, origin), { agent, signal: active, method, headers }, async res => {
-        try {
-          if (optional && res.statusCode === 404) { res.resume(); resolve(undefined); return }
-          requireValue(res.statusCode === (method === 'GET' ? 200 : 204),
-            res.statusCode === 409 ? 409 : 503, res.statusCode === 409 ? 'SSH 原件与登记内容冲突' : 'SSH 知识库文件服务暂不可用')
-          const chunks = []
-          let size = 0
-          for await (const chunk of res) {
-            size += chunk.length
-            requireValue(size <= MAX_BYTES, 413, 'SSH 原件超过大小限制')
-            chunks.push(chunk)
-          }
-          resolve(Buffer.concat(chunks, size))
-        } catch (e) { res.destroy(); reject(e) }
-      })
-      req.on('error', () => reject(new RagError(503, '无法连接 SSH 主机的知识库文件服务')))
-      req.end(bytes)
-    })
   }
-  function prepare(doc, visibility) {
-    if (visibility !== 'private' || doc.sshHome) return doc
-    const service = ctx.get('platform.workspaceExecution.v1')
-    requireValue(service?.version === 1, 503, 'SSH 工作区身份尚未就绪')
-    const account = service.identity(ownerOf(doc))
-    requireValue(account?.accountId === ownerOf(doc), 409, '知识库所有者与 SSH 身份不符')
-    const sshHome = account.kind === 'deployment-administrator' ? '/root' : '/home/' + account.username
-    requireValue(sshHome === '/root' || /^\/home\/[a-z0-9][a-z0-9._-]{2,63}$/.test(sshHome)
-      && sshHome !== '/home/root', 409, 'SSH 个人目录无效')
-    return { ...doc, sshHome }
-  }
-  function file(method, doc, visibility, bytes, signal, optional = false) {
-    const home = visibility === 'public' ? 'public' : prepare(doc, visibility).sshHome
-    const headers = { 'x-rag-home': home, 'x-rag-sha256': doc.digest }
-    if (bytes) headers['content-length'] = bytes.length
-    return call(method, fileReference(doc).slice(4), headers, bytes, signal, optional)
-  }
-  async function readIfPresent(doc, visibility, signal) {
-    const bytes = await file('GET', doc, visibility, undefined, signal, true)
-    if (bytes) requireValue(bytes.length === doc.size && digest(bytes) === doc.digest, 409, 'SSH 原件未通过校验')
-    return bytes
-  }
-  async function read(doc, visibility, signal) {
-    const bytes = await readIfPresent(doc, visibility, signal)
-    requireValue(bytes, 409, 'SSH 原件不存在')
-    return bytes
-  }
-  async function write(doc, visibility, bytes, signal) {
-    requireValue(bytes.length === doc.size && digest(bytes) === doc.digest, 409, '知识库原件校验失败')
-    await file('PUT', doc, visibility, bytes, signal)
-  }
-  async function remove(doc, visibility, signal) {
-    // A retired legacy record without a prepared home never started a private copy.
-    if (visibility === 'private' && doc.retiredAt !== undefined && !doc.sshHome && doc.storage !== 'ssh') return
-    await file('DELETE', doc, visibility, undefined, signal, true)
-  }
-  return {
-    storage: 'ssh', prepare, read, readIfPresent, write, remove,
-    async move(doc, from, to, signal) {
-      const bytes = await readIfPresent(doc, from, signal)
-      if (bytes) await write(doc, to, bytes, signal)
-      await read(doc, to, signal)
-      if (bytes) await remove(doc, from, signal)
+
+  const managed = {
+    async prepare(doc, visibility, signal) {
+      if (visibility !== 'private' || doc.sshHome) return doc
+      const homes = ctx.get('platform.workspaceOwnership.v1')
+      if (homes?.ensureAccountHome) await homes.ensureAccountHome(ownerOf(doc), signal)
+      return scoped(doc, visibility, signal, (fs, dir, active, scope) => ({ ...doc, sshHome: scope.home }))
     },
-    async adopt(doc, signal) {
-      let found = false
-      for (const visibility of new Set([doc.visibility, doc.target].filter(Boolean))) {
-        const sources = doc.storage === 'managed' ? [old] : [old, old.legacy]
-        for (const source of sources) {
-          const bytes = await source.readIfPresent(doc, visibility, signal)
-          if (bytes) {
-            await write(doc, visibility, bytes, signal)
-            await read(doc, visibility, signal)
-            await source.removeVerified(doc, visibility, signal)
-            found = true
-          }
+    read(doc, visibility, signal) {
+      return scoped(doc, visibility, signal, (fs, dir, active) =>
+        forScope(fs, dir, active).read(doc, visibility, active))
+    },
+    readIfPresent(doc, visibility, signal) {
+      return scoped(doc, visibility, signal, (fs, dir, active) =>
+        forScope(fs, dir, active).readIfPresent(doc, visibility, active))
+    },
+    write(doc, visibility, bytes, signal) {
+      return scoped(doc, visibility, signal, async (fs, dir, active, scope) => {
+        const files = forScope(fs, dir, active)
+        await files.write(doc, visibility, bytes, active)
+        await files.read(doc, visibility, active)
+        if (visibility === 'public') {
+          // fs.writeBytes publishes a 0600 file. Only grant public read access
+          // to the verified original, never to an untrusted display filename.
+          const result = await scope.context.get('subprocess').spawn({
+            argv: ['/usr/bin/chmod', '0644', '--', posix.join('/home', fileReference(doc))],
+            cwd: '/', signal: active, graceMs: 1000,
+            stdio: { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } },
+          }).done
+          requireValue(result.exitCode === 0, 503, '无法设置公共原件读取权限')
         }
-        if (!found && await readIfPresent(doc, visibility, signal)) found = true
+      })
+    },
+    async remove(doc, visibility, signal) {
+      // Deleted SSH homes are handled by the account archive. Never recreate
+      // a login or access a different home using a recycled username.
+      if (visibility === 'private') {
+        const state = ctx.get('platform.accountLifecycle.v1')?.state(ownerOf(doc))
+        if (state?.kind === 'member' && state.status === 'deleted') return
       }
-      requireValue(found, 409, '未找到可核对的知识库原件')
+      await scoped(doc, visibility, signal, (fs, dir, active) =>
+        forScope(fs, dir, active).removeVerified(doc, visibility, active))
     },
-    async removeLegacy(doc, signal) {
-      for (const visibility of new Set([doc.visibility, doc.target].filter(Boolean))) {
-        await old.removeVerified(doc, visibility, signal)
-        if (!doc.storage) await old.legacy.removeVerified(doc, visibility, signal)
-      }
+    async move(doc, from, to, signal) {
+      const bytes = await this.readIfPresent(doc, from, signal)
+      if (bytes) await this.write(doc, to, bytes, signal)
+      await this.read(doc, to, signal)
+      if (bytes) await this.remove(doc, from, signal)
     },
-    async removeLibraryDirectories(library, signal) {
-      await call('DELETE', '/' + library, {}, undefined, signal)
-      await old.removeLibraryDirectories(library, signal)
-    },
-    async close() { (await connection?.catch(() => undefined))?.agent.destroy(); await old.close() },
+  }
+  const local = legacyMigration(managed, old)
+  const legacy = legacyMigration(managed, old.legacy)
+  return {
+    ...managed, storage: 'ssh',
+    adopt(doc, signal) { return (doc.storage === 'managed' ? local : legacy).adopt(doc, signal) },
+    removeLegacy(doc, signal) { return (doc.storage === 'managed' ? local : legacy).removeLegacy(doc, signal) },
+    close: () => old.close(),
   }
 }

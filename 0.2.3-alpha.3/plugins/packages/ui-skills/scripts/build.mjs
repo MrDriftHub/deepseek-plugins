@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const pluginsRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const require = createRequire(join(pluginsRoot, 'package.json'))
-const client = fileURLToPath(new URL('../../../scripts/build-client-plugin.mjs', import.meta.url))
+const client = fileURLToPath(new URL('../../../scripts/build/client.mjs', import.meta.url))
 const tsc = require.resolve('typescript/bin/tsc')
 const tsx = require.resolve('tsx/esm')
 const mode = process.argv[2]

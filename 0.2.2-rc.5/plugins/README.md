@@ -32,19 +32,37 @@
 
 例如，HTML 图片补丁在 `sidebar.right.tab.document` 注册 HTML 渲染器，从当前文件地址提取会话及报告路径，将其作为 `workspaceFiles.readBytes` 的 `sessionId` 与 `baseFile` 读取相对路径。在同目录创建页面与图片即可测试。切换账号后用各自会话验证隔离。[补丁源码](packages/harness-patches/src/client/workspace-reader.ts)
 
+## 复用 Web 组件
+
+先查本版本已安装的 `@deepseek-ai/dsh-client-ui-primitives` 的公开导出和类型，再确认 Web 宿主能加载该模块。通过包名导入组件、图标和提示，使用官方主题变量。不要从 Harness 源码、别的自研插件或项目级共享目录引入实现。只有宿主缺少相应能力时才在所属插件内补充。
+
+页面操作结果使用官方 `Toast`。每次显示递增 `key`，通过 `onDone` 清理状态。成功传 `tone="success"`，其他状态传对应的官方图标。测试同一消息连续触发、消失时机和操作按钮。原生 `dialog.showModal()` 会盖住挂在 `body` 的提示，校验失败时应在弹窗内显示原因并保留表单。独立登录页在宿主启动前用本页的无障碍状态区域反馈。
+
+## 脚本放在哪里
+
+| 目录 | 职责 |
+| --- | --- |
+| [scripts/build/](scripts/build/) | 编译 Web 客户端，使用当前 pnpm 执行工作区命令 |
+| [scripts/check/](scripts/check/) | 校验版本和归档，检查插件间依赖及包内文件 |
+| `packages/<插件目录>/scripts/` | 仅服务所属插件，如数据库提供方选择 |
+
+旧开发数据迁移按[项目约定](../../AGENTS.md#开发阶段的数据处理)临时处理。
+
 ## 构建、测试和打包
 
 在本版本目录 `0.2.2-rc.5/` 中运行下列命令。使用 Node.js 24.9 或以上和 pnpm 11.28.5，`--filter` 的参数取自目标包的 `package.json.name`。构建知识库插件需使用 Node.js 24.22.3 及以上的 24.x，或 26.13.1 及以上版本。
 
 ```bash
 pnpm --dir plugins install --frozen-lockfile
-node plugins/scripts/check-versions.mjs
+pnpm --dir plugins run check:versions
 pnpm --dir plugins --filter dsh-plugin-harness-patches run check
 pnpm --dir plugins --filter dsh-plugin-harness-patches run pack
-node plugins/scripts/check-packages.mjs harness-patches
+pnpm --dir plugins run check:packages --built harness-patches
 ```
 
-`pack` 构建客户端并写入 `plugins/.cache/packages/`。替换其他包时按其清单运行已有的构建和类型检查脚本，有本地测试文件时运行对应测试脚本。`version`、`package.json.version` 和归档内版本须一致。提示词插件本版的包名为 `dsh-plugin-utils_prompt-enhancer`。从 RC.3 迁移的 Profile 应把旧包名 `dsh-plugin-prompt-enhancer` 替换为本版包名和归档。
+检查刚构建的包时传 `--built`，只读取 `plugins/.cache/packages/`。省略该选项会先查 `tgz/` 和 `tgz/base/`，找不到同名交付包时再查缓存。检查命令接收插件目录名，省略目录名可检查全部包。
+
+替换其他包时按其清单运行已有的构建和类型检查脚本，有本地测试文件时运行对应测试脚本。`version`、`package.json.version` 和归档内版本须一致。提示词插件本版的包名为 `dsh-plugin-utils_prompt-enhancer`。
 
 ## 验收和交付
 
@@ -56,11 +74,11 @@ node plugins/scripts/check-packages.mjs harness-patches
 
 | 可选插件 | 归档 |
 | --- | --- |
-| `chart-image` | [dsh-plugin-chart-image-0.2.2-rc.5-1.0.5.tgz](../tgz/dsh-plugin-chart-image-0.2.2-rc.5-1.0.5.tgz) |
-| `utils_prompt-enhancer` | [dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.26.tgz](../tgz/dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.26.tgz) |
-| `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.5-0.8.38.tgz](../tgz/dsh-plugin-tool_databases-0.2.2-rc.5-0.8.38.tgz) |
-| `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz](../tgz/dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.4.tgz) |
-| `ui-rag` | [dsh-plugin-ui-rag-0.2.2-rc.5-0.1.44.tgz](../tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.44.tgz) |
-| `ui-rag-eval` | [dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.13.tgz](../tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.13.tgz) |
-| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.5-0.0.33.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.5-0.0.33.tgz) |
-| `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.9.tgz) |
+| `chart-image` | [dsh-plugin-chart-image-0.2.2-rc.5-1.0.6.tgz](../tgz/dsh-plugin-chart-image-0.2.2-rc.5-1.0.6.tgz) |
+| `utils_prompt-enhancer` | [dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.28.tgz](../tgz/dsh-plugin-utils_prompt-enhancer-0.2.2-rc.5-0.2.28.tgz) |
+| `tool_databases` | [dsh-plugin-tool_databases-0.2.2-rc.5-0.8.39.tgz](../tgz/dsh-plugin-tool_databases-0.2.2-rc.5-0.8.39.tgz) |
+| `ui-data-management` | [dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.6.tgz](../tgz/dsh-plugin-ui-data-management-0.2.2-rc.5-0.1.6.tgz) |
+| `ui-rag` | [dsh-plugin-ui-rag-0.2.2-rc.5-0.1.50.tgz](../tgz/dsh-plugin-ui-rag-0.2.2-rc.5-0.1.50.tgz) |
+| `ui-rag-eval` | [dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.16.tgz](../tgz/dsh-plugin-ui-rag-eval-0.2.2-rc.5-0.1.16.tgz) |
+| `ui-skills` | [dsh-plugin-ui-skills-0.2.2-rc.5-0.0.35.tgz](../tgz/dsh-plugin-ui-skills-0.2.2-rc.5-0.0.35.tgz) |
+| `ui-trajectory` | [dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.10.tgz](../tgz/dsh-plugin-ui-trajectory-0.2.2-rc.5-0.1.10.tgz) |

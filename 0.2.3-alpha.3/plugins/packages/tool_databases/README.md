@@ -12,14 +12,20 @@ DSH PostgreSQL 插件：原生侧栏菜单、持久连接管理、多 Schema 表
 pnpm --dir plugins --filter dsh-plugin-tool_databases run build
 pnpm --dir plugins --filter dsh-plugin-tool_databases run check
 pnpm --dir plugins --filter dsh-plugin-tool_databases run pack
-node plugins/scripts/check-packages.mjs tool_databases
+pnpm --dir plugins run check:packages --built tool_databases
 ```
 
 客户端注册入口为 [`src/ui/client/index.tsx`](src/ui/client/index.tsx)，主面板为 [`src/ui/client/DbPanel.tsx`](src/ui/client/DbPanel.tsx)，界面样式为 [`src/ui/client/styles.ts`](src/ui/client/styles.ts)。管理员从侧栏「更多 → 数据库查询」进入连接卡片页。菜单和 `main` 面板根据当前会话授权一起挂载和卸载。
 
 ### 连接本机 PostgreSQL
 
-当 Harness 和 PostgreSQL 运行在同一台 Docker Desktop 上时，在「连接设置」中把主机填写为 `host.docker.internal`，端口填写为 PostgreSQL 已发布的宿主机端口，例如 `5432`。Docker 重启时可能重新分配容器 IP。若「表与视图」和「函数与存储过程」同时加载失败，先检查这条连接的主机和端口。修改连接目标后，重新填写该数据库的密码，点击「测试」，通过后保存。[Docker Desktop 网络说明](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host)
+当 Harness 和 PostgreSQL 运行在同一台 Docker Desktop 上时，在「设置 → 连接信息 → 编辑」中把主机填写为 `host.docker.internal`，端口填写为 PostgreSQL 已发布的宿主机端口，例如 `5432`。Docker 重启时可能重新分配容器 IP。若「表与视图」和「函数与存储过程」同时加载失败，先检查这条连接的主机和端口。修改连接目标后，重新填写该数据库的密码，点击「测试」，通过后保存。[Docker Desktop 网络说明](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host)
+
+### 数据库提示词
+
+- 在列表页打开「提示词」设置所有启用连接共用的数据库使用指引、业务口径和回答要求，每项最多 4000 字。首次配置使用[默认指引](defaults/database-guide.md)。清空保存后对应项不再注入。「恢复默认」将指引还原并清空另外两项，点击「保存」后生效。
+- 在单个连接的「设置」中填写业务描述（最多 300 字）和使用指引（最多 4000 字），点击「保存」。空框中的示例可用 Tab 填入。连接开关单独生效，测试、编辑和删除在「连接信息」中。
+- Host 组装系统提示词时只列出已启用的连接，按连接附上访问范围和非空的描述、指引，最后追加一次共用提示词。没有启用的连接时整段省略。提示词会随上下文发送给模型，请勿填写密码等敏感内容。数据库访问仍受工具权限和数据库账号权限约束。
 
 ### 数据、权限与运行边界
 

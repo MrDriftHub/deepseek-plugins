@@ -1,63 +1,6 @@
-/**
- * 数据库面板的两个弹层：模型提示词、连接编辑。
- *
- * 受控组件：草稿、busy、错误文案和保存动作都由 DbPanel 传入。
- * @module dsh-db/client/DbDialogs
- */
-
 import { useId, useState } from 'react'
 import { Button, IconCloseOutlineRegular, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ConnectionConfig, PromptSettings } from './api.js'
-
-export function PromptDialog({ draft, busy, error, onChange, onClose, onSave }: {
-  draft: PromptSettings
-  busy: string
-  error: string | null
-  onChange: (draft: PromptSettings) => void
-  onClose: () => void
-  onSave: () => void
-}) {
-  return <div className="dshDbFormMask dsp-overlay"><div className="dshDbForm dshDbPromptDialog dsp-modal" role="dialog" aria-modal="true" aria-labelledby="dshDbPromptTitle">
-    <div className="dsp-modal-head">
-      <h3 id="dshDbPromptTitle" className="dsp-modal-title">模型提示词</h3>
-      <button type="button" className="dsp-modal-close" aria-label="关闭" disabled={!!busy} onClick={onClose}>×</button>
-    </div>
-    <div className="dsp-modal-body">
-      <label className="dsp-field">
-        <span>业务口径</span>
-        <textarea
-          className="dsp-textarea"
-          rows={5}
-          spellCheck={false}
-          placeholder={`profession_one = 专业评价加扣分汇总
-deductionscore = 扣分
-hzpj_two = 汇总评价得分`}
-          value={draft.glossary}
-          disabled={!!busy}
-          onChange={event => onChange({ ...draft, glossary: event.target.value })}
-        />
-      </label>
-      <label className="dsp-field">
-        <span>回答要求</span>
-        <textarea
-          className="dsp-textarea"
-          rows={4}
-          spellCheck={false}
-          placeholder={`金额保留两位小数；扣分用「分」为单位
-先给结论再给明细；结论不超过三行`}
-          value={draft.rules}
-          disabled={!!busy}
-          onChange={event => onChange({ ...draft, rules: event.target.value })}
-        />
-      </label>
-      {error !== null && <p className="dsp-hint" role="alert" style={{ color: 'var(--dsp-danger)' }}>{error}</p>}
-    </div>
-    <div className="dsp-modal-foot">
-      <Button variant="ghost" disabled={!!busy} onClick={onClose}>取消</Button>
-      <Button variant="primary" disabled={!!busy} onClick={onSave}>{busy === '保存提示词' ? '保存中…' : '保存'}</Button>
-    </div>
-  </div></div>
-}
+import type { ConnectionConfig } from './api.js'
 
 const connectionFields = [
   ['host', '主机', 'text'],
@@ -130,7 +73,7 @@ export function ConnectionDialog({ editing, isNew, busy, targetChanged, onChange
           const hasSavedPassword = key === 'password' && editing.hasPassword
           const hint = key === 'password' ? passwordHint : ''
           const input = <Input id={id} type={type} value={editing[key] ?? ''} disabled={disabled}
-            className={key === 'password' ? 'dshDbPasswordInput' : undefined}
+            className={hasSavedPassword ? 'dshDbInput dshDbPasswordInput' : 'dshDbInput'}
             placeholder={hint || undefined}
             autoComplete={key === 'password' ? 'new-password' : 'off'}
             data-modal-autofocus={key === 'host' ? true : undefined}
@@ -145,7 +88,7 @@ export function ConnectionDialog({ editing, isNew, busy, targetChanged, onChange
                 : key === 'password' && value === '' && !passwordCleared ? undefined : value
               onChange({ ...editing, [key]: nextValue })
             }} />
-          return <div key={key} className="dshDbConnectionField">
+          return <div key={key} className="dshDbConnectionField" data-invalid={error ? true : undefined}>
             <label className="dshDbConnectionFieldLabel" htmlFor={id}>{label}</label>
             {key === 'password' ? <div className="dshDbPasswordField">
               {input}

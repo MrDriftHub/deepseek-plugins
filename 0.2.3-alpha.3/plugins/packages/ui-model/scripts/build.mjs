@@ -32,7 +32,7 @@ function configFile(file) {
 /**
  * Map every installed official `@deepseek-ai/*` package export to its shipped
  * declaration file. The installed peers are the workspace's published-surface
- * toolchain. The plugin also bundles the shared project Toast without a runtime dependency.
+ * toolchain.
  */
 async function declarationPaths() {
   const paths = {}

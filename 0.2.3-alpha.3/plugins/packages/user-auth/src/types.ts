@@ -39,9 +39,9 @@ export interface AccountLifecycleV1 {
  * authorizes operations against these capabilities, not client-supplied preferences.
  *
  * - `system.self.access`: every approved account (personal center, password change, sign out).
- * - `feature.*`: product areas. `skills` and `automation` are member capabilities; `settings`
+ * - `feature.*`: product areas. `skills`, `automation` and `trajectory` are member capabilities; `settings`
  *   may also be granted to a member for personal settings. The rest require an administrator.
- *   Automation data is still isolated per account by ownership.
+ *   Automation and trajectory data remain scoped to the owning account.
  * - `platform.*`: administrator operations on the deployment itself.
  */
 export type AuthCapability =

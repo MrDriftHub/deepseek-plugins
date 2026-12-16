@@ -43,7 +43,7 @@ export function Page({ api, pages, renderSlot }: ExtensionProps & { api: Api }) 
   const [refresh, setRefresh] = useState(0),
     searchToken = useRef(0),
     input = useRef<HTMLInputElement>(null)
-  const { notify, toast } = useNotice()
+  const { notify, toast } = useNotice(dialog?.kind === 'upload' || dialog?.kind === 'queue')
   const lib = libraries.find((l) => l.id === selected)
   const scoped = lib ?? libraries.find((l) => l.id === scope)
   const { page, actions, back, container } = useExtensionPage(pages, scoped, result)

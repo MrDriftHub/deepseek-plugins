@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import { approvalFeed, approvalFeedEndpoint, type ApprovalSnapshot, type ApprovalView } from '../approval-feed.js'
 import { registerSessionRecovery } from './session-recovery.js'
-import { Toast } from '../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 type Decision = 'allowed-once' | 'rejected'
 interface AccountApproval {
@@ -58,8 +58,8 @@ function mountApprovals(ctx: Context): void {
   const publish = ctx.uiSession.registerPendingInteraction<AccountApproval>(() => 0)
   const pending = new Map<string, () => void>()
   const toastListeners = new Set<() => void>()
-  let toast = ''
-  let dismissToast: ReturnType<typeof setTimeout> | undefined
+  let sequence = 0
+  let toast: { id: number; message: string } | undefined
   let connection: AbortController | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let usingMux = false
@@ -68,7 +68,7 @@ function mountApprovals(ctx: Context): void {
     && (Reflect.get(globalThis, 'DSH_ACCOUNT_EVENTS_V1') as { connected?: boolean } | undefined)?.connected === true
 
   const setToast = (message: string) => {
-    toast = message
+    toast = message ? { id: ++sequence, message } : undefined
     for (const listener of toastListeners) listener()
   }
   const release = (id: string) => { pending.get(id)?.(); pending.delete(id) }
@@ -105,8 +105,6 @@ function mountApprovals(ctx: Context): void {
             } catch (error) {
               if (!signal.aborted) {
                 setToast(ctx.locale.resolveText({ en: 'Approval could not be submitted.', zh: '审批提交失败。' }))
-                clearTimeout(dismissToast)
-                dismissToast = setTimeout(() => setToast(''), 4200)
               }
               throw error
             }
@@ -147,11 +145,15 @@ function mountApprovals(ctx: Context): void {
   }))
 
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'account-approval-toast' }, () => {
-    const message = useSyncExternalStore(listener => {
+    const notice = useSyncExternalStore(listener => {
       toastListeners.add(listener)
       return () => { toastListeners.delete(listener) }
     }, () => toast)
-    return message === '' ? null : createElement(Toast, { text: message, tone: 'error' })
+    if (!notice) return null
+    return createElement(Toast, {
+      key: notice.id, text: notice.message, icon: createElement(IconWarningOutlineRegular),
+      holdMs: 3200, onDone: () => setToast(''),
+    })
   }))
 
   ctx.effect(() => {
@@ -173,7 +175,6 @@ function mountApprovals(ctx: Context): void {
       accessChanged()
       window.removeEventListener('dsh:identity-changed', start)
       window.removeEventListener('dsh:account-transport-changed', transportChanged)
-      clearTimeout(dismissToast)
       reset()
     }
   }, 'account approvals: current connection')

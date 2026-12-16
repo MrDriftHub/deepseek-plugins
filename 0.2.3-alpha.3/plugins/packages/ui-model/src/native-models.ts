@@ -6,6 +6,7 @@ import LlmRuntime, {
 import type { SecretReader } from './contracts.js'
 import { mountOfficialModels } from './controller.js'
 import type { ModelConfiguration } from './types.js'
+import { applyPolicy, enforceTools, modelPolicy, ollamaPolicies } from './ollama.js'
 
 /** Capture exact adapters as the released plugin registers them, without inspecting LlmRuntime internals. */
 class StagingRuntime extends LlmRuntime {
@@ -33,7 +34,11 @@ class Generation {
   private retired = false
   private closing?: Promise<void>
 
-  constructor(private readonly ctx: Context, readonly routes: ReadonlyMap<string, LlmAdapter>) {}
+  constructor(
+    private readonly ctx: Context,
+    readonly routes: ReadonlyMap<string, LlmAdapter>,
+    readonly policy: ReturnType<typeof ollamaPolicies>,
+  ) {}
 
   get ids(): string[] { return [...this.routes.keys()] }
 
@@ -65,8 +70,15 @@ export interface PreparedModelPublication {
 }
 
 export interface ModelPublisher {
+  catalog(): Promise<CatalogGroup[]>
   prepare(configuration: ModelConfiguration, reader: SecretReader): Promise<PreparedModelPublication>
   close(): Promise<void>
+}
+
+export interface CatalogGroup {
+  provider: string
+  name: string
+  models: { id: string; name: string }[]
 }
 
 /** A stable registration swaps complete committed generations and retains active streams. */
@@ -80,9 +92,10 @@ export class NativeModels extends LlmAdapter implements ModelPublisher {
   constructor(private readonly host: Context) { super() }
 
   async prepare(configuration: ModelConfiguration, reader: SecretReader): Promise<PreparedModelPublication> {
-    const scope = this.host.isolate('llm').isolate('credentials').isolate('deepseekAuth').isolate('loader').isolate('launchEnvironment')
-    // Preserve official attachment/filesystem capabilities from the central context while
-    // keeping the staged provider registry, credentials and loader out of the live namespace.
+    // The live and candidate adapters overlap until commit. Each needs its own pi-ai registry
+    // while inheriting the host's attachment and filesystem capabilities.
+    const scope = this.host.isolate('llm').isolate('piAiProviders').isolate('credentials')
+      .isolate('deepseekAuth').isolate('loader').isolate('launchEnvironment')
     const fiber = scope.plugin(async ctx => {
       await ctx.plugin(StagingRuntime).await()
       await mountOfficialModels(ctx, configuration, reader)
@@ -90,7 +103,7 @@ export class NativeModels extends LlmAdapter implements ModelPublisher {
     const ctx = fiber.ctx
     try {
       await fiber.await()
-      const next = new Generation(ctx, new Map((ctx.get('llm') as StagingRuntime).routes))
+      const next = new Generation(ctx, new Map((ctx.get('llm') as StagingRuntime).routes), ollamaPolicies(configuration.sections))
       this.generations.add(next)
       // Release bookkeeping when the staged context, including voluntary retirement, completes.
       ctx.effect(() => () => { this.generations.delete(next) })
@@ -159,8 +172,24 @@ export class NativeModels extends LlmAdapter implements ModelPublisher {
     return this.use(provider, adapter => adapter.listModels(provider))
   }
 
+  /** Use the published generation, including live listings, never a selected editor's draft. */
+  async catalog(): Promise<CatalogGroup[]> {
+    const current = this.active
+    if (!current) return []
+    const release = current.retain()
+    try {
+      return await Promise.all(current.ids.map(async provider => {
+        const adapter = current.routes.get(provider)!
+        const models = await adapter.listModels(provider)
+        return { provider, name: adapter.providerInfo(provider).name,
+          models: models.map(({ id, name }) => ({ id, name: name || id })) }
+      }))
+    } finally { release() }
+  }
+
   override resolveModel(provider: string, model: string, signal?: AbortSignal) {
-    return this.use(provider, adapter => adapter.resolveModel(provider, model, signal))
+    const policy = this.active?.policy(provider, model)
+    return this.use(provider, async adapter => modelPolicy(await adapter.resolveModel(provider, model, signal), policy))
   }
 
   override async prepareCall(provider: string, model: string, signal?: AbortSignal) {
@@ -176,13 +205,14 @@ export class NativeModels extends LlmAdapter implements ModelPublisher {
       const call = await adapter.prepareCall(provider, model, signal)
       signal?.throwIfAborted()
       signal?.addEventListener('abort', release, { once: true })
+      const policy = generation.policy(provider, model)
       const prepared = {
-        model: call.model,
+        model: modelPolicy(call.model, policy),
         async *stream(request: GenerateOptions) {
           signal?.removeEventListener('abort', release)
           collector.unregister(prepared)
           if (released) throw new LlmError('Prepared model call is unavailable', 'INVALID_PREPARED_CALL')
-          try { yield* call.stream(forAdapter(request, generation, adapter)) }
+          try { yield* enforceTools(call.stream(applyPolicy(forAdapter(request, generation, adapter), policy)), policy) }
           finally { release() }
         },
       }
@@ -197,7 +227,8 @@ export class NativeModels extends LlmAdapter implements ModelPublisher {
   override async *stream(request: GenerateOptions): AsyncIterable<StreamChunk> {
     const { generation, adapter } = this.route(request.provider)
     const release = generation.retain()
-    try { yield* adapter.stream(forAdapter(request, generation, adapter)) }
+    const policy = generation.policy(request.provider, request.model)
+    try { yield* enforceTools(adapter.stream(applyPolicy(forAdapter(request, generation, adapter), policy)), policy) }
     finally { release() }
   }
 

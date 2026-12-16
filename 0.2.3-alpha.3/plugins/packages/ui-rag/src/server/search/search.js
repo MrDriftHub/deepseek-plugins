@@ -1,6 +1,7 @@
 import { canRead, generationOf, requireValue, rows, string } from '../state.js'
 import { fileReference } from '../documents/originals.js'
 import { embed, indexKey } from '../vectors/embeddings.js'
+import { publicationGenerations } from '../vectors/model-switch.js'
 import { rerank } from './rerank.js'
 import { fuse } from './retrieval.js'
 import { retrievalConfig, SearchTrace } from './trace.js'
@@ -19,7 +20,8 @@ export function searchScope(service, user, libraryIds) {
   return {
     hasChunks: () => service.chunks.hasAny(readable),
     searchText: (query, limit) => service.chunks.search(readable, query, limit),
-    vectorGenerations: (key) => docs.filter((doc) => doc.indexKey === key).map(generationOf),
+    vectorGenerations: (key, published) =>
+      docs.filter(doc => doc.indexKey === key || published?.has(generationOf(doc))).map(generationOf),
     hitDocuments: () => byGeneration,
   }
 }
@@ -60,10 +62,10 @@ async function retrieve(service, user, input, check, signal, openedLibraryId, wi
   const excluded = () => new Set(openedLibraryId ? [] : service.repo.excluded.get(user.id) || [])
   const libraryAllowed = (library, disabled) => allowed.has(library?.id) && searchable(library, user.id, disabled)
   const scope = service.searchScope(user, resolved.libraryIds)
+  const cfg = requestSettings(service.repo.settings.get(), overrides)
   const available = await scope.hasChunks()
   check()
   signal.throwIfAborted()
-  const cfg = requestSettings(service.repo.settings.get(), overrides)
   if (audit) audit.metrics.config = retrievalConfig(cfg)
   if (!available) return { results: [] }
   const options = cfg.retrieval,
@@ -80,8 +82,14 @@ async function retrieve(service, user, input, check, signal, openedLibraryId, wi
     check()
     signal.throwIfAborted()
     audit?.step('vector')
-    const generations = cfg.model.dimension ? await scope.vectorGenerations(key) : []
+    const generations = cfg.model.dimension
+      ? await scope.vectorGenerations(key, publicationGenerations(service.repo, cfg)) : []
+    // Refresh a stale snapshot before sending the query to any provider.
+    const current = service.repo.settings.get()
+    if (indexKey(current) !== key || current.model.secret !== cfg.model.secret)
+      return retrieve(service, user, input, check, signal, openedLibraryId, withContext, audit, overrides)
     if (generations.length) {
+      const release = service.retainIndex?.(key, cfg.model.secret)
       try {
         audit?.step('embedding')
         const [vector] = await embed(cfg.model, await service.config.key(cfg.model), [query], signal, true)
@@ -96,6 +104,8 @@ async function retrieve(service, user, input, check, signal, openedLibraryId, wi
         if (options.mode === 'vector') throw e
         audit?.metrics.degraded.push(audit.metrics.stage)
         notice = '向量检索暂不可用，本次使用全文检索'
+      } finally {
+        release?.()
       }
     } else {
       requireValue(options.mode !== 'vector', 409, '当前范围的向量索引尚未就绪')

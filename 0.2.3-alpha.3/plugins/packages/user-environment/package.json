@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-user-environment",
-  "version": "0.2.3-alpha.3-0.0.55",
+  "version": "0.2.3-alpha.3-0.0.57",
   "description": "Account-scoped SSH workspaces, sessions and approvals for the central DSH Profile",
   "private": true,
   "type": "module",
@@ -147,10 +147,10 @@
   },
   "icon": "./icon.svg",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node ../../scripts/build-client-plugin.mjs",
-    "check": "tsc -p tsconfig.json --noEmit && node ../../scripts/build-client-plugin.mjs --check",
-    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs && node ../../scripts/build-client-plugin.mjs --check",
-    "prepack": "node ../../scripts/check-versions.mjs && pnpm run build",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "build": "tsc -p tsconfig.json && node ../../scripts/build/client.mjs",
+    "check": "tsc -p tsconfig.json --noEmit && node ../../scripts/build/client.mjs --check",
+    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs && node ../../scripts/build/client.mjs --check",
+    "prepack": "node ../../scripts/check/versions.mjs && pnpm run build",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   }
 }

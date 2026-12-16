@@ -1,5 +1,5 @@
 /** Stage the login decoration and standalone page stylesheet. */
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -16,8 +16,4 @@ for (const name of files) {
 }
 console.log(`Staged ${files.length} login decoration files.`)
 
-const [pageCss, toastCss] = await Promise.all([
-  readFile(new URL('../public/auth.css', import.meta.url), 'utf8'),
-  readFile(new URL('../../../shared/client/toast.css', import.meta.url), 'utf8'),
-])
-await writeFile(new URL('../lib/auth.css', import.meta.url), `${pageCss}\n${toastCss}`)
+await copyFile(new URL('../public/auth.css', import.meta.url), new URL('../lib/auth.css', import.meta.url))

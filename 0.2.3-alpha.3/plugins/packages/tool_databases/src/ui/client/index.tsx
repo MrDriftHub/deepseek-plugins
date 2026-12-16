@@ -1,10 +1,11 @@
+import { useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { IconDatabaseOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
-import { observeAdministrator } from './authorization.js'
+import { observeAdministrator, type AuthorizationState } from './authorization.js'
 import { DbPanel } from './DbPanel.js'
 import { DbChartToolView } from './DbChartToolView.js'
 import { DbChartTurnCard } from './DbChartTurnCard.js'
@@ -31,10 +32,15 @@ function DatabaseMenuItem({ onDismiss, open }: PropsRuntime<'sidebar.panellist.a
 }
 
 function* mountManagement(ctx: Context) {
+  const authorization = ctx.get('authorizationState') as AuthorizationState
+  function ManagementPanel() {
+    const snapshot = useSyncExternalStore(authorization.subscribe, authorization.getSnapshot)
+    return <DbPanel canWrite={!!snapshot?.state.capabilities.includes('platform.settings.write')} />
+  }
   yield () => {
     if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) ctx.layout.selectPanel(null)
   }
-  yield ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, DbPanel))
+  yield ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, ManagementPanel))
   yield ctx.slots.inject('sidebar.panellist.actions', () => ctx.slots.register({
     name: 'sidebar.panellist.actions',
     id: PANEL_ID,

@@ -1,6 +1,6 @@
 import { searchPattern } from '../server/preview/reader/search.js'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Toast } from '../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 export function Icon({
   kind = 'book',
@@ -33,19 +33,21 @@ export function Icon({
     </svg>
   )
 }
-export function useNotice() {
-  const [notice, set] = useState<{ text: string; ok: boolean }>()
-  const notify = useCallback((text: string, ok = true) => set({ text, ok }), [])
+export function useNotice(inDialog = false) {
+  const sequence = useRef(0)
+  const [notice, set] = useState<{ id: number; text: string; ok: boolean }>()
+  const notify = useCallback((text: string, ok = true) => set({ id: ++sequence.current, text, ok }), [])
+  // A native modal sits above the body portal used by the shell Toast.
   useEffect(() => {
-    if (notice) {
-      const id = setTimeout(() => set(undefined), 4500)
-      return () => clearTimeout(id)
-    }
-  }, [notice])
-  return {
-    notify,
-    toast: notice ? <Toast text={notice.text} tone={notice.ok ? 'success' : 'error'} /> : null,
-  }
+    if (!inDialog || !notice) return
+    const id = setTimeout(() => set(undefined), 4500)
+    return () => clearTimeout(id)
+  }, [inDialog, notice])
+  const toast = notice && (inDialog
+    ? <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? undefined : 'uir-error'}>{notice.text}</p>
+    : <Toast key={notice.id} text={notice.text} tone={notice.ok ? 'success' : undefined}
+        icon={<IconWarningOutlineRegular />} holdMs={3500} onDone={() => set(undefined)} />)
+  return { notify, toast }
 }
 export function Modal({ title, detail, className = '', close, children }: {
   title: string; detail?: string; className?: string; close: () => void; children: ReactNode
@@ -61,6 +63,11 @@ export function Modal({ title, detail, className = '', close, children }: {
       aria-label={title}
       ref={ref}
       className={'uir-dialog ' + className}
+      onKeyDown={(e) => {
+        // Let the native dialog handle cancellation and focus traversal before
+        // the outer Settings dialog's document-level keyboard handler.
+        if (e.key === 'Escape' || e.key === 'Tab') e.stopPropagation()
+      }}
       onCancel={(e) => {
         e.preventDefault()
         close()

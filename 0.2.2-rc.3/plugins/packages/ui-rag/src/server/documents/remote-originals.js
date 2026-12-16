@@ -1,13 +1,31 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { Agent, request } from 'node:https'
 import { join } from 'node:path'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { digest, fileReference } from './originals.js'
 import { MAX_BYTES, ownerOf, RagError, requireValue } from '../state.js'
 
+// DSH creates the namespace before a deployment can provision SSH. Allow
+// setup on the next boot until the local service has received its first file.
+// Losing SSH configuration must never redirect a write to another medium.
+export async function connectOriginals(ctx, namespace, old, repo) {
+  const config = repo.settings.get()
+  let storage = config.originalStorage
+  if (!storage || (storage === 'managed' && repo.docs.entries().next().done)) {
+    const endpoint = await stat(dshHomePath('ui-rag-transport', 'endpoint')).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    const hasSSH = !storage && Array.from(repo.docs.entries()).some(([, doc]) => doc.storage === 'ssh')
+    storage = endpoint || hasSSH ? 'ssh' : 'managed'
+    if (storage !== config.originalStorage) await repo.settings.set({ ...config, originalStorage: storage })
+  }
+  if (storage === 'managed') return { ...old, storage }
+  return sshOriginals(ctx, namespace, old)
+}
+
 // Only the central plugin has this client identity. The SSH workload receives
 // neither the writer's private volume nor its TLS credentials.
-export function connectOriginals(ctx, namespace, old) {
+function sshOriginals(ctx, namespace, old) {
   const dir = dshHomePath('ui-rag-transport')
   let connection
   async function load() {

@@ -4,7 +4,7 @@ import { failure } from './types.js'
 
 const MAX_LISTING_BYTES = 4 * 1024 * 1024
 
-async function readListing(response: Response): Promise<unknown> {
+export async function readListing(response: Response): Promise<unknown> {
   const reader = response.body?.getReader()
   if (!reader) throw failure('MODEL_LISTING_INVALID')
   const chunks: Uint8Array[] = []

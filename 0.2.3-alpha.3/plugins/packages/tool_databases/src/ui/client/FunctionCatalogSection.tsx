@@ -53,7 +53,7 @@ export function FunctionCatalogSection({ functions, loaded, loading, error, busy
 
   return <section className="dshDbCatalog" aria-label="函数与存储过程目录">
     <div className="dshDbCatalogToolbar" role="group" aria-label="筛选函数与存储过程">
-      <Input type="search" className="dshDbCatalogSearch" value={search} aria-label="搜索函数与存储过程"
+      <Input type="search" className="dshDbInput dshDbCatalogSearch" value={search} aria-label="搜索函数与存储过程"
         placeholder="搜索名称、签名或注释" icon={<IconSearchOutlineRegular size={16} aria-hidden />}
         onChange={event => setSearch(event.target.value)} />
       <Select value={schema} ariaLabel="Schema" options={[

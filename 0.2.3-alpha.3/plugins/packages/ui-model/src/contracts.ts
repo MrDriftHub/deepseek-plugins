@@ -43,7 +43,7 @@ export interface ConfigurationFormSupplier {
   label?: string
   selected: string
   options: readonly { id: string; title: string }[]
-  select(id: string): void
+  select(id: string, modelId?: string): void
 }
 export interface ConfigurationFormContext {
   values: FormValues

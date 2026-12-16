@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { pathFor, prepareDirectory, today } from './directory.js'
+import { bindPolicy, policyStore } from './policy.js'
+import { mayManagePrompts, promptSettings } from './prompt-settings.js'
 
 export const name = 'ordinary-chat'
 export const inject = ['webServer', 'userAuth', 'platform.sessionOwnership.v1',
   'platform.workspaceOwnership.v1', 'platform.workspaceExecution.v1']
 const key = 'platform.ordinaryChat.v1'
+// Existing account execution boundary. A presentation policy can only narrow it.
 const denied = ['bash', 'pwsh', 'powershell', 'shell', 'terminal', 'start_terminal', 'write_stdin',
   'spawn_agent', 'send_input', 'send_message', 'wait_agent', 'close_agent', 'resume_agent',
   'subagent', 'subagent_fork', 'list_agents', 'list_subagent_models', 'apply_patch', 'git', 'execute_command', 'exec_command',
@@ -15,7 +18,7 @@ const unavailable = () => { throw new Error('Ordinary session is unavailable') }
 
 // No separate session store, model client, file route or discovery of installed
 // features. The account runtime owns native creation, restoration and execution.
-export function policy(ctx) {
+export function policy(ctx, policies, settings) {
   const homes = ctx.get('platform.workspaceOwnership.v1')
   const homeOf = id => homes.accountHome(id) ?? unavailable()
   const accepts = (accountId, id, cwd) => {
@@ -29,12 +32,14 @@ export function policy(ctx) {
     version: 1,
     accepts,
     async prepare(accountId, id, signal) {
+      await policies.refresh()
       const home = await homes.ensureAccountHome(accountId, signal)
       if (homeOf(accountId) !== home) unavailable()
       return prepareDirectory(ctx, accountId, id, home, today(), signal)
     },
     async restore(accountId, id, cwd, signal) {
       if (!accepts(accountId, id, cwd)) unavailable()
+      await policies.refresh()
       await prepareDirectory(ctx, accountId, id, homeOf(accountId), posix.basename(posix.dirname(cwd)), signal)
     },
     bind(agentCtx, agent, accountId) {
@@ -43,14 +48,15 @@ export function policy(ctx) {
       const inside = path => accepts(accountId, id, path)
       const directory = agentCtx.get('workingDirectory')
       if (!directory || !inside(directory.get(agent.session))) unavailable()
-      mounted.set(agent, accountId)
+      const rules = bindPolicy(agentCtx, policies.current(), settings.current())
+      mounted.set(agent, { accountId, rules })
       agentCtx.effect(() => () => mounted.delete(agent))
       // Restrictions belong to this Agent scope. Do not enable any optional feature here.
       const tools = agentCtx.get('tools')
       agentCtx.effect(() => tools.restrict({ deny: denied }))
       agentCtx.effect(() => tools.guard(exec => {
         if (exec.agent !== agent) return
-        if (denied.includes(exec.name) || exec.name === 'run_code') return '此操作需要在项目会话中执行。'
+        if (rules.denies(exec.name) || denied.includes(exec.name) || exec.name === 'run_code') return '此操作需要在项目会话中执行。'
         const cwd = directory.get(agent.session)
         if (!inside(cwd)) return '会话目录不可用。'
       }))
@@ -63,7 +69,12 @@ export function policy(ctx) {
       })
     },
     async beforeInput(agent, accountId, signal) {
-      if (mounted.get(agent) !== accountId) unavailable()
+      const binding = mounted.get(agent)
+      if (!binding || binding.accountId !== accountId) unavailable()
+      const nextPolicy = await policies.refresh()
+      signal.throwIfAborted()
+      if (mounted.get(agent) !== binding) unavailable()
+      binding.rules.update(nextPolicy, settings.current())
       const id = agent.session.header.id
       const directory = agent.ctx.get('workingDirectory')
       const current = directory.get(agent.session)
@@ -78,28 +89,39 @@ export function policy(ctx) {
   })
 }
 
-export function apply(ctx, config = {}) {
+export async function apply(ctx, config = {}) {
   const owners = ctx.get('platform.sessionOwnership.v1')
   const homes = ctx.get('platform.workspaceOwnership.v1')
   if (owners?.version !== 1 || typeof owners.isOrdinarySession !== 'function'
     || homes?.version !== 1 || typeof homes.ensureAccountHome !== 'function') return
-  ctx.effect(() => ctx.provide(key, policy(ctx)))
+  const policies = policyStore(ctx.logger)
+  await policies.init()
+  const settings = await promptSettings()
+  ctx.effect(() => ctx.provide(key, policy(ctx, policies, settings)))
   // Only expose account-scoped eligibility and ids. The native session APIs
   // already carry the authorized titles, history, attachments and drafts.
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix', path: '/plugins/ui-chat/v1', auth: 'required',
     handler(req, res, peer) {
       res.setHeader('Cache-Control', 'private, no-store')
-      if (req.method !== 'GET' || req.url !== '/plugins/ui-chat/v1/state') return res.writeHead(404).end()
-      const identity = ctx.get('userAuth')?.identityOf(peer)
+      const identify = () => ctx.get('userAuth')?.identityOf(peer)
+      const identity = identify()
       const id = identity?.user?.id
       if (!id || peer?.principal?.kind !== 'dshAccount' || peer.principal.accountId !== id
         || !identity.authorization.capabilities.includes('system.self.access')) return res.writeHead(403).end()
+      if (req.url === '/plugins/ui-chat/v1/prompts') {
+        return settings.handle(req, res, () => {
+          const latest = identify()
+          return latest?.user.id === id && mayManagePrompts(latest)
+        })
+      }
+      if (req.method !== 'GET' || req.url !== '/plugins/ui-chat/v1/state') return res.writeHead(404).end()
       if (!owners.accountScopedCreates || !homes.accountScopedWrites) return res.writeHead(503).end()
       const sessionIds = owners.sessionIds(id).filter(sid => owners.isOrdinarySession(id, sid))
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({
         autoOpen: config.autoOpen !== false, sessionIds,
+        managePrompts: mayManagePrompts(identity),
         accountKey: createHash('sha256').update('ordinary/v1/' + id).digest('hex'),
       }))
     },

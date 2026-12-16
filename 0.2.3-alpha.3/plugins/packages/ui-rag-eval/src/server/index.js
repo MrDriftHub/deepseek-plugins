@@ -2,7 +2,6 @@ import { openMonitor } from './monitor/events.js'
 import { openStore } from './storage/postgres.js'
 import { ensure, EvaluationError } from './protocol.js'
 import { Evaluation } from './service.js'
-import { evaluationTool } from './tools.js'
 
 export const name = 'ui-rag-eval'
 const retrieval = 'rag.retrieval.v1'
@@ -67,7 +66,4 @@ export async function apply(ctx) {
   }), 'ui-rag-eval: ' + path)
   register('/api/ui-rag-monitor/events', await openMonitor(ctx, rag))
   register('/api/ui-rag-eval', async (peer, req, signal) => app.execute(peer, await read(req, signal), signal))
-  ctx.inject(['tools', 'platform.sessionOwnership.v1'], active => {
-    active.effect(() => active.tools.register(evaluationTool(active, app)), 'ui-rag-eval: peer-bound operations')
-  })
 }

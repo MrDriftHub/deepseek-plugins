@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-user-auth",
-  "version": "0.2.2-rc.5-0.0.74",
+  "version": "0.2.2-rc.5-0.0.76",
   "description": "User registration, password authentication and reusable user identity for DSH",
   "private": true,
   "type": "module",
@@ -42,7 +42,6 @@
     "./package.json": "./package.json",
     "./version": "./version",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./server-env.example.ps1": "./server-env.example.ps1",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./auth.css": "./lib/auth.css"
@@ -55,7 +54,6 @@
     "public",
     "version",
     "cordis.patch.yml",
-    "server-env.example.ps1",
     "locale",
     "icon.svg",
     "README.md",
@@ -91,12 +89,12 @@
     ]
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node ../../scripts/build-client-plugin.mjs",
-    "prepack": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node ../../scripts/build-client-plugin.mjs",
-    "check": "tsc -p tsconfig.json --noEmit && node ../../scripts/build-client-plugin.mjs --check",
-    "test": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node --test tests/*.test.mjs && node ../../scripts/build-client-plugin.mjs --check",
+    "build": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node ../../scripts/build/client.mjs",
+    "prepack": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node ../../scripts/build/client.mjs",
+    "check": "tsc -p tsconfig.json --noEmit && node ../../scripts/build/client.mjs --check",
+    "test": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node --test tests/*.test.mjs && node ../../scripts/build/client.mjs --check",
     "test:host": "tsc -p tsconfig.json && node scripts/build-auth-assets.mjs && node --test tests/host.test.mjs",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   },
   "devDependencies": {
     "@types/node": "^24.0.0"

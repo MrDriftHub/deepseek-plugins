@@ -10,14 +10,14 @@
         "node": "^24.22.3 || >=26.13.1"
     },
     "scripts": {
-        "build": "node scripts/check-versions.mjs && node scripts/pnpm.mjs -r --if-present run build",
-        "dev": "node scripts/pnpm.mjs -r --parallel --if-present run dev",
-        "check": "node scripts/check-versions.mjs && node scripts/pnpm.mjs -r --if-present run check",
-        "test": "node scripts/check-versions.mjs && node scripts/pnpm.mjs -r --if-present run test",
-        "test:host": "node scripts/check-versions.mjs && node scripts/pnpm.mjs -r --if-present run test:host",
-        "pack": "node scripts/check-versions.mjs && node scripts/pnpm.mjs -r --if-present run pack && node scripts/check-packages.mjs",
-        "check:versions": "node scripts/check-versions.mjs",
-        "check:packages": "node scripts/check-packages.mjs"
+        "build": "node scripts/check/versions.mjs && node scripts/build/pnpm.mjs -r --if-present run build",
+        "dev": "node scripts/build/pnpm.mjs -r --parallel --if-present run dev",
+        "check": "node scripts/check/versions.mjs && node scripts/build/pnpm.mjs -r --if-present run check",
+        "test": "node scripts/check/versions.mjs && node scripts/build/pnpm.mjs -r --if-present run test",
+        "test:host": "node scripts/check/versions.mjs && node scripts/build/pnpm.mjs -r --if-present run test:host",
+        "pack": "node scripts/check/versions.mjs && node scripts/build/pnpm.mjs -r --if-present run pack && node scripts/check/packages.mjs --built",
+        "check:versions": "node scripts/check/versions.mjs",
+        "check:packages": "node scripts/check/packages.mjs"
     },
     "devDependencies": {
         "@deepseek-ai/cordis": "4.2.0-alpha.2",

@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Api, type Config, type Chunking, type Section, type Model, type Store, type Retrieval, type Rerank } from './api'
+import { StorageFields } from './StorageFields'
 import { Select } from './Select'
 import { FieldTitle } from './FieldTitle'
 import { PromptField } from './PromptField'
 import { ChunkFields, ChunkStrategy } from './ChunkFields'
 import { useNotice } from './components'
 const tabs: [Section, string][] = [
+  ['database', '数据库存储'],
   ['model', '向量模型'],
   ['rerank', '重排模型'],
   ['store', '向量存储'],
@@ -31,7 +33,7 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
   )
 }
 export function Settings({ api }: { api: Api }) {
-  const [tab, setTab] = useState<Section>('model'),
+  const [tab, setTab] = useState<Section>('database'),
     [data, setData] = useState<Config>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -50,11 +52,15 @@ export function Settings({ api }: { api: Api }) {
       live = false
     }
   }, [api])
-  const model = data?.model,
+  const database = data?.database,
+    model = data?.model,
     store = data?.store,
     engine = data && store && data.engines[store.engine],
     retrieval = data?.retrieval,
     rank = data?.rerank
+  function databaseChange(change: Partial<Config['database']>) {
+    setData(d => d && { ...d, database: { ...d.database, ...change } })
+  }
   function modelChange(change: Partial<Model>) {
     setData((d) => d && { ...d, model: { ...d.model, ...change, dimension: 0 } })
   }
@@ -120,7 +126,7 @@ export function Settings({ api }: { api: Api }) {
           {error}
         </p>
       )}
-      {data && model && store && engine && retrieval && rank && (
+      {data && database && model && store && engine && retrieval && rank && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -128,7 +134,32 @@ export function Settings({ api }: { api: Api }) {
           }}
         >
           <fieldset className="uir-fields" disabled={busy}>
-            {tab === 'model' ? (
+            {tab === 'database' ? (
+              <>
+                <StorageFields
+                  connection={database}
+                  engines={data.databaseEngines}
+                  busy={busy}
+                  schema={data.databaseEngines[database.engine].defaults.schema}
+                  change={databaseChange}
+                  select={(id) => setData((d) => d && {
+                    ...d,
+                    database: { engine: id, address: '', hasSecret: false, ...d.databaseEngines[id].defaults },
+                  })}
+                />
+                {data.databaseEngines[database.engine].defaults.ssl !== undefined && (
+                  <Field label="连接加密">
+                    <Select
+                      label="连接加密"
+                      disabled={busy}
+                      value={database.ssl ? 'tls' : 'off'}
+                      options={[{ id: 'off', name: '关闭' }, { id: 'tls', name: 'TLS（验证证书）' }]}
+                      onChange={(id) => databaseChange({ ssl: id === 'tls', key: '', hasSecret: false })}
+                    />
+                  </Field>
+                )}
+              </>
+            ) : tab === 'model' ? (
               <>
                 <div className="uir-pair">
                   <Field label="模型">
@@ -195,60 +226,26 @@ export function Settings({ api }: { api: Api }) {
               </>
             ) : tab === 'store' ? (
               <>
-                <Field label="存储引擎">
-                  <Select
-                    label="存储引擎"
-                    value={store.engine}
-                    disabled={busy}
-                    options={Object.entries(data.engines).map(([id, e]) => ({ id, name: e.label }))}
-                    onChange={(id) => {
-                      const next = data.engines[id]
-                      storeChange({
-                        engine: id,
-                        address: '',
-                        schema: '',
-                        key: '',
-                        hasSecret: false,
-                        index: Object.keys(next.indexes)[0],
-                        metric: Object.keys(next.metrics)[0],
-                      })
-                    }}
-                  />
-                </Field>
-                <Field label="连接地址" hint="留空使用部署环境的向量库连接。">
-                  <input
-                    value={store.address}
-                    placeholder={engine.addressExample}
-                    onChange={(e) => storeChange({ address: e.target.value })}
-                  />
-                </Field>
-                {store.engine === 'pgvector' && (
-                  <Field label="数据库架构" hint="填写向量数据库中已有的 schema 名称。留空使用部署配置。">
-                    <input
-                      value={store.schema ?? ''}
-                      placeholder="例如 dsh"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      onChange={(e) => storeChange({ schema: e.target.value })}
-                    />
-                  </Field>
-                )}
-                <Field label="访问凭据">
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={store.key ?? ''}
-                    disabled={!store.address.trim()}
-                    placeholder={
-                      !store.address.trim()
-                        ? '使用部署环境的凭据'
-                        : store.hasSecret
-                          ? '已配置，留空保留'
-                          : '数据库密码'
-                    }
-                    onChange={(e) => storeChange({ key: e.target.value })}
-                  />
-                </Field>
+                <StorageFields
+                  connection={store}
+                  engines={data.engines}
+                  busy={busy}
+                  optional
+                  schema={store.engine === 'pgvector' ? '例如 dsh' : undefined}
+                  change={storeChange}
+                  select={(id) => {
+                    const next = data.engines[id]
+                    storeChange({
+                      engine: id,
+                      address: '',
+                      schema: '',
+                      key: '',
+                      hasSecret: false,
+                      index: Object.keys(next.indexes)[0],
+                      metric: Object.keys(next.metrics)[0],
+                    })
+                  }}
+                />
                 <div className="uir-pair">
                   <Field label="索引类型" hint={engine.indexHint}>
                     <Select
@@ -376,7 +373,7 @@ export function Settings({ api }: { api: Api }) {
               </>
             )}
           </fieldset>
-          <footer className={'uir-settings-actions ' + tab}>
+          <footer className="uir-settings-actions">
             {tab === 'chunking' && (
               <ChunkStrategy config={data.chunking} busy={busy} change={chunkChange} />
             )}
@@ -417,7 +414,7 @@ export function Settings({ api }: { api: Api }) {
                 }
               />
             )}
-            {(tab === 'model' || tab === 'store' || tab === 'rerank') && (
+            {(tab === 'database' || tab === 'model' || tab === 'store' || tab === 'rerank') && (
               <button
                 type="button"
                 disabled={busy || (tab === 'rerank' && (!rank.model.trim() || !rank.address.trim()))}

@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { readArchive } from './archive.js'
-import { defaultChunking, fileName, missing, newId, ownerOf, importFailure, RagError, requireValue, string, WriteQueue } from '../state.js'
+import { defaultChunking, indexingPlan, fileName, missing, newId, ownerOf, importFailure, RagError, requireValue, string, WriteQueue } from '../state.js'
 import { active, canRetry, compareTasks, day, movable, needsBytes, queueKey, stagingBytes, tasks, upgradeJob } from './records.js'
 import { ARCHIVE_EXPANDED_LIMIT, MiB, unsupportedFormat, uploadKind, uploadLimit } from './formats.js'
 
@@ -265,7 +265,7 @@ export class Imports {
         await this.jobs.put(job.id, {
           ...job, size, created, updated: time, fileQueue: true,
           status: job.kind === 'document' ? 'expanded' : 'queued', staged: true, attempts: 1,
-          chunking: this.service.repo.settings.get().chunking || defaultChunking,
+          chunking: indexingPlan(this.service.repo.settings.get()),
           entries: job.kind === 'document'
             ? [{ ordinal: 0, docId: newId(), name: job.name, state: 'pending', size, attempts: 1 }]
             : [],

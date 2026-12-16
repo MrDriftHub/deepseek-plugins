@@ -14,7 +14,7 @@ import type { Context } from '../types'
 import { EnhancerButton } from './EnhancerButton'
 import { centralSettings } from './api'
 import { dictionaries, NS, type Translate } from './locales'
-import { dismissNotice } from './notice'
+import { dismissNotice, NoticeOverlay } from './notice'
 import { removeLayer } from './layer'
 import { modelOptionsFace } from './models'
 import { permissionHandle } from './permission'
@@ -120,6 +120,11 @@ export function apply(ctx: Context): void {
     hideTooltip()
     removeLayer()
   }, 'prompt-enhancer: transient surfaces')
+
+  slots.inject('shell.overlay', () => slots.register({
+    name: 'shell.overlay',
+    id: 'prompt-enhancer-notice',
+  }, NoticeOverlay))
 
   // The central route also verifies the browser's identity on every request.
   let composerRegistered = false

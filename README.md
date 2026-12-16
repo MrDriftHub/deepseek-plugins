@@ -116,7 +116,7 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
 | `dsh-plugin-fs-s3` | S3 文件存储 | 把文件和聊天附件存入 S3 兼容对象存储。 |
 | `dsh-plugin-ui-model` | 模型管理 | 管理员统一配置模型供应商和 API 凭据。 |
 | `dsh-plugin-ui-plugin-manager` | 插件管理 | 安装、更新和配置插件，控制组件启停。 |
-| `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和对话首页。Alpha.3 的[方序主题](0.2.3-alpha.3/plugins/packages/ui-brand/README.md)还提供登录页山水背景和工作台明暗配色。 |
+| `dsh-plugin-ui-brand` | 品牌主题 | 自定义侧栏和对话首页。Alpha.3 的 [YuJun 主题](0.2.3-alpha.3/plugins/packages/ui-brand/README.md)还提供登录页山水背景和工作台明暗配色。 |
 | `dsh-plugin-ui-chat` | 普通对话（Alpha.3 可选） | [新建对话](0.2.3-alpha.3/plugins/packages/ui-chat/README.md)时无需选择工作区，临时文件按账号、日期和会话隔离。 |
 | `dsh-plugin-ui-data-management` | 数据管理 | 归档和恢复个人会话，配置允许时可永久删除。 |
 | `dsh-plugin-ui-rag` | 知识库（可选） | 导入、检索和预览公共或私有文档。Alpha.3 的会话面板会合并检索和读取的文件，点击文件名可在右侧预览原文。 |
@@ -130,9 +130,13 @@ mkdir -p ./dsh-deploy && cd ./dsh-deploy && (
 
 ## 开发与贡献
 
-每个版本目录内，`plugins/packages/` 存放源码，`docker/` 存放构建和部署配置，`tgz/base/` 与 `tgz/` 分别存放基础和可选插件归档。开发时按项目约定在目标版本上验证改动。[项目约定](AGENTS.md)
+项目处于开发阶段，尚未部署到生产环境。数据结构变更直接更新当前实现和空库初始化逻辑。旧开发数据迁移按[一次性任务](AGENTS.md#开发阶段的数据处理)处理。
+
+每个版本目录内，`plugins/packages/` 存放源码，`docker/` 存放构建和部署配置，`tgz/base/` 与 `tgz/` 分别存放基础和可选插件归档。开发时按[项目约定](AGENTS.md)在目标版本上验证改动。
 
 各版本的插件说明包含依赖要求、构建及打包命令。[Alpha.3](0.2.3-alpha.3/plugins/README.md) · [RC.5](0.2.2-rc.5/plugins/README.md) · [RC.3](0.2.2-rc.3/plugins/README.md)
+
+开发界面插件时，由页面所属插件公开可选的外观槽位并提供默认显示。主题按槽位独立接入和撤销，缺少某个业务插件时不影响其余外观。具体实现与验收见 [Alpha.3 主题槽位规范](0.2.3-alpha.3/plugins/README.md#主题槽位规范)。
 
 ## 引用
 

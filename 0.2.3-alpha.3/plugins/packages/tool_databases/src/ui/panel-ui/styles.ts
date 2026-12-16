@@ -17,7 +17,7 @@
  */
 
 export const PANEL_CSS = `
-.dsp-page {
+.dsp-page, .dshDbPromptDialog {
   --dsp-bg: var(--dsw-alias-bg-base, #ffffff);
   --dsp-surface: var(--dsw-alias-bg-layer-1, #ffffff);
   --dsp-surface-2: var(--dsw-alias-bg-layer-2, #f7f8fa);
@@ -46,7 +46,8 @@ export const PANEL_CSS = `
   --dsp-shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.1), 0 1px 2px rgba(16, 24, 40, 0.06);
   --dsp-shadow-lg: 0 24px 64px -16px rgba(15, 23, 42, 0.28);
   --dsp-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-
+}
+.dsp-page {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -316,11 +317,6 @@ body[data-ds-dark-theme] .dsp-stat-card,
 }
 .dsp-textarea::placeholder { color: var(--dsp-text-3); }
 .dsp-textarea:disabled { opacity: 0.6; }
-.dsp-textarea:focus-visible,
-.dsp-select:focus-visible {
-  outline: 2px solid var(--dsp-accent);
-  outline-offset: 1px;
-}
 .dsp-check {
   display: inline-flex;
   align-items: center;
@@ -539,7 +535,6 @@ body[data-ds-dark-theme] .dsp-stat-card,
   cursor: pointer;
 }
 .dsp-modal-close:hover { background: var(--dsp-hover); color: var(--dsp-text); }
-.dsp-modal-close:focus-visible { outline: 2px solid var(--dsp-accent); outline-offset: 1px; }
 
 @media (max-width: 1100px) {
   .dsp-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

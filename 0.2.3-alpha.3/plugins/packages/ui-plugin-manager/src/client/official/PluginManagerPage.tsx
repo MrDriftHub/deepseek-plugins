@@ -17,10 +17,9 @@ import {
   IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular,
   IconWarningOutlineRegular, Input, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
-  SegmentedTabs, StateDot, Switch, Tag, TerminalBlock, Tooltip, useDismissOnOutsidePointer,
+  SegmentedTabs, StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useDismissOnOutsidePointer,
   type IconProps, type StateDotState, type TerminalBlockLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Toast } from '../../../../../shared/client/Toast.js'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import { DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from './catalog.ts'
 import type { createNavigationStore } from './navigation-store.ts'
@@ -32,6 +31,7 @@ import {
   type InstallInputError, type InstallState, type InstallSubject, type PackageRow, type PackageView,
   type PluginManagerFace, type PluginManagerState, type RegistryChoice, type VersionCheck,
 } from './manager-store.ts'
+import { noticeAppearance } from './PluginRefreshToast.tsx'
 import { managementText, noticeText, noticeTone, packageText, registryText, restartText, rowText, type Translate } from './presentation.ts'
 import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-contract.ts'
 import type { ConfigPageForm } from './slot-contract.ts'
@@ -1787,7 +1787,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             <Toast
               key={state.notice.seq}
               text={noticeLine}
-              tone={noticeTone(state.notice)}
+              {...noticeAppearance(noticeTone(state.notice))}
               holdMs={toastHoldMs(noticeLine)}
               onDone={props.dismissNotice}
             />

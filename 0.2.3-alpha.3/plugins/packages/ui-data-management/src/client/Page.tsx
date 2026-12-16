@@ -3,13 +3,14 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { Toast, type ToastTone } from '../../../../shared/client/Toast.js'
+import { Toast, IconWarningOutlineRegular, IconWarningTriangleOutlineRegular, IconInfoOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { DataOperations, SessionDeletionResult } from './api.ts'
 import { SessionDeleteDialog } from './SessionDeleteDialog.tsx'
 import type { DataKey, DataTranslate, NS } from './locales.ts'
 import { buildRows, runSessionBatch, type BatchAction, type BatchResult, type SessionRow } from './model.ts'
 import css from './page.css?inline'
 
+type ToastTone = 'success' | 'info' | 'warning' | 'error'
 type PageProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & { operations: DataOperations }
 type AccessHook = PageProps['useSessionAccess']
 const tabs = ['unarchived', 'archived'] as const
@@ -273,7 +274,12 @@ function SessionManager({ operations, t, useSessionAccess }: ManagerProps) {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }), [t])
 
-  const toast = notice && <Toast key={notice.id} text={notice.text} tone={notice.tone} onDone={() => setNotice(undefined)} />
+  const toast = notice && (
+    <Toast key={notice.id} text={notice.text} tone={notice.tone === 'success' ? 'success' : undefined}
+      icon={notice.tone === 'info' ? <IconInfoOutlineRegular />
+        : notice.tone === 'warning' ? <IconWarningTriangleOutlineRegular /> : <IconWarningOutlineRegular />}
+      onDone={() => setNotice(undefined)} />
+  )
 
   return <>
     <div className="dm-tabs" role="tablist" aria-label={t('title')}>
@@ -351,7 +357,7 @@ function SessionManager({ operations, t, useSessionAccess }: ManagerProps) {
     {deleteTarget
       ? <SessionDeleteDialog title={deleteTarget.row.title ?? t('untitled')} trigger={deleteTarget.trigger} allowed={deleteAllowed}
         busy={busy} t={t} onClose={closeDelete} onConfirm={() => void confirmDelete()} onMissingTrigger={returnDeleteFocus}>
-        {toast}
+        {notice && <p role="alert" className="dm-row-error">{notice.text}</p>}
       </SessionDeleteDialog>
       : toast}
   </>

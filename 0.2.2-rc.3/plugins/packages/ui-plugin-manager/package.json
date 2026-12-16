@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-plugin-manager",
-  "version": "0.2.2-rc.3-0.0.24",
+  "version": "0.2.2-rc.3-0.0.26",
   "description": "Administrator panel for platform-wide DSH plugin management",
   "private": true,
   "type": "module",
@@ -64,11 +64,11 @@
     "@deepseek-ai/schemastery": "~3.19.0"
   },
   "scripts": {
-    "build": "node ../../scripts/build-client-plugin.mjs",
-    "check": "node ../../scripts/build-client-plugin.mjs --check",
-    "test": "node ../../scripts/build-client-plugin.mjs --test",
+    "build": "node ../../scripts/build/client.mjs",
+    "check": "node ../../scripts/build/client.mjs --check",
+    "test": "node ../../scripts/build/client.mjs --test",
     "test:native": "node --test tests/native-protection.test.mjs tests/native-hot-archives.mjs",
-    "prepack": "node ../../scripts/build-client-plugin.mjs",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "prepack": "node ../../scripts/build/client.mjs",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   }
 }

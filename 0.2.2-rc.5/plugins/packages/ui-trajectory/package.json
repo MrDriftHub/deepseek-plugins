@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ui-trajectory",
-  "version": "0.2.2-rc.5-0.1.9",
+  "version": "0.2.2-rc.5-0.1.10",
   "description": "Independent trajectory page for the most recently opened conversation",
   "private": true,
   "type": "module",
@@ -72,10 +72,10 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "prepack": "node ../../scripts/check-versions.mjs && node scripts/build.mjs",
+    "prepack": "node ../../scripts/check/versions.mjs && node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
     "test": "node scripts/build.mjs && node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts && node --test tests/bundle.test.mjs",
     "test:host": "node scripts/build.mjs && node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts --project host",
-    "pack": "node ../../scripts/pnpm.mjs pack --pack-destination ../../.cache/packages"
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   }
 }
