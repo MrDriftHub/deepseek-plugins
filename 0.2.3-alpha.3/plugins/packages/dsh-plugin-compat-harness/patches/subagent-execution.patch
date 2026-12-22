@@ -1,0 +1,82 @@
+--- a/packages/subagent/subagent/src/manager.ts
++++ b/packages/subagent/subagent/src/manager.ts
+@@ -72,6 +72,26 @@
+   readonly emitLifecycle: LifecycleEmitter
+ }
+
++/** Optional host integration for deployment-owned execution bindings. */
++interface SubagentExecution {
++  setup(request: {
++    readonly child: Agent
++    readonly root: Agent
++    readonly parent: Agent | undefined
++    readonly cwd: string | undefined
++    readonly signal: AbortSignal
++  }, next: () => Promise<void>): Promise<void>
++  deliver(request: { readonly child: Agent; readonly root: Agent }, next: () => void): void
++}
++
++function subagentExecution(ctx: Context): SubagentExecution | undefined {
++  const execution = ctx.get('platform.subagentExecution') as SubagentExecution | undefined
++  if (execution !== undefined && (typeof execution?.setup !== 'function' || typeof execution?.deliver !== 'function')) {
++    throw new Error('Incomplete subagent execution service')
++  }
++  return execution
++}
++
+ /** Inputs shared by fresh and resumed Activation materialization. */
+ interface MaterializeBase {
+   provider: string
+@@ -832,8 +852,18 @@
+     if (local.structured?.acceptsInput() === false) {
+       throw new SubagentError('subagent is submitting or has submitted its structured result; the message was not accepted', 'INPUT_CLOSED')
+     }
+-    if (delivery === 'steer') local.handle.agent.steer(message)
+-    else local.handle.agent.followup(message)
++    this.deliverBound(local.handle.agent, activation.root, message, delivery)
++  }
++
++  /** Keep any driver started by input admission in the receiver's binding. */
++  private deliverBound(agent: Agent, root: Agent, message: UserMessage, delivery: SubagentDelivery): void {
++    const deliver = (): void => {
++      if (delivery === 'steer') agent.steer(message)
++      else agent.followup(message)
++    }
++    const execution = subagentExecution(this.ownerCtx)
++    if (execution) execution.deliver({ child: agent, root }, deliver)
++    else deliver()
+   }
+
+   /**
+@@ -862,8 +892,7 @@
+       }
+       return
+     }
+-    if (delivery === 'steer') parent.steer(message)
+-    else parent.followup(message)
++    this.deliverBound(parent, parent, message, delivery)
+   }
+
+   /**
+@@ -1017,7 +1046,7 @@
+     } else {
+       const { create, childId } = inputs
+       let structured: StructuredAttachment | undefined
+-      const setup = async (childCtx: Context, child: Agent): Promise<void> => {
++      const compose = async (childCtx: Context, child: Agent): Promise<void> => {
+         // Only fresh creation appends the descriptor and delegated policy after
+         // the inherited marker; a cold resume replays those persisted events.
+         if (inputs.composition.agentPreset !== undefined) {
+@@ -1043,6 +1072,12 @@
+             && child.inbox.nextTurn.length === 0,
+           )
+         }
++      }
++      const setup = (childCtx: Context, child: Agent): Promise<void> => {
++        const execution = subagentExecution(this.ownerCtx)
++        const next = () => compose(childCtx, child)
++        if (!execution) return next()
++        return execution.setup({ child, root, parent: create?.parent, cwd: create?.cwd, signal: inputs.signal }, next)
+       }
+       const handle = create === undefined
+         ? await this.ownerCtx.agents.resume({

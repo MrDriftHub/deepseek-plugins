@@ -1,0 +1,89 @@
+{
+  "name": "dsh-plugin-app-memory",
+  "version": "0.2.3-alpha.3-0.6.0",
+  "description": "上下文压缩、工具结果裁剪、图片超限处理及本线程历史消息搜索。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./lib/cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./compaction": "./lib/context/compaction/index.js",
+    "./compaction/locale/*.json": "./locale/*.json",
+    "./compaction/icon": "./icon.svg",
+    "./client": "./lib/client.js",
+    "./persistence": {
+      "types": "./src/contracts/persistence.ts"
+    },
+    "./command": "./lib/context/command/index.js",
+    "./command/locale/*.json": "./locale/*.json",
+    "./command/icon": "./icon.svg",
+    "./pruning": "./lib/context/pruning/index.js",
+    "./pruning/locale/*.json": "./locale/*.json",
+    "./pruning/icon": "./icon.svg",
+    "./images": "./lib/context/images/index.js",
+    "./images/locale/*.json": "./locale/*.json",
+    "./images/icon": "./icon.svg"
+  },
+  "files": [
+    "lib/*.js",
+    "lib/server/*.js",
+    "lib/context/**/*.js",
+    "lib/cordis.patch.yml",
+    "version",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "src/contracts/persistence.ts",
+    "lib/tools/**/*.js"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./lib/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit && node scripts/presets.mjs --check && node ../../scripts/build/client.mjs --check",
+    "build": "node ../../scripts/build/clean-lib.mjs && tsc && node scripts/presets.mjs && node ../../scripts/build/client.mjs",
+    "prepack": "node ../../scripts/check/versions.mjs && npm run build",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-brand": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-compaction": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-util-values": "0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-agent": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-commands": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session-projection": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-token-meter": "0.2.3-alpha.3"
+  }
+}

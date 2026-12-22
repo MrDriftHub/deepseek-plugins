@@ -1,2 +1,4 @@
-*/docker/*.sh text eol=lf
-*/docker/*.ps1 text eol=lf
+*/docker/**/*.sh text eol=lf
+*/docker/**/*.ps1 text eol=lf
+*/plugins/packages/dsh-plugin-compat-harness/patches/*.patch text eol=lf
+*/plugins/packages/dsh-plugin-compat-harness/scripts/*.sh text eol=lf

@@ -1,0 +1,23 @@
+- id: ptc-runtime
+  disabled: true
+- id: preset-standard
+  disabled: !!js process.platform === 'win32'
+- id: preset-ptc
+  disabled: !!js process.platform === 'win32'
+- id: preset-minimal
+  disabled: !!js process.platform === 'win32'
+- insert:
+    - id: account-ptc-files
+      name: '@deepseek-ai/dsh-fs-local'
+      isolate: { fs: account-ptc }
+    - id: account-ptc-worker
+      name: 'dsh-plugin-core-workspace-ssh/native/worker'
+      isolate: { subprocess: account-ptc, sandbox: account-ptc }
+    - id: account-ptc-runtime
+      name: 'dsh-plugin-core-workspace-ssh/native/runtime'
+      isolate: { fs: account-ptc, subprocess: account-ptc, sandbox: account-ptc }
+    - id: account-debian-web-presets
+      name: 'dsh-plugin-core-workspace-ssh/debian-web-presets'
+      disabled: !!js process.platform !== 'win32'
+    - id: workspace-execution
+      name: 'dsh-plugin-core-workspace-ssh'

@@ -1,0 +1,72 @@
+- insert:
+    - id: persistence-postgres-database
+      name: 'dsh-plugin-core-postgres'
+      isolate: { postgresPersistence: dsh-persistence-private }
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const account = env.DSH_ACCOUNT_ID?.trim();
+          const safeAccount = value => [...value]
+            .map(character => /[a-zA-Z0-9_-]/.test(character) ? character : '-' + character.codePointAt(0).toString(16).padStart(4, '0'))
+            .join('').slice(0, 96) || 'account';
+          const profile = ctx.profileContext?.name ?? 'default';
+          const namespace = env.DSH_PERSISTENCE_POSTGRES_NAMESPACE?.trim() || (account ? safeAccount(profile) + '-' + safeAccount(account) : profile);
+          return {
+            connectionRef: 'DSH_PERSISTENCE_POSTGRES_URL',
+            useEnvironment: true,
+            schema: env.DSH_PERSISTENCE_POSTGRES_SCHEMA?.trim() || 'dsh',
+            namespace,
+            maxConnections: integer(env.DSH_PERSISTENCE_POSTGRES_MAX_CONNECTIONS),
+            maxSessionConnections: integer(env.DSH_PERSISTENCE_POSTGRES_MAX_SESSION_CONNECTIONS),
+            connectionTimeoutMs: integer(env.DSH_PERSISTENCE_POSTGRES_CONNECTION_TIMEOUT_MS),
+            statementTimeoutMs: integer(env.DSH_PERSISTENCE_POSTGRES_STATEMENT_TIMEOUT_MS),
+            idleTimeoutMs: integer(env.DSH_PERSISTENCE_POSTGRES_IDLE_TIMEOUT_MS),
+          };
+        })()
+    - id: iam-persistence-postgres
+      name: 'dsh-plugin-core-postgres/iam'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: rag-persistence-postgres
+      name: 'dsh-plugin-core-postgres/rag'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: monitoring-persistence-postgres
+      name: 'dsh-plugin-core-postgres/monitoring'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: memory-persistence-postgres
+      name: 'dsh-plugin-core-postgres/memory'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: skills-persistence-postgres
+      name: 'dsh-plugin-core-postgres/skills'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: rag-evaluation-persistence-postgres
+      name: 'dsh-plugin-core-postgres/rag-evaluation'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: models-persistence-postgres
+      name: 'dsh-plugin-core-postgres/models'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: workspace-persistence-postgres
+      name: 'dsh-plugin-core-postgres/workspace'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: chat-persistence-postgres
+      name: 'dsh-plugin-core-postgres/chat'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: prompt-persistence-postgres
+      name: 'dsh-plugin-core-postgres/prompt'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: database-tool-persistence-postgres
+      name: 'dsh-plugin-core-postgres/database-tool'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: storage-postgres
+      name: 'dsh-plugin-core-postgres/storage'
+      isolate: { postgresPersistence: dsh-persistence-private }
+    - id: session-persistence-postgres
+      name: 'dsh-plugin-core-postgres/session'
+      isolate: { postgresPersistence: dsh-persistence-private }
+- id: storage-domain
+  config:
+    backend: postgres
+- id: storage-json
+  disabled: true
+- id: session-persistence-jsonl
+  disabled: true

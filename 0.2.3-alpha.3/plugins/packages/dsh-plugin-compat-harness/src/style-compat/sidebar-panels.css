@@ -1,0 +1,7 @@
+/* The host groups the selected row with :has(:focus-visible). Older engines
+   drop both selectors. Keep the native hover rule in charge while hovering. */
+@supports not selector(:has(*)) {
+  [data-slot='sidebar'] nav > div > button[aria-current='page'] {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}

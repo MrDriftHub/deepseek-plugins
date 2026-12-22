@@ -1,0 +1,57 @@
+.cu-page, .cu-modal {
+  --cu-radius: var(--dsw-radius-sm, 8px);
+  --cu-line: var(--dsw-alias-border-l3);
+  --cu-surface: var(--dsw-alias-bg-base);
+  --cu-hover: var(--dsw-alias-interactive-bg-hover);
+  --cu-text: var(--dsw-alias-label-primary);
+  --cu-sub: var(--dsw-alias-label-secondary);
+  --cu-accent: var(--dsw-alias-state-business-primary);
+  --cu-layer: var(--dsw-alias-bg-layer-2, var(--cu-surface));
+  color: var(--cu-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cu-page, .cu-page *, .cu-modal, .cu-modal * { box-sizing: border-box }
+.cu-page {
+  display: flex; flex-direction: column; height: 100%; width: 100%; min-height: 0; min-width: 0;
+  background: var(--cu-surface); max-width: 1184px; margin: 0 auto; padding: 20px 32px 16px;
+  overflow: hidden;
+}
+.cu-page h1 { font-size: 18px; line-height: 34px; font-weight: 600; margin: 0 0 12px }
+.cu-nav, .cu-tools, .cu-nav [role=tablist], .cu-plain, .cu-pager, .cu-search,
+.cu-names, .cu-node, .cu-node-main, .cu-node-label, .cu-section button { display: flex; align-items: center }
+.cu-nav { flex: none; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--cu-line); margin-bottom: 18px }
+.cu-tools { min-width: 0; gap: 16px; font-size: 13px }
+.cu-nav [role=tablist] { gap: 24px }
+.cu-nav [role=tab], .cu-dots, .cu-tree button, .cu-plain, .cu-section button {
+  background: none; border: 0; color: inherit; padding: 0; cursor: pointer; font: inherit; white-space: nowrap;
+}
+.cu-nav [role=tab] { padding: 12px 1px 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--cu-sub) }
+.cu-nav [role=tab][aria-selected=true] { font-weight: 600; color: var(--cu-text); border-color: var(--cu-accent) }
+.cu-search { color: var(--cu-sub); min-width: 0; gap: 8px; width: clamp(140px,16vw,214px); height: 32px; border-radius: var(--cu-radius); padding-inline: 8px }
+.cu-search input { font: inherit; border: 0; padding: 0; outline: none; background: none; width: 100%; min-width: 0; color: var(--cu-text) }
+.cu-search input::placeholder { color: var(--cu-sub) }
+.cu-search svg, .cu-node svg { flex: none }
+.cu-search:focus-within { box-shadow: inset 0 0 0 1px var(--cu-accent) }
+.cu-plain { color: var(--cu-sub); gap: 6px; line-height: 32px; padding: 0 6px; border-radius: var(--cu-radius) }
+.cu-dots, .cu-tree .cu-dots {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none; width: 28px; height: 28px; border-radius: var(--cu-radius); color: var(--cu-sub);
+}
+.cu-page td .cu-dots { height: 26px; border-radius: 5px }
+.cu-dots[aria-expanded=true], .cu-plain[aria-expanded=true] { color: var(--cu-text) }
+@media (hover: hover) {
+  .cu-dots:hover, .cu-plain:hover, .cu-pager button:enabled:hover, .cu-picker-button:enabled:hover {
+    background-color: var(--cu-hover); color: var(--cu-text);
+  }
+}
+/* Compact action menus size to their labels. Field and page-size pickers match their anchors. */
+body .cu-popup.cu-options { min-width: min(84px, calc(100vw - 24px)); width: max-content }
+.cu-options .cu-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap;
+}
+@supports not (color: color-mix(in srgb, black, white)) {
+  .cu-popup { background-color: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base)) }
+}
+.cu-page :focus-visible, .cu-field .cu-picker-button:focus-visible { outline: 2px solid var(--cu-accent); outline-offset: 1px }
+.cu-page .cu-search input:focus-visible { outline: 0 }

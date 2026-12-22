@@ -2,7 +2,7 @@
 
 ## PostgreSQL Web 核心插件
 
-下表列出 PostgreSQL Web 的七个核心插件。标准部署安装本目录的 11 个归档和上一级的 6 个归档。完整的安装清单、启用顺序和部署步骤见 [Web Profile](../../docker/profile/package.json) 和 [部署说明](../../README.md#部署)。
+下表列出 PostgreSQL Web 的七个核心插件。标准部署安装本目录的 11 个归档和上一级的 6 个归档。完整的安装清单、启用顺序和部署步骤见 [Web Profile](../../docker/profile/package.json) 和 [部署说明](../../README.md)。
 
 | 能力与配置 | 交付归档 |
 |---|---|

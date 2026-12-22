@@ -1,0 +1,6 @@
+- id: ui-trajectory
+  disabled: true
+- insert:
+    - id: ui-request-diagnostics
+      name: dsh-plugin-system-monitoring
+      config: {}

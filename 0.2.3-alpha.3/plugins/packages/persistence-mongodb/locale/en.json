@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "MongoDB persistence connection",
-    "description": "Connect the selected MongoDB persistence backend; configure credentials before enabling."
-  }
-}

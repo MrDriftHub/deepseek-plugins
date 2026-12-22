@@ -1,0 +1,56 @@
+--- a/packages/client/ui-workspace/src/client/navigation.ts
++++ b/packages/client/ui-workspace/src/client/navigation.ts
+@@ -40,6 +40,8 @@
+ 
+ /** Workspace archive and directory operations consumed by Client UI domains. */
+ export interface UiWorkspace {
++  /** When an external home owns startup, wait for saved navigation and default directory setup. */
++  readonly homeReady?: Promise<void> | undefined
+   /**
+    * Select a Session and show its Conversation as one UI navigation action.
+    * @param target - known Session identity or durable direct-parent subagent address to display.
+@@ -178,6 +180,9 @@
+   private mainReference: SessionReference | undefined
+   private readonly recentViews: RecentSessionViews
+   private restorationNavigation: AbortSignal | undefined
++  private readonly home = Reflect.get(globalThis, 'DSH_EXTERNAL_SESSION_HOME') === true
++    ? Promise.withResolvers<void>() : undefined
++  readonly homeReady = this.home?.promise
+ 
+   /**
+    * @param ctx - Client root Context.
+@@ -468,11 +473,12 @@
+       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
+       if (this.mainReference !== undefined) {
+         initial = 'done'
++        this.home?.resolve()
+         return
+       }
+       initial = 'connecting'
+       void this.restoreSelection(workspace, sessions).then(
+-        () => { initial = 'done' },
++        () => { initial = 'done'; this.home?.resolve() },
+         (reason: unknown) => {
+           if (this.lifetime.signal.aborted) return
+           initial = 'waiting'
+@@ -509,6 +515,11 @@
+     let sessionId: SessionId | undefined
+     if (summary !== undefined && workspace !== undefined && summary.cwd === workspace.path
+       && !workspaces.archivedSessionIds.includes(summary.id)) {
++      // A saved blank is a selection, never permission to create a replacement at boot.
++      if (this.home) {
++        this.replaceMain(summary.id, navigation, 'preserve')
++        return
++      }
+       sessionId = await this.restoreBlank(workspace.workspaceId, summary.id)
+     }
+     let target = workspace?.workspaceId ?? recentWorkspace(workspaces.items, sessions.byId)
+@@ -517,6 +528,8 @@
+       if (navigation.aborted) return
+       target = prepared?.workspaceId
+     }
++    // Keep first-use Workspace setup. Only explicit navigation should create its first Session.
++    if (this.home) return
+     if (sessionId === undefined && target !== undefined) sessionId = await this.connectWorkspace(target)
+     if (sessionId !== undefined && !navigation.aborted) {
+       this.replaceMain(sessionId, navigation, 'preserve')

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL persistence connection",
+    "description": "PostgreSQL connection for session history and application state."
+  }
+}

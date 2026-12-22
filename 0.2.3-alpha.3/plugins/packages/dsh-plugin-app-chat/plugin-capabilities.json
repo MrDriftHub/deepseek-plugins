@@ -1,0 +1,433 @@
+{
+  "version": 2,
+  "dsh": "0.2.3-alpha.3",
+  "plugins": {
+    "@deepseek-ai/dsh-creation-recommendations": {
+      "sections": [],
+      "contexts": [],
+      "tools": [],
+      "skills": [
+        "personalized-pages"
+      ],
+      "skillProviders": [
+        "dsh-personalized-pages"
+      ]
+    },
+    "@deepseek-ai/dsh-deliverable-file-references": {
+      "sections": [
+        "ui:deliverable-file-references"
+      ],
+      "contexts": [],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-harness-dev-context": {
+      "sections": [
+        "app:web-surface",
+        "harness:source"
+      ],
+      "contexts": [
+        "app:web-surface",
+        "harness:source"
+      ],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-mcp-resources": {
+      "sections": [
+        "mcp-resource-servers"
+      ],
+      "contexts": [],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-persona": {
+      "sections": [
+        "deployment:persona-prefix",
+        "deployment:persona-suffix"
+      ],
+      "contexts": [],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-plan-mode": {
+      "sections": [
+        "plan:policy",
+        "plan:status"
+      ],
+      "contexts": [],
+      "tools": [
+        "exit_plan_mode"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-plugin-manager": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "plugin_manager"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-plugin-recommendations": {
+      "sections": [],
+      "contexts": [],
+      "tools": [],
+      "skills": [
+        "official-plugins"
+      ],
+      "skillProviders": [
+        "dsh-official-plugins"
+      ]
+    },
+    "@deepseek-ai/dsh-sandbox-policy": {
+      "sections": [],
+      "contexts": [
+        "sandbox:policy"
+      ],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-skill-filesystem": {
+      "sections": [],
+      "contexts": [],
+      "tools": [],
+      "skills": [],
+      "skillProviders": [
+        "filesystem"
+      ]
+    },
+    "@deepseek-ai/dsh-skill-office": {
+      "sections": [],
+      "contexts": [],
+      "tools": [],
+      "skills": [
+        "office"
+      ],
+      "skillProviders": [
+        "dsh-office"
+      ]
+    },
+    "@deepseek-ai/dsh-terminal-panel": {
+      "sections": [
+        "tool:pty-panel"
+      ],
+      "contexts": [],
+      "tools": [
+        "user_terminal_list",
+        "user_terminal_read"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-timeline": {
+      "sections": [
+        "timeline:planning"
+      ],
+      "contexts": [
+        "timeline:maintenance",
+        "timeline:state"
+      ],
+      "tools": [
+        "timeline_pull",
+        "timeline_read",
+        "timeline_reply",
+        "timeline_tasks",
+        "timeline_tree"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-agent-team": {
+      "sections": [
+        "team:policy"
+      ],
+      "contexts": [],
+      "tools": [
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-ask-user": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "ask_user_question"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-bash": {
+      "sections": [
+        "tool:bash"
+      ],
+      "contexts": [],
+      "tools": [
+        "bash"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-bash-persistent": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "bash"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-cordis": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "cordis_inspect"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-document": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "document_convert",
+        "document_recalculate",
+        "document_render"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-fs": {
+      "sections": [
+        "tool:apply_patch",
+        "tool:edit",
+        "tool:read",
+        "tool:write"
+      ],
+      "contexts": [],
+      "tools": [
+        "apply_patch",
+        "edit",
+        "read",
+        "read_image",
+        "write"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-fs-search": {
+      "sections": [
+        "tool:glob",
+        "tool:grep"
+      ],
+      "contexts": [],
+      "tools": [
+        "glob",
+        "grep"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-goal": {
+      "sections": [
+        "tool:goal"
+      ],
+      "contexts": [],
+      "tools": [
+        "create_goal",
+        "get_goal",
+        "update_goal"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-jobs": {
+      "sections": [
+        "tool:jobs"
+      ],
+      "contexts": [],
+      "tools": [
+        "job_kill",
+        "job_list",
+        "job_output"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-present": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "present"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-registry-ptc": {
+      "sections": [
+        "tools:ptc-only",
+        "tools:sdk"
+      ],
+      "contexts": [],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-schedule": {
+      "sections": [
+        "tool:schedule"
+      ],
+      "contexts": [],
+      "tools": [
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-skill": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "skill"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-subagent": {
+      "sections": [
+        "tool:subagent"
+      ],
+      "contexts": [
+        "tool:subagent:depth",
+        "tool:subagent_fork:depth"
+      ],
+      "tools": [
+        "list_subagent_models",
+        "subagent",
+        "subagent_fork"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-subagent-control": {
+      "sections": [],
+      "contexts": [
+        "subagent:identity"
+      ],
+      "tools": [
+        "list_agents",
+        "send_message",
+        "wait_agent"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-terminal": {
+      "sections": [
+        "tool:pty"
+      ],
+      "contexts": [],
+      "tools": [
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-todo": {
+      "sections": [],
+      "contexts": [],
+      "tools": [
+        "todo_write"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-web": {
+      "sections": [
+        "tool:web_fetch",
+        "tool:web_search"
+      ],
+      "contexts": [],
+      "tools": [
+        "web_fetch",
+        "web_search"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-tool-workflow": {
+      "sections": [
+        "tool:workflow"
+      ],
+      "contexts": [],
+      "tools": [
+        "workflow"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-user-approval": {
+      "sections": [],
+      "contexts": [
+        "approval:policy"
+      ],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "@deepseek-ai/dsh-working-directory": {
+      "sections": [],
+      "contexts": [
+        "working-directory:current"
+      ],
+      "tools": [],
+      "skills": [],
+      "skillProviders": []
+    },
+    "dsh-plugin-app-rag": {
+      "sections": [
+        "ui-rag:instructions"
+      ],
+      "contexts": [],
+      "tools": [
+        "rag_read",
+        "rag_search"
+      ],
+      "skills": [],
+      "skillProviders": []
+    },
+    "dsh-plugin-tool-database": {
+      "sections": [
+        "dsh-db:connections"
+      ],
+      "contexts": [],
+      "tools": [
+        "db_chart",
+        "db_connections",
+        "db_query",
+        "db_schema"
+      ],
+      "skills": [],
+      "skillProviders": []
+    }
+  }
+}

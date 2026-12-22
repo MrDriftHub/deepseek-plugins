@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises'
 import { root as pluginRoot } from './workspace-layout.mjs'
 
-const deliveryRoot = new URL('../tgz/', pluginRoot)
+const deliveryRoot = new URL('../docker/plugins/', pluginRoot)
 
 async function archiveExists(archive) {
   try {
@@ -13,18 +13,9 @@ async function archiveExists(archive) {
   }
 }
 
-async function findPublishedArchive(filename) {
-  const published = []
-  for (const directory of ['', 'base/']) {
-    const archive = new URL(directory + filename, deliveryRoot)
-    if (await archiveExists(archive)) published.push(archive)
-  }
-  if (published.length > 1) throw new Error(`Duplicate final plugin archive: ${filename}`)
-  return published[0]
-}
-
 export async function resolvePackageArchive(filename, built) {
   const candidate = new URL('.cache/packages/' + filename, pluginRoot)
   if (built) return candidate
-  return await findPublishedArchive(filename) ?? candidate
+  const archive = new URL(filename, deliveryRoot)
+  return await archiveExists(archive) ? archive : candidate
 }

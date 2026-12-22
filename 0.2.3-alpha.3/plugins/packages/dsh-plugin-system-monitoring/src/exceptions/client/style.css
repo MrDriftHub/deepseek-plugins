@@ -1,0 +1,25 @@
+.rd-panel .rd-exception-filters .rd-search { flex:1 1 244px; max-width:min(360px,100%) }
+.rd-panel .rd-log-view .rd-exception-filters .rd-pick:last-of-type { width:132px }
+.rd-panel .rd-exceptions table { min-width:1040px }
+.rd-panel .rd-exceptions th:nth-child(2) { width:82px }
+.rd-panel .rd-exceptions th:nth-child(3) { width:14% }
+.rd-panel .rd-exceptions th:nth-child(4) { width:102px }
+.rd-panel .rd-exceptions th:nth-child(5) { width:62px }
+.rd-panel .rd-exceptions th:nth-child(6) { width:auto }
+.rd-panel .rd-exceptions th:nth-child(7) { width:104px }
+.rd-panel .rd-exceptions th:nth-child(8) { width:10% }
+.rd-panel .rd-exceptions th:nth-child(9) { width:92px }
+.rd-panel .rd-exceptions th:nth-child(10) { width:94px }
+.rd-panel [data-recovery=recovered] { color:var(--dsw-alias-state-success-primary,var(--green)) }
+.rd-panel [data-severity=提示] { color:var(--sub) }
+.rd-panel [data-severity=警告] { color:var(--dsw-alias-state-warning-primary,var(--amber)) }
+.rd-panel :is([data-severity=错误],[data-severity=严重]) { color:var(--dsw-alias-state-danger-primary,var(--accent)) }
+.rd-panel [data-severity=严重] { font-weight:600 }
+.rd-panel .rd-exception-context { display:flex; flex-wrap:wrap; gap:8px 16px }
+.rd-panel .rd-related-audit { margin-left:auto }
+.rd-panel .rd-affected ol { margin:6px 0 0; padding:0 }
+.rd-panel .rd-affected li { display:grid; grid-template-columns:120px 72px minmax(0,1fr) auto; gap:10px; padding:8px 0; border-bottom:1px solid var(--line) }
+.rd-panel .rd-affected time { color:var(--sub) }
+.rd-panel .rd-affected code { max-width:26vw }
+.rd-panel[data-size=small] .rd-affected li { display:flex; flex-wrap:wrap; gap:4px 12px }
+.rd-panel[data-size=small] .rd-affected code { max-width:100% }

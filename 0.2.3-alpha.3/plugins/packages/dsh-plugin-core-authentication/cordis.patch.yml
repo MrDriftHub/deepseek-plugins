@@ -1,0 +1,30 @@
+- insert:
+    - id: user-authentication
+      name: 'dsh-plugin-core-authentication'
+      config: !!js >-
+        (() => {
+          const env = process.env;
+          const integer = value => value?.trim() ? Number(value) : undefined;
+          const flag = key => {
+            const value = env[key]?.trim().toLowerCase();
+            if (!value) return undefined;
+            if (value !== 'true' && value !== 'false') throw new Error(key + ' must be true or false');
+            return value === 'true';
+          };
+          return {
+            admission: 'native',
+            registrationEnabled: flag('DSH_AUTH_REGISTRATION_ENABLED'),
+            registrationApproval: flag('DSH_AUTH_REGISTRATION_APPROVAL_REQUIRED') ? 'review' : 'auto',
+            sessionMaxAgeMs: integer(env.DSH_AUTH_SESSION_MAX_AGE_MS),
+            minPasswordLength: integer(env.DSH_AUTH_MIN_PASSWORD_LENGTH),
+            maxSessionsPerUser: integer(env.DSH_AUTH_MAX_SESSIONS_PER_USER),
+            maxUsers: integer(env.DSH_AUTH_MAX_USERS),
+            rateWindowMs: integer(env.DSH_AUTH_RATE_WINDOW_MS),
+            rateLimit: integer(env.DSH_AUTH_RATE_LIMIT),
+            maxRateKeys: integer(env.DSH_AUTH_MAX_RATE_KEYS),
+            maxConcurrentRequests: integer(env.DSH_AUTH_MAX_CONCURRENT_REQUESTS),
+            requestTimeoutMs: integer(env.DSH_AUTH_REQUEST_TIMEOUT_MS),
+            maxRequestBytes: integer(env.DSH_AUTH_MAX_REQUEST_BYTES),
+            expirySweepMs: integer(env.DSH_AUTH_EXPIRY_SWEEP_MS),
+          };
+        })()

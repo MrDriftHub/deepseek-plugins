@@ -1,26 +1,24 @@
-/docker/*
-!/docker/.dockerignore
-!/docker/.env.example
-!/docker/Dockerfile
-!/docker/install.sh
-!/docker/install.ps1
-!/docker/prepare-ssh.sh
-!/docker/prepare-ssh.ps1
-!/docker/start.sh
-!/docker/start.ps1
-!/docker/profile/
-/docker/profile/*
-!/docker/profile/package.json
+/docker/**
+!/docker/README.md
+!/docker/dsh/
+!/docker/dsh/Dockerfile
+!/docker/dsh/.env.example
+!/docker/dsh/plugin
+/docker/dsh/volumes/
+!/docker/debian/
+!/docker/debian/Dockerfile
 
 .tools/
 .logs/
 
 # Publish archives only from the version's delivery directory.
 *.tgz
-!/tgz/dsh-plugin-*.tgz
-!/tgz/base/dsh-plugin-*.tgz
+!/docker/plugins/
+!/docker/plugins/dsh-plugin-*.tgz
 
 # Local tools, dependencies, runtime data, and credentials.
+/ssh/
+/tls.crt
 .cache/
 .idea/
 /.pnpm-store/
