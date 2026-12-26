@@ -21,7 +21,7 @@ export function nativeProviders(deployment: SshDeployment | undefined): SshExecu
   return {
     async ssh(ctx, config) {
       if (!deployment) throw new EnvironmentError('WORKSPACE_EXECUTION_CONFIG', '请在部署环境中配置 SSH 主机和主机指纹')
-      const ssh = new NativeConnection(ctx, config.workspace)
+      const ssh = new NativeConnection(ctx, config.workspace, config.accountHome)
       await ssh.connect(deployment, config.username)
       // Verify mandatory isolation before admitting this account, even on existing servers.
       await ssh.capture(confinedCommand(['/usr/bin/python3', '-I', '-B', '-c', verifyFence], {

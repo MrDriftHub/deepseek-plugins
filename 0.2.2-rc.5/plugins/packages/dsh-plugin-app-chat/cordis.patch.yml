@@ -1,0 +1,3 @@
+- insert:
+    - id: ordinary-chat
+      name: dsh-plugin-app-chat

@@ -7,6 +7,7 @@ import type {
 import { RemoteError, remoteErrorOf, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { officePreviewFileSourceKey, OfficePreviewFileError, type OfficePreviewFileSource } from './account-workspace-files.js'
 import { officePreviewEngineKey, type OfficePreviewEngine } from './office-preview-engine.js'
+import { deliverOfficeOutput } from './office-output.js'
 
 export const officePreviewAvailability = 'platform.officePreviewAvailability'
 const formats = new Set<string>(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'] satisfies OfficeExtension[])
@@ -33,8 +34,12 @@ class AccountOfficePreview extends TypertRemoteService implements OfficePreviewE
   getGeneration(...args: Parameters<OfficePreviewEngine['getGeneration']>) { return this.engine.getGeneration(...args) }
   convert(...args: Parameters<OfficePreviewEngine['convert']>) { return this.engine.convert(...args) }
   renderImages(...args: Parameters<OfficePreviewEngine['renderImages']>) { return this.engine.renderImages(...args) }
-  convertTo(...args: Parameters<OfficePreviewEngine['convertTo']>) { return this.engine.convertTo(...args) }
-  recalculate(...args: Parameters<OfficePreviewEngine['recalculate']>) { return this.engine.recalculate(...args) }
+  convertTo(...args: Parameters<OfficePreviewEngine['convertTo']>) {
+    return deliverOfficeOutput('convert', args[0].output.owner, args[0].format, () => this.engine.convertTo(...args))
+  }
+  recalculate(...args: Parameters<OfficePreviewEngine['recalculate']>) {
+    return deliverOfficeOutput('recalculate', args[0].output.owner, args[0].format, () => this.engine.recalculate(...args))
+  }
 
   async render(
     scope: WorkspaceFileScope, path: string, priority: OfficeKitPriority, signal: AbortSignal,

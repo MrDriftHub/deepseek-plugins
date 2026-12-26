@@ -1,0 +1,18 @@
+{
+  "autoOpen": true,
+  "disabledPlugins": [
+    "dsh-plan-mode",
+    "dsh-tool-todo",
+    "dsh-tool-goal",
+    "dsh-tool-workflow",
+    "dsh-tool-agent-team",
+    "dsh-tool-subagent",
+    "dsh-tool-subagent-control",
+    "dsh-tool-jobs",
+    "dsh-tool-schedule",
+    "dsh-tool-bash",
+    "dsh-tool-terminal",
+    "dsh-terminal-panel",
+    "dsh-harness-dev-context"
+  ]
+}

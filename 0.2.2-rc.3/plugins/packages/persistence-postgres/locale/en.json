@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "PostgreSQL persistence connection",
-    "description": "Connect the selected PostgreSQL persistence backend; configure credentials before enabling."
-  }
-}

@@ -41,17 +41,18 @@ export async function discoverEndpointModels(
     listing = base + '/models'
     headers.set('authorization', 'Bearer ' + key)
   } else throw failure('MODEL_DISCOVERY_UNSUPPORTED')
-  let body: unknown
+  let response: Response
   try {
-    const response = await fetch(listing, { headers, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
-    if (!response.ok) {
-      await response.body?.cancel()
-      throw failure('MODEL_OPERATION_FAILED')
-    }
-    body = await readListing(response)
+    response = await fetch(listing, { headers, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
   } catch {
     throw failure('MODEL_OPERATION_FAILED')
   }
+  if (!response.ok) {
+    await response.body?.cancel()
+    if ([404, 405, 501].includes(response.status)) throw failure('MODEL_DISCOVERY_UNSUPPORTED')
+    throw failure('MODEL_OPERATION_FAILED')
+  }
+  const body = await readListing(response).catch(() => { throw failure('MODEL_LISTING_INVALID') })
   if (!object(body)) throw failure('MODEL_LISTING_INVALID')
   const ids = Array.isArray(body.data)
     ? body.data.flatMap(row => object(row) && typeof row.id === 'string' ? [row.id] : [])

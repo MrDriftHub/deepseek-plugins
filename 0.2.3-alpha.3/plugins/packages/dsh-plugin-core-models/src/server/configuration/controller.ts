@@ -187,6 +187,15 @@ export async function probeModels(configuration: ModelConfiguration, reader: Sec
   const routes = configuredRoutes(configuration)
   if (!routes.size) throw failure('MODEL_CONFIGURATION_REQUIRED')
   const prior = previous && configuredRoutes(previous)
+  // Reject ambiguous writes from stale editors before a key can be sent
+  // to both the Messages and OpenAI endpoints. Existing keys stay readable.
+  const direct = routes.get(DEEPSEEK_PROVIDER)
+  const openai = routes.get('deepseek')
+  if (direct && openai && !emptyCatalog(direct) && !emptyCatalog(openai)
+    && typeof direct.apiKeyEnv === 'string' && direct.apiKeyEnv === openai.apiKeyEnv
+    && configuration.credentialRefs[direct.apiKeyEnv] !== previous?.credentialRefs[direct.apiKeyEnv]) {
+    throw failure('MODEL_ROUTE_KEY_CONFLICT')
+  }
   const changes = [...routes].filter(([provider, profile]) => {
     if (emptyCatalog(profile)) return false
     const ref = typeof profile.apiKeyEnv === 'string' ? profile.apiKeyEnv : undefined

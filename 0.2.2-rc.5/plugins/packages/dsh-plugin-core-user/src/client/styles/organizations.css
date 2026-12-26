@@ -1,0 +1,33 @@
+.cu-directory { flex: 1; display: flex; min-height: 0; min-width: 0; gap: 24px; overflow: hidden }
+.cu-tree { flex: 0 0 clamp(200px,23%,280px); border-inline-end: 1px solid var(--cu-line); padding-inline-end: 16px; overflow: auto; scrollbar-width: thin }
+.cu-tree ul { margin: 0; padding: 0; list-style: none }
+.cu-tree li { padding: 0; margin: 0 }
+.cu-tree li + li, .cu-tree li > ul { margin-block-start: 2px }
+.cu-node {
+  position: relative; isolation: isolate; padding-inline-end: 6px; height: 32px;
+  font-size: 14px; line-height: 22px; font-weight: 400; color: var(--cu-text);
+}
+.cu-node-main { flex: 1; min-width: 0; height: 100% }
+/* Only the main hit area paints the row. The trailing menu button handles its own hover. */
+.cu-node-main::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  border-inline: 3px solid transparent; background-clip: padding-box; border-radius: var(--dsw-radius-md, 12px);
+}
+.cu-node[data-current=true] .cu-node-main::before { background-color: var(--cu-hover) }
+.cu-node[data-current=true] .cu-node-main svg:first-child { color: var(--cu-accent) }
+.cu-tree .cu-node-label { gap: 6px; min-width: 0; flex: 1; height: 100%; padding-inline-end: 6px }
+.cu-tree .cu-expander { display: flex; flex: none; align-items: center; height: 100%; padding-inline-end: 6px }
+.cu-expander > :last-child { display: none }
+.cu-expander:focus-visible > :first-child { display: none }
+.cu-expander:focus-visible > :last-child { display: block }
+@media (hover: hover) {
+  .cu-node-main:hover::before { background-color: var(--cu-hover) }
+  .cu-node-main:hover .cu-expander > :first-child { display: none }
+  .cu-node-main:hover .cu-expander > :last-child { display: block }
+}
+.cu-page .cu-remove { cursor: pointer; font: inherit; border: 0; min-height: 26px; padding: 0; background: none; color: var(--cu-accent) }
+.cu-page .cu-remove:hover { text-decoration: underline }
+.cu-empty { flex: 1; display: grid; place-items: center; font-size: 14px; color: var(--cu-sub); min-height: 100px }
+.cu-muted { color: var(--cu-sub) }
+.cu-skeleton i { display: block; height: 36px; background: var(--dsw-alias-bg-skeleton); margin-block: 14px; border-radius: 6px }
+.cu-skeleton i:first-child { width: 25% }

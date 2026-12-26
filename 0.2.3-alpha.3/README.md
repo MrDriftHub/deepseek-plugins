@@ -28,9 +28,9 @@ test ! -e "$volumes" && docker buildx build -f docker/dsh/Dockerfile \
 ssh-keygen -t ed25519 -N '' -f "$volumes/conf/ssh-root"
 ssh-keygen -t ed25519 -N '' -f "$volumes/conf/ssh-member"
 
-# 启动 Debian 执行机
+# 首次启动 Debian，重建时复用这三个卷。旧版 /etc 卷先按 docker/README.md 迁移
 docker run -d --name debian-0.2.3-alpha.3 --restart unless-stopped --user 0:0 \
-  -v debian-home:/home -v debian-root:/root -v debian-etc:/etc \
+  -v debian-home:/home -v debian-root:/root -v debian-state:/var/lib/dsh \
   --mount "type=bind,src=$volumes/conf/ssh-root.pub,dst=/run/ssh-login/root,readonly" \
   --mount "type=bind,src=$volumes/conf/ssh-member.pub,dst=/run/ssh-login/member,readonly" \
   debian:0.2.3-alpha.3
@@ -39,7 +39,7 @@ docker run -d --name debian-0.2.3-alpha.3 --restart unless-stopped --user 0:0 \
 ```bash
 # Debian 启动后，查询 SSH 地址和主机指纹
 docker inspect -f 'DSH_SSH_HOST={{.NetworkSettings.Networks.bridge.IPAddress}}' debian-0.2.3-alpha.3
-docker exec debian-0.2.3-alpha.3 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256 \
+docker exec debian-0.2.3-alpha.3 ssh-keygen -lf /var/lib/dsh/ssh/ssh_host_ed25519_key.pub -E sha256 \
   | awk '{print "DSH_SSH_HOST_KEY_SHA256=" $2}'
 
 # 填入上面两项、管理员账号和密码、PostgreSQL 连接串

@@ -12,3 +12,14 @@ export async function* workspacePackages(selected) {
     yield { name: entry.name, path }
   }
 }
+
+// Check the installed development tree only, never the end user's Web Profile.
+if (import.meta.main) {
+  const nested = []
+  for await (const { name, path } of workspacePackages()) {
+    if ((await readdir(new URL(path, root))).includes('node_modules')) nested.push(name)
+  }
+  if (nested.length) throw new Error('Unexpected package-local node_modules: ' + nested.join(', ') +
+    '. Install dependencies from the plugins workspace root and keep test caches under .cache/.')
+  console.log('Workspace dependencies are centralized')
+}

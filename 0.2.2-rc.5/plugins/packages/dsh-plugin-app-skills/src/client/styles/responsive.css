@@ -1,0 +1,8 @@
+@media (pointer: coarse) {
+  .dsh-market :is(input[type='search'], .dsh-market-select-trigger) { font-size: 16px; }
+}
+@container (max-width: 460px) {
+  .dsh-market-toolbar, .dsh-market-scroll { --dsh-market-inset: 16px; }
+  .dsh-market-heading { column-gap: 16px; }
+  .dsh-market-toolbar-left { flex-basis: 100%; }
+}

@@ -3,6 +3,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Persistence } from './slots/persistence.js'
 import { AuthCore } from './services/account-store.js'
 import { authOrigin, type AuthConfig } from './config/runtime.js'
+import { allowedHttpOrigins } from './http/request.js'
 import type { AccountLifecycle } from '../contracts/identity.js'
 import { accountCommands, accountPermissions } from './services/accounts.js'
 import { mountIdentityControl } from './routes/control.js'
@@ -38,6 +39,8 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
   if (proxySecret !== undefined && !/^[a-zA-Z0-9_-]{32,256}$/.test(proxySecret)) {
     throw new Error('DSH_AUTH_PROXY_SECRET must contain 32 to 256 URL-safe characters')
   }
+  const httpOrigins = config.admission === 'native' && proxySecret === undefined
+    ? allowedHttpOrigins(process.env.DSH_WEB_ALLOWED_ORIGINS) : undefined
   if (config.admission !== 'native') authOrigin(config.publicOrigin)
   credentialRef(config.claimCodeRef)
   const enterprise = config.admission === 'native' || process.env.DSH_ENTERPRISE_WEB === '1'
@@ -86,7 +89,7 @@ export async function apply(ctx: Context, config: AuthConfig): Promise<void> {
       return () => { canManage = undefined }
     })
   })
-  service = new UserAuthentication(ctx, core, repository, config, proxySecret, id => canManage?.(id) === true)
+  service = new UserAuthentication(ctx, core, repository, config, proxySecret, id => canManage?.(id) === true, httpOrigins)
   ctx.effect(() => () => service!.close(), 'authentication: admitted Peers')
   await service.initialize()
   const lifecycle: AccountLifecycle = {

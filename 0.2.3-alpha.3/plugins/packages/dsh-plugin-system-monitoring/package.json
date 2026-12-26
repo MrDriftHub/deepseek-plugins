@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-system-monitoring",
-  "version": "0.2.3-alpha.3-0.1.42",
+  "version": "0.2.3-alpha.3-0.1.43",
   "description": "Monitor platform requests, global keyword matches, activity, token usage and service health.",
   "private": true,
   "type": "module",

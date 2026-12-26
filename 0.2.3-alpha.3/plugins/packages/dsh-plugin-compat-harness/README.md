@@ -22,7 +22,7 @@ Web 镜像构建时在官方源码副本运行 `scripts/apply-workspace-patch.sh
 
 | Cordis 条目 | 用途 | 验证方法 |
 |---|---|---|
-| `harness-patches-browser-compat` | 补齐旧 Chromium 的工作台启动语法、浏览器 API 和会话文件地址解析 | 在目标浏览器打开 Web 并进入会话，核对工作台加载、对话和文件预览。 |
+| `harness-patches-browser-compat` | 适配旧 Chromium 的工作台、浏览器 API、会话文件地址、PDF 预览和终端 | 在目标浏览器进入会话，核对工作台加载、文件预览及终端命令回显。 |
 | `harness-patches-style-compat` | 恢复旧浏览器中的工作区目录列表、输入区背景、页签渐隐、轮次预览和弹层定位 | 从「添加工作区」浏览目录。滚动长会话，打开输入区下方的统计和用量详情。打开长标题页签，悬停在会话轮次上，再打开通用菜单和模型选择器。启停后刷新生效。 |
 | `harness-patches-desktop-capabilities` | 向已登录的 Web 账号报告服务器桌面能力不可用 | 登录并打开带产物的会话，确认两条桌面探测返回空应用列表和不可用状态。 |
 | `harness-patches-html-relative-images` | 在右侧 HTML 预览中显示会话工作区的图片 | 打开含 `<img src="charts/monthly.png">` 的报告，启用后刷新可显示会话工作区中的图片，停用后刷新恢复官方预览。 |
@@ -35,7 +35,9 @@ Web 镜像构建时在官方源码副本运行 `scripts/apply-workspace-patch.sh
 
 通过 WebServer 的首页和静态资源扩展点，为无法解析类静态初始化块的浏览器加载兼容主脚本。兼容产物由当前镜像的官方 `index-BeE8uOOg.js` 生成，主脚本及浏览器 API 补丁随归档分发，部署时支持离线加载。升级 Harness 时核对新镜像的主脚本与浏览器实测结果。需要重新生成时，在插件目录执行 `node scripts/prepare-browser-compat.mjs /path/to/index-BeE8uOOg.js`，脚本会校验输入的构建指纹。
 
-首轮试验以 macOS ARM64 的 Chromium `92.0.4506.0` 为基线。Windows 10 生产浏览器、企业独立登录页和 Worker 等入口需独立验收。
+Chromium 92 的 PDF 预览脚本和内嵌 Worker 由 `scripts/build-pdf-compat.mjs` 在打包时一同转译。预览脚本沿用登录校验，先由 `clientModules.fetchBundle` 校验请求的官方资源。其他浏览器使用官方脚本。该补丁不经手 PDF 数据，不改变附件权限。验收时从普通聊天中的「渲染文档」打开 PDF，核对首页、末页及重新打开的结果。
+
+Chromium 92 的终端脚本由 `scripts/build-terminal-compat.mjs` 在打包时转译。脚本核对当前版本的官方 `client.terminal.js` 指纹，并将 xterm 的类静态初始化块转换为该内核可解析的语法。该浏览器通过 `plugins/terminal-chrome92/` 加载终端资源，避免命中已缓存的旧脚本。终端与 PDF 预览共用登录和资源版本校验，终端会话、SSH 连接和命令权限保持原样。验收时保留浏览器缓存，正常刷新页面，在工作区右侧新建终端，运行 `pwd` 并核实输出目录。
 
 ## 旧浏览器样式兼容
 

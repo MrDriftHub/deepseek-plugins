@@ -1,17 +1,17 @@
-import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { AttachmentError, isAttachmentError, type FileAttachmentRef, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { centralSessionDirectoryKey, type CentralSessionDirectory } from '../session/central-session-state.js'
 import { ordinaryService } from '../session/ordinary-session.js'
-import { attachmentInputDirectory, isAttachmentInputPath, isPathInside } from '../workspace/workspace-path-policy.js'
+import { isAttachmentInputPath, isPathInside } from '../workspace/workspace-path-policy.js'
 import type { AttachmentScope, AttachmentScopeService } from './attachment-scope.js'
+import { attachmentDirectory } from './attachment-path.js'
+import { captureUploadFailure } from './upload-audit.js'
 
 interface SessionFiles {
   read(path: string, digest: string, bytes: number, signal?: AbortSignal): AsyncIterable<Uint8Array>
   write(path: string, data: AsyncIterable<Uint8Array>, digest: string, bytes: number, signal?: AbortSignal): Promise<void>
-  verify(path: string, digest: string, bytes: number, signal?: AbortSignal): Promise<void>
 }
 
 interface AccountAccess {
@@ -25,11 +25,6 @@ interface AccountFiles {
 }
 
 type Ref = FileAttachmentRef | ImageAttachmentRef
-const beijing = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-})
-
 function unavailable(): never {
   throw new AttachmentError('The attachment session is unavailable.', 'ATTACHMENT_READ_FAILED')
 }
@@ -60,8 +55,8 @@ export class SessionFilesAccess {
   async use<T>(ref: Ref, signal: AbortSignal | undefined, writing: boolean, operation: (file: {
     data: () => AsyncIterable<Uint8Array>
     write: (source: AsyncIterable<Uint8Array>) => Promise<void>
-    forTools: (source: () => AsyncIterable<Uint8Array>) => Promise<string>
-  }) => Promise<T>, toolDirectory?: string): Promise<T> {
+    readonly path: string
+  }) => Promise<T>): Promise<T> {
     const scope = this.current()
     const { accountId, sessionId } = scope
     const bound = signal ? AbortSignal.any([signal, scope.signal]) : scope.signal
@@ -70,39 +65,27 @@ export class SessionFilesAccess {
     const owner = directory?.record(accountId, sessionId)
     const service = this.ctx.get('platform.accountFiles') as AccountFiles | undefined
     if (!owner || !service || isAttachmentInputPath(owner.cwd)) unavailable()
+    let stage = 'sessionPersistence.stat'
     try {
       bound.throwIfAborted()
       const { header } = await this.ctx.sessionPersistence.stat(SessionId(sessionId), { signal: bound }) ?? {}
       if (!header || header.id !== sessionId || header.origin !== undefined || header.cwd !== owner.cwd
         || !Number.isSafeInteger(header.createdAt) || header.createdAt < 0 || this.current() !== scope) unavailable()
-      const suffix = posix.join(attachmentInputDirectory, beijing.format(header.createdAt),
-        createHash('sha256').update(sessionId).digest('hex'), leaf)
+      const ordinary = owner.kind === 'ordinary'
+      if (ordinary && !ordinaryService(this.ctx)?.accepts(accountId, sessionId, owner.cwd)) unavailable()
+      // The header pins a private chat directory even after the daily working directory rotates.
+      const path = ordinary ? posix.join(owner.cwd, posix.basename(leaf))
+        : posix.join(attachmentDirectory(owner.cwd, sessionId, header.createdAt), leaf)
+      stage = 'platform.accountFiles.withFiles'
       const result = await service.withFiles(accountId, bound, async ({ home, sessionFiles, signal }) => {
-        const ordinary = owner.kind === 'ordinary'
         if (!posix.isAbsolute(owner.cwd) || posix.normalize(owner.cwd) !== owner.cwd || !isPathInside(home, owner.cwd)
           || !sessionFiles || this.current() !== scope) unavailable()
-        // Ordinary chats rotate their scratch directory daily. Keep their originals in the account home.
-        const path = posix.join(ordinary ? home : owner.cwd, suffix)
-        let executionPath = path
-        if (ordinary && toolDirectory !== undefined) {
-          if (!ordinaryService(this.ctx)?.accepts(accountId, sessionId, toolDirectory)
-            || !isPathInside(home, toolDirectory)) unavailable()
-          executionPath = posix.join(toolDirectory, suffix)
-        }
         return operation({
+          path,
           data: () => sessionFiles.read(path, digest, ref.bytes, signal),
-          write: source => sessionFiles.write(path, source, digest, ref.bytes, signal),
-          async forTools(source) {
-            if (executionPath === path) return path
-            // Ordinary chat tools are confined to the currently authorized daily directory.
-            try {
-              await sessionFiles.verify(executionPath, digest, ref.bytes, signal)
-            } catch (error) {
-              const code = (error as { code?: string })?.code
-              if (code !== 'SESSION_FILE_MISSING' && code !== 'SESSION_FILE_CORRUPT') throw error
-              await sessionFiles.write(executionPath, source(), digest, ref.bytes, signal)
-            }
-            return executionPath
+          write: source => {
+            stage = 'sessionFiles.write'
+            return sessionFiles.write(path, source, digest, ref.bytes, signal)
           },
         })
       })
@@ -110,6 +93,7 @@ export class SessionFilesAccess {
       return result
     } catch (error) {
       bound.throwIfAborted()
+      if (writing) captureUploadFailure(scope, stage, error)
       if (isAttachmentError(error)) throw error
       const code = (error as { code?: string })?.code
       if (!writing && code === 'SESSION_FILE_MISSING') throw new AttachmentError('Attachment not found.', 'ATTACHMENT_NOT_FOUND')

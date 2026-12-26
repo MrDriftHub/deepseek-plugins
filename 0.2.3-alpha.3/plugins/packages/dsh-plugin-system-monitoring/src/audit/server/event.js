@@ -8,7 +8,7 @@ const actions = {
   'ssh.connection.closed':'SSH 连接意外断开','schedule.restore':'恢复自动化任务',
   'auth.claim':'领取账号', 'access.read':'读取用户管理信息', 'access.request':'用户管理请求',
   'session.create':'创建会话', 'session.reuse':'复用会话', 'session.rename':'重命名会话',
-  'session.prompt':'提交问题', 'schedule.run':'执行自动化任务',
+  'session.prompt':'提交问题', 'session.attachment.upload':'上传会话附件', 'schedule.run':'执行自动化任务',
   'monitoring.audit.trace':'查看本轮问答', 'monitoring.audit.traceDownload':'下载本轮问答',
   'database.chart.render':'生成图表',
   'agent.subagent.start':'启动子智能体','agent.subagent.end':'子智能体结束',
@@ -75,7 +75,7 @@ const actions = {
 
 function category(action) {
   if (/^database\.(query|schema|preview|chart|connection\.test)/.test(action)) return 'database'
-  if (/^agent\.|^session\.prompt$|^prompt\.(enhance|suggest)$|^memory\.(recall|extract|compact)$|^skills\.use$/.test(action)) return 'conversation'
+  if (/^agent\.|^session\.(prompt|attachment\.upload)$|^prompt\.(enhance|suggest)$|^memory\.(recall|extract|compact)$|^skills\.use$/.test(action)) return 'conversation'
   if (/^server\./.test(action)) return 'server'
   if (/^(auth|account)\./.test(action)) return 'identity'
   if (/^(access|org|role)\./.test(action)) return 'access'
@@ -91,7 +91,7 @@ const routes = [
   '/auth/manage/v1','/api/user-management','/api/ui-request-diagnostics','/api/ui-rag','/api/ui-skills',
   '/api/monitoring/audit','/api/monitoring/trajectory','/system/api/models/v1','/api/ui-rag-eval','/skills-market/v1',
   '/plugins/dsh-db/query','/plugins/dsh-db/connections','/plugins/dsh-db','/plugins/prompt','/plugins/memory/v1','/plugins/ui-chat/v1',
-  '/session-deletion/v1',
+  '/session-deletion/v1','/api/session/uploadFileBinary',
   '/auth','/api','/plugins','/system',
 ]
 

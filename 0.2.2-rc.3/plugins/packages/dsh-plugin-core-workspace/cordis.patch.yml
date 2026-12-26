@@ -1,0 +1,70 @@
+- id: workspace-controller
+  isolate: { typert: true, workspaceController: true }
+- id: session-controller
+  isolate: { typert: true, sessionController: true }
+- id: workspace-files
+  isolate: { typert: true, workspaceFiles: true }
+- id: office-kit
+  isolate: { officeKit: account-office-engine }
+- id: directory-picker
+  disabled: true
+- id: fs-sandbox
+  disabled: true
+- id: attachment-local
+  disabled: true
+- id: sandbox
+  disabled: true
+- id: subprocess
+  disabled: true
+- id: bash-sandbox
+  disabled: true
+- id: pwsh-sandbox
+  disabled: true
+- id: schedule
+  disabled: true
+- id: session-projection-cache
+  disabled: !!js "process.env.DSH_SESSION_DELETION_ENABLED?.trim() === 'true'"
+- id: preset-cordis
+  disabled: true
+# Enterprise browsers use the platform plugin manager. The Creator client
+# modules would otherwise query a process-wide development registry at startup.
+- id: cordis-client-runner
+  disabled: true
+- id: ui-cordis
+  disabled: true
+- insert:
+    - id: account-directory-picker-ui
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+    - id: account-approvals
+      name: 'dsh-plugin-core-workspace'
+    - id: account-session-state
+      name: 'dsh-plugin-core-workspace/central-session-state'
+    - id: account-session-projection-cache
+      name: 'dsh-plugin-core-workspace/session-projection-retirement'
+      disabled: !!js "process.env.DSH_SESSION_DELETION_ENABLED?.trim() !== 'true'"
+      config:
+        writeEveryEvents: 200
+        writeIntervalMs: 5000
+    - id: account-execution
+      name: 'dsh-plugin-core-workspace/central-execution'
+      config:
+        officialProviders: true
+    - id: account-workspaces
+      name: 'dsh-plugin-core-workspace/central-workspace-controller'
+    - id: account-sessions
+      name: 'dsh-plugin-core-workspace/central-session-controller'
+      config:
+        sessionDeletion: !!js "process.env.DSH_SESSION_DELETION_ENABLED?.trim() === 'true'"
+    - id: account-workspace-files
+      name: 'dsh-plugin-core-workspace/account-workspace-files'
+    - id: account-office-preview-engine
+      name: 'dsh-plugin-core-workspace/office-preview-engine'
+      isolate: { officeKit: account-office-engine }
+    - id: account-office-preview
+      name: 'dsh-plugin-core-workspace/account-office-preview'
+    - id: account-attachments
+      name: 'dsh-plugin-core-workspace/attachment-scope'
+    - id: account-schedule
+      name: 'dsh-plugin-core-workspace/central-schedule'
+    - id: account-lifecycle
+      name: 'dsh-plugin-core-workspace/account-lifecycle'

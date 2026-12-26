@@ -54,7 +54,11 @@ ctx.inject(['authentication.providers'], active => {
 
 ## 企业部署管理员
 
-Web 允许本机回环地址直连。其他地址应由 HTTPS 网关覆盖 `X-Forwarded-Proto` 和 `X-DSH-Ingress-Key`，密钥与 `DSH_AUTH_PROXY_SECRET` 一致。`DSH_AUTH_REGISTRATION_ENABLED=false` 关闭公开注册。
+Web 默认允许本机回环地址通过 HTTP 直连。`DSH_AUTH_REGISTRATION_ENABLED=false` 关闭公开注册。
+
+- 可信内网使用 HTTP 负载均衡时，在 Web 的 `conf/.env` 中留空 `DSH_WEB_AUTHORITY`，设置 `DSH_WEB_ALLOWED_ORIGINS=http://chat.example.com:8080` 后重启 Web。填写浏览器实际使用的地址，多个用英文逗号分隔。禁止通配符、路径和查询参数。负载均衡须保留原始 `Host`（含非默认端口），后端仍使用容器端口 3080。
+- HTTP 会明文传输密码和会话，因此只应在受控网络使用，并限制后端仅允许可信入口访问。这里校验访问地址，客户端身份仍由登录会话确定。即使两个地址都在名单内，也不接受它们之间的跨源操作。
+- 优先使用 HTTPS 网关。网关覆盖 `X-Forwarded-Proto` 和 `X-DSH-Ingress-Key`，密钥与 `DSH_AUTH_PROXY_SECRET` 一致。此模式忽略 HTTP 地址列表。
 
 企业 Web 使用 `DSH_AUTH_DEPLOYMENT_ADMIN_ID` 指定固定 UUID。每次启动读取 `DSH_AUTH_BOOTSTRAP_USERNAME` 和 `DSH_AUTH_BOOTSTRAP_PASSWORD`。部署管理员、口令派生值和登录会话保存在认证进程内存中。修改这组配置后，重启服务应用新凭据并重新登录。
 
@@ -106,7 +110,7 @@ Host 消费者通过 `userAuth.authorizeSession(sessionId, capability)` 或可�
 
 密码使用随机盐 scrypt，数据库只保存派生值；浏览器不透明 Cookie 为 HttpOnly、SameSite=Strict，HTTPS 带 Secure 和 `__Host-`。会话只保存令牌 SHA-256，公开 HTTP 正文不返回密码、哈希或浏览器令牌。Native 的 PKCE/一次性设备批准与浏览器会话交换保留，每个授权入口及异步持久化后都重新检查业务能力。
 
-配置由导出的 `Config` 校验，数据库连接与凭据归对应供应商和凭据服务。`bootstrapUsernameRef`、`bootstrapPasswordRef` 默认仅为上述环境引用名；实际值不写入插件 patch、交付归档或日志。非回环部署要求 HTTPS；任意转发协议和 IP 头均不作为身份依据。
+配置由导出的 `Config` 校验，数据库连接与凭据归对应供应商和凭据服务。`bootstrapUsernameRef`、`bootstrapPasswordRef` 默认仅为上述环境引用名；实际值不写入插件 patch、交付归档或日志。转发协议和客户端 IP 头均不作为身份依据。
 
 ## 验证与限制
 

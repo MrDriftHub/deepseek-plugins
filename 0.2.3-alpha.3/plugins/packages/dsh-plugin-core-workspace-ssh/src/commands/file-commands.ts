@@ -54,6 +54,18 @@ function command(...lines: string[]) {
   ].join('\n')
 }
 
+export const releaseOffice = directories + command(
+  'import re, fcntl',
+  'home, version = sys.argv[2:]',
+  'parent, name = os.path.split(path)',
+  'if not path.startswith(home + "/") or not re.fullmatch(r"[.]dsh-office-[0-9a-f-]{36}[.][a-z0-9]+", name): sys.exit(72)',
+  'fd = open_directory(parent)',
+  'fcntl.flock(fd, fcntl.LOCK_EX)',
+  'pinned(fd, parent)',
+  'entry = info(name, fd)',
+  'if entry and entry["type"] == "file" and entry["version"] == version: os.unlink(name, dir_fd=fd)',
+)
+
 export const ensureRoot = command(
   'if not os.path.exists(path):',
   '    parent = os.path.dirname(path)',

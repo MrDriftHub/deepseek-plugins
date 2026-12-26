@@ -1,5 +1,0 @@
-- insert:
-    - id: chart-image
-      name: dsh-plugin-chart-image
-      config:
-        outputDir: .cache/charts

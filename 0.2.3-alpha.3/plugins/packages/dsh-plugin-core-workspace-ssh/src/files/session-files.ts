@@ -10,6 +10,7 @@ import { EnvironmentError } from '../types.js'
 const instant = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u
 const hash = /^[a-f0-9]{64}$/u
 const leaf = /^([a-f0-9]{64})(?:\.[a-z0-9]{1,12})?$/u
+const chatId = /^session-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u
 const chunkSize = 128 * 1024
 
 function denied(): never {
@@ -22,13 +23,19 @@ function failed() {
   return new EnvironmentError('SESSION_FILE_TRANSFER', 'Could not transfer the session file over SSH')
 }
 
-function validate(path: string, digest: string, bytes: number) {
-  const parts = path.split('/')
-  const [marker, time, session, kind, name] = parts.slice(-5)
+function validate(home: string, path: string, digest: string, bytes: number) {
+  const parts = path.slice(home.length + 1).split('/')
+  if (!path.startsWith(home + '/') || typeof digest !== 'string' || !hash.test(digest)
+    || leaf.exec(parts.at(-1)!)?.[1] !== digest || !Number.isSafeInteger(bytes) || bytes < 0) denied()
+  if (parts[0] === '.tmp' && (parts.length === 4 || chatId.test(parts[2]))) {
+    if (parts.length !== 4 || !chatId.test(parts[2]) || !/^\d{4}-\d{2}-\d{2}$/u.test(parts[1])) denied()
+    const day = new Date(parts[1] + 'T00:00:00.000Z')
+    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== parts[1]) denied()
+    return
+  }
+  const [marker, time, session, kind] = parts.slice(-5)
   if (marker !== '.session' || parts.indexOf(marker) !== parts.length - 5 || !instant.test(time)
-    || !hash.test(session) || (kind !== 'files' && kind !== 'images')
-    || typeof digest !== 'string' || !hash.test(digest) || leaf.exec(name)?.[1] !== digest
-    || !Number.isSafeInteger(bytes) || bytes < 0) denied()
+    || !hash.test(session) || (kind !== 'files' && kind !== 'images')) denied()
   // Check calendar validity without translating the directory to local time.
   const iso = time.replace(' ', 'T') + '.000Z'
   const parsed = new Date(iso)
@@ -54,7 +61,7 @@ async function* payload(data: AsyncIterable<Uint8Array>, bytes: number, signal: 
 export function createSessionFiles(scope: SshExecutionScope, active: AbortSignal,
   confined: (root: string, path: string) => string) {
   function start(op: 'read' | 'write' | 'verify', path: string, digest: string, bytes: number, requested?: AbortSignal) {
-    validate(confined(scope.home, path), digest, bytes)
+    validate(scope.home, confined(scope.home, path), digest, bytes)
     const caller = requested ? AbortSignal.any([active, requested]) : active
     const signal = AbortSignal.any([caller, AbortSignal.timeout(120_000)])
     function check() {

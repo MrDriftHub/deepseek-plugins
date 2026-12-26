@@ -14,6 +14,10 @@ export const managedAccountsLock = [
   'umask 077',
   'exec 9<>"$lock_file"',
   '/usr/bin/flock -x 9',
+  // Debian images with durable identities own allocation and retirement.
+  // External execution hosts keep their native account database.
+  'manager=/usr/local/sbin/dsh-accounts',
+  'if [ ! -e "$manager" ] && [ ! -e /var/lib/dsh/accounts/identities.json ]; then manager=; fi',
 ] as const
 
 /** The staging tree and durable UUID markers live on the managed home filesystem. */

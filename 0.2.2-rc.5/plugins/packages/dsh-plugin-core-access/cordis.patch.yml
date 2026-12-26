@@ -1,0 +1,4 @@
+- insert:
+    - id: core-access
+      name: dsh-plugin-core-access
+      config: {}

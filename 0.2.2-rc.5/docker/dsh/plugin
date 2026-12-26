@@ -1,0 +1,30 @@
+# source 指定下方插件的来源。本地路径以 docker/ 为基准。
+# 每行填写 package.json 的 name。只为列出的插件生成运行目录。
+source=plugins
+# source=https://github.com/MrDriftHub/deepseek-plugins/tree/main/0.2.2-rc.5/docker/plugins
+
+# 存储、账号和运行环境
+dsh-plugin-core-postgres
+dsh-plugin-core-models
+dsh-plugin-core-authentication
+dsh-plugin-core-gateway
+dsh-plugin-core-identity
+dsh-plugin-core-access
+dsh-plugin-core-workspace
+# 需要执行任务时保留此行。注释后仅可读取已有会话。
+dsh-plugin-core-workspace-ssh
+
+# Web 功能
+dsh-plugin-app-skills
+dsh-plugin-tool-chart
+dsh-plugin-tool-database
+dsh-plugin-app-session-archive
+dsh-plugin-compat-harness
+dsh-plugin-theme-yujun
+dsh-plugin-app-memory
+dsh-plugin-app-chat
+dsh-plugin-app-rag
+dsh-plugin-app-rag-evaluation
+dsh-plugin-system-monitoring
+dsh-plugin-core-user
+dsh-plugin-app-prompt

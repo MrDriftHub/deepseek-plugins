@@ -1,0 +1,6 @@
+# Keep deployment credentials and live Web profiles out of the build context.
+docker/dsh/volumes/
+**/node_modules/
+**/.cache/
+**/.pnpm-store/
+docker/.dsh-images/

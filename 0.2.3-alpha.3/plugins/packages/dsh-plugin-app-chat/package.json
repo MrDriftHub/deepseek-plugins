@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-app-chat",
-  "version": "0.2.3-alpha.3-0.2.25",
+  "version": "0.2.3-alpha.3-0.2.26",
   "description": "Start native account conversations without selecting a project.",
   "type": "module",
   "license": "MIT",

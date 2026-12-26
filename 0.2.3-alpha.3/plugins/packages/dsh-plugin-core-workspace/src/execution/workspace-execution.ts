@@ -60,6 +60,7 @@ export async function openAccountScope(provider: Pick<WorkspaceExecution, 'openS
 }
 
 export interface FileOperations {
+  releaseOffice(home: string, file: string, version: string): string[]
   read(home: string, path: string, start: string, length: string): string[]
   createChild(home: string, directory: string, name: string): string[]
   search(search: WorkspaceSearchExecutable, spec: SubprocessSpawnSpec): SubprocessSpawnSpec

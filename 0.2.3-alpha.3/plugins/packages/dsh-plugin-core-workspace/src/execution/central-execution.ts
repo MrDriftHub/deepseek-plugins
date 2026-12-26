@@ -11,6 +11,8 @@ import z from '@deepseek-ai/schemastery'
 import { AccountFileSystem, mountExecutionAdapters, providerForScope, type OrdinaryToolFiles } from './execution-adapter.js'
 import { openAccountScope, type ExecutionScope, type WorkspaceExecution } from './workspace-execution.js'
 import type { SessionOwnership } from '../session/central-session-state.js'
+import { chatInputsFor } from '../attachments/execution-attachments.js'
+import { withOfficeOutput } from '../files/office-output.js'
 import { ordinaryService } from '../session/ordinary-session.js'
 import { assertAccountId } from '../account/policy.js'
 import { EnvironmentError } from '../types.js'
@@ -294,6 +296,13 @@ class UserExecution implements UserExecutionService {
         : next()
     }
     const binding = this.requireBinding(exec.agent)
+    const run = (exec.name === 'document_convert' || exec.name === 'document_recalculate') && exec.definition?.name === exec.name
+      ? () => withOfficeOutput(binding.agent, binding.root?.agent ?? binding.agent, binding.scope, exec.name, exec.signal, () => {
+        if (this.requireBinding(binding.agent) !== binding) {
+          throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'Office execution binding changed')
+        }
+      }, next)
+      : next
     if (outer?.files !== undefined || ordinaryBinding(binding)) {
       const { agent, scope } = binding
       const { accountId } = requireReadyScope(scope)
@@ -303,15 +312,15 @@ class UserExecution implements UserExecutionService {
         || posix.normalize(root) !== root || (outer?.files && outer.files.root !== root)) {
         throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', '普通对话的文件目录暂不可用。')
       }
-      const files = { root, signal: exec.signal }
+      const files = { root, signal: exec.signal, inputs: chatInputsFor(agent) }
       if (exec.name === 'skill' && exec.definition?.name === 'skill') {
         return this.dispatchSkill(binding, files, exec.arguments, next)
       }
-      return this.current.run({ binding, files }, next)
+      return this.current.run({ binding, files }, run)
     }
     const args = exec.arguments as { workdir?: unknown } | undefined | null
     const workdir = this.adapterMode !== undefined && process.platform === 'win32' && exec.name === 'bash' ? args?.workdir : undefined
-    return this.current.run({ binding, ...(typeof workdir === 'string' ? { bash: { workdir } } : {}) }, next)
+    return this.current.run({ binding, ...(typeof workdir === 'string' ? { bash: { workdir } } : {}) }, run)
   }
 
   private async dispatchSkill<T>(binding: AgentExecution, files: OrdinaryToolFiles, args: unknown, next: () => Promise<T>): Promise<T> {

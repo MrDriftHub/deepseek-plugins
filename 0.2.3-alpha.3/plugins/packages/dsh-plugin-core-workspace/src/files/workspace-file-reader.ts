@@ -4,7 +4,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import { providerForScope } from '../execution/execution-adapter.js'
 import type { WorkspaceFileRequest } from './workspace-file-backend.js'
-import { isAttachmentInputPath, isPathInside } from '../workspace/workspace-path-policy.js'
+import { isAttachmentInputPath, isChatSessionPath, isPathInside } from '../workspace/workspace-path-policy.js'
 const readerTimeoutMs = 60_000
 const cleanupTimeoutMs = 2_000
 
@@ -13,7 +13,8 @@ export async function* readWorkspaceFile(
   caller?: AbortSignal,
 ): AsyncIterable<Buffer> {
   const home = request.ordinaryRoot ? request.ordinaryRoot(path) : request.execution.home
-  if (!home || !isPathInside(home, path) || path === home || isAttachmentInputPath(path)) {
+  if (!home || !isPathInside(home, path) || path === home || (!request.ordinaryRoot && isChatSessionPath(home, path))
+    || (isAttachmentInputPath(path) && request.inputs.get(path) !== path)) {
     throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
   }
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(readerTimeoutMs), ...caller === undefined ? [] : [caller]])

@@ -1,0 +1,27 @@
+# Do not bind the public listener before the account carrier exists.
+- id: webserver
+  inject: [webStartup, authNativeCarrier]
+  isolate: { webServer: account-web-carrier }
+# Authentication and monitoring register routes on the listener first.
+- id: web-runtime
+  inject: [webStartup, access.authorize, platform.sessionOwnership, monitoring.events]
+- id: connection
+  isolate: { connection: account-carrier, connection.authentication: true, webServer: true }
+# The owner-only plugin manager must not run inside a shared account session.
+- id: ui-plugin-manager
+  disabled: true
+- id: entry-customization
+  disabled: true
+- insert:
+    - id: account-web-carrier
+      name: 'dsh-plugin-core-gateway/native-web-carrier'
+      isolate: { webServer: account-web-carrier }
+    - id: account-webserver
+      name: 'dsh-plugin-core-gateway/native-webserver'
+    - id: account-carrier
+      name: 'dsh-plugin-core-gateway/native-carrier'
+      isolate: { connection: account-carrier, webServer: true }
+    - id: account-connection
+      name: 'dsh-plugin-core-gateway/native-connection'
+    - id: account-workspace-access
+      name: 'dsh-plugin-core-gateway/native-access'

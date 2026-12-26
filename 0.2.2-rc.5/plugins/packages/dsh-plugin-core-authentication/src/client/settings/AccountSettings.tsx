@@ -1,0 +1,251 @@
+﻿import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
+import { IconUserOutlineMedium, IconWarningOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { AccountProfile, AccountSource } from '../services/account-profile.ts'
+import type { AccountKey, NS } from '../locales/account.ts'
+import { NEW_PASSWORD_PATTERN } from '../../contracts/password-policy.ts'
+import css from './account-settings.css?inline'
+
+export type AccountSettingsInjected = { hooks: { account: AccountSource }; openLogin(url: string): void }
+type LauncherProps = SettingsButtonProps & InjectFace<AccountSettingsInjected>
+type SettingsButtonProps = Pick<PropsRuntime<'settings.launcher'>, 'wide' | 'settingsOpen' | 'settingsShortcut' | 'openSettings'> & PropsLocale<typeof NS>
+type SignOutInjected = { openLogin(url: string): void }
+export type MemberSettingsInjected = {
+  account: AccountSource
+  view: SnapshotStore<boolean>
+  shortcuts: Shortcuts['catalog']
+  openLogin(url: string): void
+}
+const SIGN_OUT_TIMEOUT_MS = 8000
+
+export function SettingsButton({ wide, settingsOpen, settingsShortcut, openSettings, t }: SettingsButtonProps) {
+  const label = t('settings')
+  return <>
+    <style>{css}</style>
+    <button type="button" className="dsh-account-settings-trigger" data-compact={!wide}
+      aria-label={label} aria-haspopup="dialog" aria-expanded={settingsOpen} aria-keyshortcuts={settingsShortcut?.aria}
+      onClick={() => openSettings()}>
+      <IconUserOutlineMedium size={16} aria-hidden="true" />
+      {wide && <span>{label}</span>}
+    </button>
+  </>
+}
+
+export function MemberSettings({ wide, t, account, view, shortcuts, openLogin }:
+  PropsRuntime<'sidebar.settings'> & PropsLocale<typeof NS> & MemberSettingsInjected) {
+  const open = useSyncExternalStore(view.subscribe, view.getSnapshot)
+  const profile = useSyncExternalStore(account.subscribe, account.getSnapshot)
+  const catalog = useSyncExternalStore(shortcuts.subscribe, shortcuts.getSnapshot)
+  const shortcut = catalog.find(entry => entry.id === 'settings.open')
+  return <>
+    <SettingsButton wide={wide} settingsOpen={open} openSettings={() => view.set(true)} t={t}
+      settingsShortcut={shortcut?.keys.length ? { keys: shortcut.keys, aria: shortcut.aria } : undefined} />
+    <PersonalCenter open={open} profile={profile} openLogin={openLogin} t={t} close={() => view.set(false)} />
+  </>
+}
+
+export function PersonalCenterLauncher({ wide, settingsOpen, useAccount, openLogin, t }: LauncherProps) {
+  const [open, setOpen] = useState(false)
+  const profile = useAccount(current => current)
+  useEffect(() => { if (settingsOpen) setOpen(false) }, [settingsOpen])
+  return <>
+    <SettingsButton wide={wide} settingsOpen={open} openSettings={() => setOpen(true)} t={t} />
+    <PersonalCenter open={open} profile={profile} openLogin={openLogin} t={t} close={() => setOpen(false)} />
+  </>
+}
+
+function PersonalCenter({ open, profile, openLogin, close, t }: PropsLocale<typeof NS> & SignOutInjected & {
+  open: boolean; profile: AccountProfile | undefined; close(): void
+}) {
+  return <Modal open={open} title={t('settings')} closeLabel={t('close')} shortcutModal="settings" onClose={close}>
+    <div className="dsh-personal-center">
+      {profile && <dl>
+        <div><dt>{t('displayName')}</dt><dd>{profile.displayName}</dd></div>
+        <div><dt>{t('username')}</dt><dd>{profile.username}</dd></div>
+        <div><dt>{t('role')}</dt><dd>{t(profile.role)}</dd></div>
+      </dl>}
+      <div className="dsh-account-actions">
+        {profile && !profile.passwordManagedByDeployment && <PasswordAction profile={profile} openLogin={openLogin} t={t} />}
+        <SignOutAction openLogin={openLogin} t={t} />
+      </div>
+    </div>
+  </Modal>
+}
+
+function loginDestination(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  try {
+    const url = value === '/auth/login' ? new URL(value, window.location.origin) : new URL(value)
+    if ((url.protocol === 'https:' || (url.protocol === 'http:' && window.location.protocol === 'http:')) && url.pathname === '/auth/login'
+      && !url.username && !url.password && !url.search && !url.hash) return url.href
+  } catch {
+    // An invalid destination cannot open a login document.
+  }
+  return undefined
+}
+
+function failureMessage(code: unknown, status: number): AccountKey {
+  if (code === 'INVALID_CREDENTIALS') return 'incorrectCurrentPassword'
+  if (code === 'WEAK_PASSWORD') return 'weakPassword'
+  if (status === 401 || status === 403) return 'expired'
+  if (status === 429) return 'passwordRateLimited'
+  return 'actionFailed'
+}
+
+function SignOutAction({ openLogin, t }: PropsLocale<typeof NS> & SignOutInjected) {
+  const pending = useRef(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function signOut(): Promise<void> {
+    if (pending.current) return
+    pending.current = true
+    setSigningOut(true)
+    setFailed(false)
+    try {
+      // Revocation can remove the action before its HTTP response arrives.
+      const response = await fetch('/auth/profile/v1/logout', {
+        method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS),
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: '{}',
+      })
+      const value = await response.json()
+      const loginUrl = response.ok && value?.ok === true ? loginDestination(value.loginUrl) : undefined
+      if (loginUrl === undefined) { setFailed(true); return }
+      openLogin(loginUrl + '#signed-out')
+    } catch {
+      setFailed(true)
+    } finally {
+      pending.current = false
+      setSigningOut(false)
+    }
+  }
+
+  const label = t(signingOut ? 'signingOut' : 'signOut')
+  return <>
+    <button type="button" disabled={signingOut} aria-busy={signingOut} onClick={() => void signOut()}>{label}</button>
+    {failed && <Toast text={t('signOutFailed')} icon={<IconWarningOutlineRegular />} onDone={() => setFailed(false)} />}
+  </>
+}
+
+function AccountDialog({ title, trigger, busy, cancel, children }: {
+  title: string; trigger: HTMLButtonElement; busy: boolean; cancel(): void; children: ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  useLayoutEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    element.showModal()
+    element.querySelector<HTMLElement>('[data-account-autofocus]')?.focus()
+    return () => {
+      element.querySelector('form')?.reset()
+      if (element.open) element.close()
+      if (trigger.isConnected) trigger.focus()
+    }
+  }, [trigger])
+  return <dialog ref={dialog} className="dsh-account-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}
+    onKeyDown={event => { if (event.key === 'Escape' || event.key === 'Tab') event.stopPropagation() }}
+    onCancel={event => { event.preventDefault(); if (!busy) cancel() }}>
+    <h2 id={titleId}>{title}</h2>
+    {children}
+  </dialog>
+}
+
+function PasswordAction({ profile, openLogin, t: translate }: PropsLocale<typeof NS> & {
+  profile: AccountProfile | undefined
+  openLogin(url: string): void
+}) {
+  const request = useRef<AbortController | undefined>(undefined)
+  const [dialog, setDialog] = useState<HTMLButtonElement>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => { if (!profile) setDialog(undefined) }, [profile])
+
+  function openPassword(trigger: HTMLButtonElement): void {
+    if (request.current) return
+    setError(undefined)
+    setDialog(trigger)
+  }
+
+  function closePassword(): void {
+    setError(undefined)
+    setDialog(undefined)
+  }
+
+  function showFailure(key: AccountKey): void {
+    setError(translate(key))
+  }
+
+  async function submitPassword(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (request.current || !profile) return
+    const form = event.currentTarget
+    const invalid = form.querySelector<HTMLInputElement>('input:invalid')
+    if (invalid) {
+      const label = invalid.labels?.[0]?.textContent?.trim()
+      if (invalid.validity.valueMissing && label) setError(translate('requiredField', { field: label }))
+      else showFailure('weakPassword')
+      invalid.focus()
+      return
+    }
+    const values = new FormData(form)
+    const currentPassword = values.get('currentPassword'), newPassword = values.get('newPassword')
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') return
+    if (newPassword !== values.get('confirmPassword')) {
+      showFailure('passwordMismatch')
+      form.querySelector<HTMLInputElement>('[name="confirmPassword"]')?.focus()
+      return
+    }
+    const pending = request.current = new AbortController()
+    setBusy(true)
+    setError(undefined)
+    try {
+      const response = await fetch('/auth/profile/v1/password', {
+        method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: pending.signal,
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      })
+      const value = await response.json().catch(() => undefined)
+      if (pending.signal.aborted) return
+      if (!response.ok) { showFailure(failureMessage(value?.error?.code, response.status)); return }
+      const loginUrl = value?.ok === true ? loginDestination(value.loginUrl) : undefined
+      if (!loginUrl) { showFailure('actionFailed'); return }
+      form.reset()
+      openLogin(loginUrl)
+    } catch {
+      if (!pending.signal.aborted) showFailure('actionFailed')
+    } finally {
+      if (pending.signal.aborted) form.reset()
+      request.current = undefined
+      if (!pending.signal.aborted) setBusy(false)
+    }
+  }
+
+  if (!profile || profile.passwordManagedByDeployment) return null
+  return <>
+    <button type="button" aria-haspopup="dialog"
+      onClick={event => openPassword(event.currentTarget)}>{translate('changePassword')}</button>
+    {dialog && <AccountDialog title={translate('changePassword')}
+      trigger={dialog} busy={busy} cancel={closePassword}>
+      {error && <p className="dsh-account-error" role="alert">{error}</p>}
+      <form noValidate onSubmit={event => void submitPassword(event)} aria-busy={busy}>
+        <fieldset disabled={busy}>
+          <div className="dsh-account-password-fields">
+            <label>{translate('currentPassword')}<input data-account-autofocus="" name="currentPassword" type="password" autoComplete="current-password" required /></label>
+            <label>{translate('newPassword')}<input name="newPassword" type="password" autoComplete="new-password" placeholder={translate('passwordLength')} pattern={NEW_PASSWORD_PATTERN} required /></label>
+            <label>{translate('confirmPassword')}<input name="confirmPassword" type="password" autoComplete="new-password" pattern={NEW_PASSWORD_PATTERN} required /></label>
+          </div>
+          <div className="dsh-account-dialog-actions">
+            <button type="button" onClick={closePassword}>{translate('cancel')}</button>
+            <button type="submit" className="dsh-account-primary">{translate(busy ? 'saving' : 'save')}</button>
+          </div>
+        </fieldset>
+      </form>
+    </AccountDialog>}
+  </>
+}

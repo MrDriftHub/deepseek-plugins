@@ -14,7 +14,7 @@ export interface ExecutionAccount {
 
 /** All providers share the SSH identity of this account scope. */
 export interface SshExecutionProviders {
-  readonly ssh: Plugin<{ readonly username: string; readonly workspace: string }>
+  readonly ssh: Plugin<{ readonly username: string; readonly workspace: string; readonly accountHome?: string }>
   readonly fs: Plugin
   readonly subprocess: Plugin
   readonly sandbox: Plugin
@@ -85,7 +85,7 @@ async function openExecutionScope(
   const fiber = scope.plugin(async active => {
     for (const key of serviceKeys) {
       const mounted = key === 'ssh'
-        ? active.plugin(providers.ssh, { username: identity.username, workspace })
+        ? active.plugin(providers.ssh, { username: identity.username, workspace, ...(identity.workload ? { accountHome: home } : {}) })
         : active.plugin(providers[key])
       await mounted.await()
       if (active.get(key) === undefined) {

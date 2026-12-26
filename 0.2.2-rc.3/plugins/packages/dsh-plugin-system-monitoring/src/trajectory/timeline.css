@@ -1,0 +1,28 @@
+.rd-trace-timeline {
+  display:grid; grid-template-columns:44px minmax(0,1fr); height:50px; flex:none;
+  background:var(--layer); border-bottom:1px solid var(--line); user-select:none
+}
+.rd-trace-lanes {
+  display:grid; grid-template-rows:repeat(3,14px); padding:4px 3px 0 0; text-align:right;
+  border-right:1px solid var(--line); font-size:10px; line-height:14px; color:var(--sub)
+}
+.rd-trace-empty-axis { align-self:center; text-align:center; font-size:12px; color:var(--sub) }
+.rd-trace-track { position:relative; cursor:crosshair; touch-action:none; overflow:hidden }
+.rd-trace-track:focus-visible { outline:1px solid var(--accent); outline-offset:-1px }
+.rd-trace-segment,.rd-trace-extent { position:absolute; top:0; bottom:0 }
+.rd-trace-segment { color:var(--sub) }
+.rd-trace-segment[data-boundary] { box-shadow:inset 1px 0 var(--line) }
+.rd-trace-segment[data-kind=user] { color:var(--accent) }
+.rd-trace-segment[data-kind=context] { color:var(--green) }
+.rd-trace-segment[data-kind=message] { color:var(--purple) }
+.rd-trace-segment[data-kind=tool],.rd-trace-segment[data-kind=subtool] { color:var(--amber) }
+.rd-trace-segment[data-failed] { color:var(--dsw-alias-state-error-primary,#d04139) }
+.rd-trace-segment>span {
+  position:absolute; left:min(1px,8%); right:min(1px,8%); height:8px; min-width:1px;
+  background:currentColor; border-radius:1px; opacity:.8; pointer-events:none
+}
+.rd-trace-segment[data-outside] { opacity:.24 }
+.rd-trace-segment:hover,.rd-trace-segment[data-active] { background:var(--soft); z-index:1 }
+.rd-trace-segment:hover>span,.rd-trace-segment[data-active]>span { opacity:1; box-shadow:0 0 0 1px currentColor }
+.rd-trace-extent { box-shadow:inset 0 0 0 1px var(--accent); pointer-events:none; z-index:2 }
+

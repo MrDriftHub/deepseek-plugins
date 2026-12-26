@@ -1,4 +1,0 @@
-- insert:
-    - id: ui-rag-eval
-      name: dsh-plugin-ui-rag-eval
-      config: {}

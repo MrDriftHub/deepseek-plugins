@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { gunzipSync } from 'node:zlib'
+import { readFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
+import { gunzip, gunzipSync } from 'node:zlib'
 const script = readFileSync(new URL('./src/browser-compat.js', import.meta.url), 'utf8')
 if (/<\/script/i.test(script)) throw new Error('Invalid inline browser compatibility script')
 
@@ -7,14 +9,74 @@ const originalEntry = 'index-BeE8uOOg.js'
 const loaderEntry = 'index-BeE8uOOg.compat-loader.js'
 const syntaxProbe = 'index-BeE8uOOg.compat-probe.js'
 const legacyEntry = 'index-BeE8uOOg.chrome92.js'
-const loader = `const entry = await import('./${syntaxProbe}').then(
+const chromium92 = /\b(?:HeadlessChrome|Chrome|Chromium)\/92\./
+const terminalId = '@deepseek-ai/dsh-client-ui-sidebar-terminal'
+const terminalBase = 'plugins/terminal-chrome92'
+// An older browser may already have the original immutable chunk for a year.
+// The module loader derives lazy URLs from the individual row, not the batch.
+const loader = `if (${chromium92}.test(navigator.userAgent)) {
+  const row = globalThis.__DSH_BOOT__?.entries?.find(item => item.id === '${terminalId}')
+  if (row?.url.startsWith('plugins/??')) row.url = row.url.replace('plugins/??', '${terminalBase}/??')
+}
+const entry = await import('./${syntaxProbe}').then(
   () => './${originalEntry}',
   error => { if (error instanceof SyntaxError) return './${legacyEntry}'; throw error }
 )
 await import(entry)
 `
 
+const unzip = promisify(gunzip)
+
+// The Host must admit the original package, chunk and revision before we serve
+// the matching compiled script. These routes never handle documents or PTY data.
+function registerChunk(ctx, id, chunk) {
+  const path = `/plugins/${id}/client.${chunk}.js`
+  const compiled = new URL(`./lib/client.${chunk}.chrome92.js.gz`, import.meta.url)
+  const route = {
+    kind: 'exact',
+    path,
+    auth: 'required',
+    async resource(request) {
+      const legacy = (request.method === 'GET' || request.method === 'HEAD')
+        && chromium92.test(request.headers.get('user-agent') ?? '')
+      const upstream = await ctx.clientModules.fetchBundle(legacy ? new Request(request, { method: 'HEAD' }) : request)
+      if (!upstream.ok) return upstream
+      const headers = new Headers(upstream.headers)
+      headers.append('vary', 'User-Agent')
+      if (!legacy) return new Response(upstream.body, { headers })
+      headers.set('cache-control', 'no-store')
+      const body = request.method === 'HEAD' ? null : await unzip(await readFile(compiled))
+      return new Response(body, { headers })
+    },
+  }
+  ctx.effect(() => ctx.webServer.register(route), `browser-compat: Chromium 92 ${chunk}`)
+  return route
+}
+
 export function apply(ctx) {
+  registerChunk(ctx, '@deepseek-ai/dsh-client-ui-sidebar-documentpreview', 'pdf')
+  const terminal = registerChunk(ctx, terminalId, 'terminal')
+  // Only the terminal's entry and lazy chunk have an alias. Keep the original
+  // revision intact for fetchBundle, including on an individual entry reload.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
+    path: `/${terminalBase}`,
+    auth: 'required',
+    async resource(request) {
+      const url = new URL(request.url)
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
+      if (url.pathname === `/${terminalBase}/${terminalId}/client.terminal.js`) {
+        url.pathname = terminal.path
+        return terminal.resource(new Request(url, request))
+      }
+      if (url.pathname === `/${terminalBase}/` && url.search.startsWith(`??${terminalId}/client.js&rev=`)) {
+        url.pathname = '/plugins/'
+        return ctx.clientModules.fetchBundle(new Request(url, request))
+      }
+      return new Response(null, { status: 404 })
+    },
+  }), 'browser-compat: terminal cache namespace')
+
   const legacySource = gunzipSync(readFileSync(new URL(`./compat/${legacyEntry}.gz`, import.meta.url)))
   const resources = [
     [loaderEntry, loader],
@@ -46,4 +108,4 @@ export function apply(ctx) {
   })
 }
 
-export const inject = ['webServer']
+export const inject = ['webServer', 'clientModules']

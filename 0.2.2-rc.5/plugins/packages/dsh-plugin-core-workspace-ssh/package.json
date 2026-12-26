@@ -1,0 +1,78 @@
+{
+  "name": "dsh-plugin-core-workspace-ssh",
+  "version": "0.2.2-rc.5-0.1.11",
+  "description": "Per-account Linux execution, sandbox and file access over SSH and SFTP",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.5"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/workspace-execution.d.ts",
+      "default": "./lib/workspace-execution.js"
+    },
+    "./debian-web-presets": {
+      "types": "./lib/debian-web-presets.d.ts",
+      "default": "./lib/debian-web-presets.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./native/worker": {
+      "types": "./lib/native/worker.d.ts",
+      "default": "./lib/native/worker.js"
+    },
+    "./native/runtime": {
+      "types": "./lib/native/runtime.d.ts",
+      "default": "./lib/native/runtime.js"
+    }
+  },
+  "files": [
+    "lib",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@deepseek-ai/dsh-bash-local": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-bash-sandbox": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs-patch": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-ptc-runtime-node": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-sandbox": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-shell": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-subprocess-local": "0.2.2-rc.5",
+    "@deepseek-ai/node-addon-system": "0.1.2",
+    "ssh2": "1.17.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-api-workspace-files": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.5"
+  },
+  "devDependencies": {
+    "@types/ssh2": "^1.15.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "icon": "./icon.svg",
+  "scripts": {
+    "build": "node ../../scripts/build/clean-lib.mjs && tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs",
+    "prepack": "node ../../scripts/check/versions.mjs && pnpm run build",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  }
+}

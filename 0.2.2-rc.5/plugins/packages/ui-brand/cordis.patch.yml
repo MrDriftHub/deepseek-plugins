@@ -1,5 +1,0 @@
-- id: ui-brand-official
-  disabled: true
-- insert:
-    - id: ui-brand
-      name: dsh-plugin-ui-brand

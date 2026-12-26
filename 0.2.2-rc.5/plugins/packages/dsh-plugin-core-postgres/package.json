@@ -1,0 +1,108 @@
+{
+  "name": "dsh-plugin-core-postgres",
+  "version": "0.2.2-rc.5-0.0.47",
+  "description": "PostgreSQL adapters for DSH storage services and sessions",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.5"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./iam": {
+      "types": "./lib/database/iam.d.ts",
+      "default": "./lib/database/iam.js"
+    },
+    "./storage": {
+      "types": "./lib/kv/index.d.ts",
+      "default": "./lib/kv/index.js"
+    },
+    "./session": {
+      "types": "./lib/session/index.d.ts",
+      "default": "./lib/session/index.js"
+    },
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./storage/locale/*.json": "./locale/storage/*.json",
+    "./storage/icon": "./icon.svg",
+    "./session/locale/*.json": "./locale/session/*.json",
+    "./session/icon": "./icon.svg",
+    "./rag": {
+      "types": "./lib/rag/index.d.ts",
+      "default": "./lib/rag/index.js"
+    },
+    "./monitoring": {
+      "types": "./lib/monitoring/index.d.ts",
+      "default": "./lib/monitoring/index.js"
+    },
+    "./memory": {
+      "types": "./lib/memory/index.d.ts",
+      "default": "./lib/memory/index.js"
+    },
+    "./skills": {
+      "types": "./lib/skills/index.d.ts",
+      "default": "./lib/skills/index.js"
+    },
+    "./rag-evaluation": {
+      "types": "./lib/rag-evaluation/index.d.ts",
+      "default": "./lib/rag-evaluation/index.js"
+    },
+    "./models": {
+      "types": "./lib/kv/models.d.ts",
+      "default": "./lib/kv/models.js"
+    },
+    "./workspace": {
+      "types": "./lib/kv/workspace.d.ts",
+      "default": "./lib/kv/workspace.js"
+    },
+    "./chat": {
+      "types": "./lib/settings/chat.d.ts",
+      "default": "./lib/settings/chat.js"
+    },
+    "./prompt": {
+      "types": "./lib/settings/prompt.d.ts",
+      "default": "./lib/settings/prompt.js"
+    },
+    "./database-tool": {
+      "types": "./lib/settings/database-tool.d.ts",
+      "default": "./lib/settings/database-tool.js"
+    }
+  },
+  "files": [
+    "lib",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build/clean-lib.mjs && tsc -p tsconfig.json",
+    "prepack": "node ../../scripts/check/versions.mjs && pnpm run build",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs",
+    "test:host": "tsc -p tsconfig.json && node --test tests/host.test.mjs",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@types/node": "^24.0.0"
+  }
+}

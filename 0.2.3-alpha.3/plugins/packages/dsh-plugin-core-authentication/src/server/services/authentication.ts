@@ -33,7 +33,8 @@ export class UserAuthentication extends Service {
   private authHandler?: (request: IncomingMessage, response: ServerResponse) => Promise<void>
 
   constructor(ctx: Context, readonly core: AuthCore, private readonly repository: AuthRepository, private readonly config: AuthConfig, private readonly proxySecret?: string,
-    private readonly managementAllowed: (id: string) => boolean = () => false) {
+    private readonly managementAllowed: (id: string) => boolean = () => false,
+    private readonly httpOrigins?: ReadonlySet<string>) {
     super(ctx, 'userAuth')
     this.streams = new SessionStreams(core, config)
     this.managementLimiter = new AuthRateLimiter({ ...config, rateLimit: config.rateLimit * config.maxSessionsPerUser })
@@ -83,7 +84,7 @@ export class UserAuthentication extends Service {
   }
 
   webOrigin(request: ConnectionTrustRequest): URL | undefined {
-    return this.config.admission === 'native' ? nativeWebOrigin(request, this.proxySecret) : authOrigin(this.config.publicOrigin)
+    return this.config.admission === 'native' ? nativeWebOrigin(request, this.proxySecret, this.httpOrigins) : authOrigin(this.config.publicOrigin)
   }
 
   /** Use the same origin guard for native transport, entry redirects and authentication endpoints. */

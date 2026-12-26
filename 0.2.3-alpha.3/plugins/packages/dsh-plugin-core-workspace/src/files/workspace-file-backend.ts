@@ -9,7 +9,7 @@ import type { ExecutionScope } from '../execution/workspace-execution.js'
 import { AccountFileSystem, AccountSubprocess } from '../execution/execution-adapter.js'
 import { readWorkspaceFile } from './workspace-file-reader.js'
 import type { WorkspaceSearchExecutable } from './workspace-file-search.js'
-import { isAttachmentInputPath, isPathInside } from '../workspace/workspace-path-policy.js'
+import { isAttachmentInputPath, isChatSessionPath, isPathInside } from '../workspace/workspace-path-policy.js'
 
 const pollIntervalMs = 2_000
 
@@ -21,6 +21,8 @@ export interface WorkspaceFileRequest {
   /** Earlier outputs of this same Session can still occur in its history. */
   readonly ordinaryRoot?: (path: string) => string | undefined
   readonly signal: AbortSignal
+  readonly inputs: ReadonlyMap<string, string>
+  readonly resolveInput: (path: string) => Promise<string | undefined>
   readonly searchExecutable?: WorkspaceSearchExecutable
   check(): void
 }
@@ -37,7 +39,8 @@ function requestOf(requests: AsyncLocalStorage<WorkspaceFileRequest>): Workspace
 }
 
 function checkPath(request: WorkspaceFileRequest, path: string): void {
-  if (isAttachmentInputPath(path)) {
+  if ((isAttachmentInputPath(path) && request.inputs.get(path) !== path)
+    || (!request.ordinaryRoot && isChatSessionPath(request.execution.home, path))) {
     throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
   }
   const root = request.ordinaryRoot ? request.ordinaryRoot(path) : request.execution.home
@@ -58,9 +61,20 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
     const request = requestOf(this.requests)
     const cwd = options?.cwd ?? request.workspaceRoot
     checkPath(request, cwd)
-    checkPath(request, posix.resolve(cwd, path))
-    const target = await super.resolve(path, { cwd, signal: options?.signal ?? request.signal })
-    checkPath(request, this.processPath(target))
+    const absolute = posix.resolve(cwd, path)
+    let source = path
+    if (isAttachmentInputPath(path) || isAttachmentInputPath(absolute)) {
+      const file = posix.normalize(path) === path && !path.split('/').includes('..') && await request.resolveInput(absolute)
+      if (!file) throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
+      source = file
+    }
+    checkPath(request, posix.resolve(cwd, source))
+    const target = await super.resolve(source, { cwd, signal: options?.signal ?? request.signal })
+    const physical = this.processPath(target)
+    if (physical !== posix.resolve(cwd, source) && (isAttachmentInputPath(absolute) || isAttachmentInputPath(physical))) {
+      throw new RemoteError('workspace-file/not-found', 'File is unavailable', { path })
+    }
+    checkPath(request, physical)
     return target
   }
 
@@ -68,7 +82,7 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
     const request = requestOf(this.requests)
     const cwd = options?.cwd ?? request.workspaceRoot
     await this.resolve(path, { cwd, signal })
-    return super.lstat(path, { cwd }, signal ?? request.signal)
+    return super.lstat(request.inputs.get(posix.resolve(cwd, path)) ?? path, { cwd }, signal ?? request.signal)
   }
 
   override async stat(target: FsTarget, signal?: AbortSignal) {
@@ -108,7 +122,8 @@ export class WorkspaceBrowserFileSystem extends AccountFileSystem {
     const directory = this.processPath(target)
     return entries.filter(entry => {
       const physical = this.processPath(entry.target)
-      return !isAttachmentInputPath(posix.join(directory, entry.name))
+      return (request.ordinaryRoot !== undefined || !isChatSessionPath(request.execution.home, physical))
+        && !isAttachmentInputPath(posix.join(directory, entry.name))
         && !isAttachmentInputPath(physical) && isPathInside(request.fileRoot ?? request.execution.home, physical)
     })
   }

@@ -3,7 +3,9 @@ import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import { FileSystem, FsError, type FsTarget } from '@deepseek-ai/dsh-fs'
+import { isAttachmentName } from '../attachments/attachment-path.js'
 import { executionAttachmentPath } from '../attachments/execution-attachments.js'
+import { officeOutputPath } from '../files/office-output.js'
 import { SandboxProvider, type SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
 import { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -16,6 +18,7 @@ type SandboxModeSource = () => SandboxMode
 
 export interface OrdinaryToolFiles {
   readonly root: string
+  readonly inputs?: ReadonlySet<string>
   readonly catalog?: { readonly path?: string }
   readonly signal: AbortSignal
 }
@@ -24,9 +27,11 @@ function outside(): never {
   throw new EnvironmentError('EXECUTION_TARGET_MISMATCH', '普通对话只能访问本次对话目录中的普通文件和目录。')
 }
 
-function localPath(root: string, path: string, cwd?: string): string {
+function localPath(files: OrdinaryToolFiles, path: string, cwd?: string): string {
+  const { root } = files
   if (/[\\\0\r\n]/.test(path) || path.split('/').includes('..')) outside()
   const absolute = posix.resolve(root, cwd ?? '.', path)
+  if (files.inputs?.has(absolute)) return absolute
   if (absolute !== root && !absolute.startsWith(root + '/')) outside()
   return absolute
 }
@@ -34,7 +39,7 @@ function localPath(root: string, path: string, cwd?: string): string {
 /** Do not trust displayPath, path prefixes alone, or the target of a
  * previously resolved link. lstat also catches dangling links on creation. */
 async function checkedTarget(fs: FileSystem, files: OrdinaryToolFiles, path: string, signal = files.signal) {
-  const { root } = files
+  const root = files.inputs?.has(path) ? posix.dirname(path) : files.root
   files.signal.throwIfAborted()
   const base = await fs.resolve(root, { signal })
   if (fs.processPath(base) !== root || (await fs.lstat(root, undefined, signal))?.type !== 'directory') outside()
@@ -80,7 +85,7 @@ export class AccountFileSystem extends FileSystem {
       target = await fs.resolve(...args)
       if (fs.processPath(target) !== files.catalog.path) outside()
     } else {
-      target = await checkedTarget(fs, files, localPath(files.root, args[0], args[1]?.cwd), args[1]?.signal)
+      target = await checkedTarget(fs, files, localPath(files, args[0], args[1]?.cwd), args[1]?.signal)
     }
     this.targets.set(target, scope)
     return target
@@ -95,7 +100,7 @@ export class AccountFileSystem extends FileSystem {
     const files = this.toolFiles()
     if (files) for (const target of targets) {
       const path = fs.processPath(target)
-      if (files.catalog ? path !== files.root && files.catalog.path !== path : localPath(files.root, path) !== path) outside()
+      if (files.catalog ? path !== files.root && files.catalog.path !== path : localPath(files, path) !== path) outside()
     }
     return fs
   }
@@ -109,7 +114,8 @@ export class AccountFileSystem extends FileSystem {
       for (const target of targets) {
         const path = fs.processPath(target)
         if (files.catalog && path !== files.root) continue
-        if (write && path === files.root) outside()
+        if (write && (path === files.root || files.inputs?.has(path)
+          || (posix.dirname(path) === files.root && isAttachmentName(posix.basename(path))))) outside()
         if ((await checkedTarget(fs, files, path)).targetKey !== target.targetKey) outside()
       }
       // Pin the binding across the asynchronous checks and any SSH reconnect.
@@ -120,9 +126,9 @@ export class AccountFileSystem extends FileSystem {
 
   processPath(target: FsTarget) { return this.forTargets(target).processPath(target) }
   override processPathFromHostPath(hostPath: string): string | undefined {
-    const path = executionAttachmentPath(hostPath)
+    const path = officeOutputPath(hostPath) ?? executionAttachmentPath(hostPath)
     const files = this.toolFiles()
-    if (path && files && localPath(files.root, path) !== path) outside()
+    if (path && files && localPath(files, path) !== path) outside()
     return path
   }
   fileUrl(target: FsTarget) {
@@ -141,7 +147,7 @@ export class AccountFileSystem extends FileSystem {
       if (files.catalog.path === undefined || args[0] !== files.catalog.path) outside()
       return fs.lstat(...args)
     }
-    const path = localPath(files.root, args[0], args[1]?.cwd)
+    const path = localPath(files, args[0], args[1]?.cwd)
     await checkedTarget(fs, files, path, args[2])
     return fs.lstat(path, undefined, args[2])
   }

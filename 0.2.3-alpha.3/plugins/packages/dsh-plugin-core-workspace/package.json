@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-core-workspace",
-  "version": "0.2.3-alpha.3-0.1.10",
+  "version": "0.2.3-alpha.3-0.1.13",
   "description": "Account workspace registration, sessions, approvals, attachments and scheduling",
   "private": true,
   "type": "module",

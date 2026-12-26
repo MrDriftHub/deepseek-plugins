@@ -68,10 +68,12 @@ function satisfies(version, range) {
 }
 
 let count = 0
-for await (const { path } of workspacePackages()) {
+for await (const { name, path } of workspacePackages()) {
   const packageDir = new URL(path, root)
   const manifest = JSON.parse(await readFile(new URL('package.json', packageDir), 'utf8'))
   if (typeof manifest.scripts?.pack !== 'string') continue
+  assert.equal(manifest.name, name, path + ': directory and package name must match.')
+  assert.match(name, /^dsh-plugin-(?:core|app|tool|system|theme|compat)-[a-z0-9]+(?:-[a-z0-9]+)*$/u)
   const version = (await readFile(new URL('version', packageDir), 'utf8')).trim()
   // Each package names the DSH release it was built against, then its own
   // three-part version; packages may target different DSH builds.

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PostgreSQL 持久化连接",
+    "description": "为会话历史和应用状态提供 PostgreSQL 连接。"
+  }
+}

@@ -1,0 +1,119 @@
+/* Keep all three plots on the same filtered day range. Only a wide category axis scrolls. */
+.rd-panel .rd-board {
+  --rd-error:#d95536;
+  display:grid; gap:12px; height:100%;
+  grid-template-rows:auto minmax(230px,1.1fr) minmax(254px,1fr);
+}
+@supports (color:light-dark(black,white)) {
+  .rd-panel .rd-board { --rd-error:light-dark(#d95536,#fc9373) }
+}
+.rd-panel .rd-stats,.rd-panel .rd-board .rd-card {
+  border:1px solid var(--line); border-radius:11px; background:var(--layer)
+}
+.rd-panel .rd-board .rd-card { min-height:0; margin:0; padding:16px 19px }
+.rd-panel .rd-stats {
+  --badge:34px; --inset:9px; --indent:clamp(50px,4vw,64px); --value:clamp(20px,1.7vw,25px);
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); padding:12px 0; row-gap:12px;
+  border-radius:10px
+}
+.rd-panel .rd-stats[data-count="4"] { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.rd-panel .rd-stats>div { position:relative; padding:0 5px 0 var(--indent) }
+.rd-panel .rd-stats>div+div { border-left:1px solid var(--line) }
+.rd-panel .rd-stats dt { font-size:13px }
+.rd-panel .rd-stats i {
+  position:absolute; left:var(--inset); top:50%; transform:translateY(-50%);
+  display:grid; place-items:center; width:var(--badge); height:var(--badge)
+}
+.rd-panel .rd-stats i::before { content:''; position:absolute; inset:0; border-radius:50%; background:currentColor; opacity:.10 }
+.rd-panel .rd-stats dd { text-align:left; font-size:var(--value); line-height:1.2; letter-spacing:-.4px }
+.rd-panel .rd-stats b { font-weight:650 }
+.rd-panel .rd-stats b[data-long] { font-size:min(17px,var(--value)) }
+.rd-panel .rd-stats small { font-size:.55em; margin-left:3px; letter-spacing:0 }
+.rd-panel.rd-expanded .rd-stats { padding-block:16px }
+.rd-panel:not([data-size=wide]) .rd-stats { --badge:27px; --inset:8px; --indent:42px; --value:20px }
+.rd-panel:not([data-size=wide]) .rd-stats svg { width:16px; height:16px }
+.rd-panel[data-size=medium] .rd-stats[data-count="6"] { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.rd-panel[data-size=medium] .rd-stats[data-count="6"]>div:nth-child(4) { border-left:0 }
+.rd-panel[data-size=small] .rd-stats {
+  --value:17px; --indent:38px; --inset:6px; --badge:25px;
+  grid-template-columns:repeat(2,minmax(0,1fr)); padding-block:9px; row-gap:9px
+}
+.rd-panel[data-size=small] .rd-stats dt { font-size:12px }
+.rd-panel[data-size=small] .rd-stats>div:nth-child(odd) { border-left:0 }
+.rd-panel .rd-bottom { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); min-height:0 }
+.rd-panel .rd-bottom .rd-card { overflow:visible }
+.rd-panel .rd-bottom .rd-pick { width:126px }
+.rd-panel .rd-board .rd-line { margin-bottom:9px; flex:none }
+.rd-panel .rd-heading { display:flex; gap:12px; align-items:baseline }
+.rd-panel .rd-plot-head { flex-wrap:wrap }
+.rd-panel .rd-legend { display:flex; align-items:center; gap:3px 16px; flex-wrap:wrap; max-width:100% }
+.rd-panel .rd-legend button { color:var(--sub); font-size:12px; padding:2px; border-radius:4px; max-width:100% }
+.rd-panel .rd-legend button:is(:hover,:focus-visible) { color:var(--ink); background:var(--soft) }
+.rd-panel .rd-legend button span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:106px }
+.rd-panel .rd-legend b { color:var(--ink); flex:none; font-weight:600 }
+.rd-panel .rd-reference,.rd-panel .rd-series-key { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--sub) }
+.rd-panel .rd-sets { align-self:end; margin:0 0 2px; font-size:12px; color:var(--sub) }
+.rd-panel .rd-sets button { width:23px; height:23px; border-radius:4px }
+.rd-panel .rd-trend { position:relative; flex:1; min-height:0 }
+.rd-panel .rd-trend[aria-keyshortcuts] { cursor:pointer }
+.rd-panel .rd-trend svg { display:block; position:absolute; inset:0; fill:var(--sub); font-size:11.5px }
+.rd-panel :is(.rd-trend,.rd-columns):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.rd-panel .rd-tip {
+  position:absolute; top:0; z-index:1; pointer-events:none; border:1px solid var(--line); border-radius:8px; background:var(--layer);
+  padding:7px 11px; color:var(--sub); font-size:12px; box-shadow:var(--dsw-shadow-lv1,0 3px 9px #0001); max-width:85%
+}
+.rd-panel .rd-tip>div { display:flex; align-items:baseline; justify-content:space-between; gap:12px }
+.rd-panel .rd-tip span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.rd-panel .rd-tip b { color:var(--ink); font-weight:560; flex:none }
+
+.rd-panel .rd-columns {
+  flex:1; min-height:0; display:flex; overflow:auto; overscroll-behavior:contain; font-size:12px;
+  padding:24px 0 45px; position:relative
+}
+.rd-panel .rd-axis { position:sticky; left:0; z-index:1; flex:none; background:var(--layer); color:var(--sub) }
+.rd-panel .rd-axis span { position:absolute; right:9px; transform:translateY(50%); font-size:11.5px }
+.rd-panel .rd-cols { position:relative; flex:auto; display:flex; min-width:max-content }
+.rd-panel .rd-cols>i { position:absolute; left:0; right:0; height:1px; background:var(--line); opacity:.55 }
+.rd-panel .rd-cols>i:first-child { opacity:1 }
+.rd-panel .rd-cols>div { position:relative; flex:1 0 84px; min-width:84px }
+.rd-panel .rd-column { position:absolute; bottom:0; left:0; right:0; margin:0 auto; width:38%; max-width:54px; border-radius:5px 5px 0 0 }
+.rd-panel .rd-column b { position:absolute; bottom:100%; margin-bottom:3px; left:50%; transform:translateX(-50%); font-size:14px; font-weight:610 }
+.rd-panel .rd-caption { position:absolute; top:100%; left:3px; right:3px; padding-top:5px; line-height:19px; text-align:center; font-size:13px }
+.rd-panel .rd-caption span { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.rd-panel:is([data-size=small],[data-size=medium]) .rd-board { height:auto; grid-template-rows:auto 265px auto }
+.rd-panel:is([data-size=small],[data-size=medium]) .rd-bottom { grid-template-columns:1fr; grid-auto-rows:290px }
+.rd-panel[data-size=small] .rd-board .rd-card { padding:12px }
+.rd-panel[data-size=small] .rd-legend { gap:2px 7px }
+.rd-panel[data-size=small] .rd-cols>div { min-width:72px; flex-basis:72px }
+.rd-panel[data-size=small] .rd-caption { font-size:12px }
+
+.rd-panel .rd-board.rd-platform { grid-template-rows:auto minmax(240px,1fr) minmax(295px,1.17fr) }
+.rd-panel .rd-platform .rd-bottom .rd-pick { width:116px }
+.rd-panel .rd-platform .rd-card>.rd-line:first-child { flex-wrap:wrap; min-height:34px }
+.rd-panel .rd-platform .rd-resources .rd-filters .rd-pick { width:115px }
+.rd-panel .rd-platform .rd-resources .rd-filters .rd-pick:first-child { width:88px }
+.rd-panel .rd-readings { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:1px 0 10px }
+.rd-panel .rd-readings strong { display:inline-block; font-size:18px; font-weight:600; margin-right:8px; white-space:nowrap }
+.rd-panel .rd-readings small { display:inline-block; white-space:nowrap }
+.rd-panel .rd-readings small:first-child { display:block }
+.rd-panel .rd-board .rd-sampling { margin:9px 0 0; flex-wrap:wrap }
+.rd-panel .rd-sampling .rd-loss { color:var(--rd-error); font-weight:550 }
+.rd-panel .rd-platform .rd-empty { min-height:68px }
+.rd-panel:is([data-size=small],[data-size=medium]) .rd-platform.rd-board {
+  grid-template-rows:auto auto minmax(370px,auto)
+}
+.rd-panel .rd-platform .rd-trend { min-height:105px }
+.rd-panel[data-size=small] .rd-platform .rd-readings { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.rd-panel[data-size=small] .rd-platform .rd-resources { min-height:470px }
+.rd-panel[data-size=small] .rd-readings strong { font-size:16px }
+
+/* The analysis pages use a shared time axis and keep one unit per plot. */
+.rd-panel .rd-board.rd-platform:not([data-view="监控概览"]) {
+  grid-template-rows:auto repeat(2,minmax(218px,1fr))
+}
+.rd-panel .rd-board .rd-sample-range,.rd-panel .rd-platform>.rd-sampling { margin:0; flex-wrap:wrap }
+.rd-panel .rd-platform .rd-sample-range .rd-heading { flex:1 1 160px; gap:4px 12px; flex-wrap:wrap }
+.rd-panel .rd-sample-range .rd-pick { width:118px; margin-left:auto }
+.rd-panel:is([data-size=small],[data-size=medium]) .rd-board.rd-platform:not([data-view="监控概览"]) {
+  grid-template-rows:auto auto auto
+}

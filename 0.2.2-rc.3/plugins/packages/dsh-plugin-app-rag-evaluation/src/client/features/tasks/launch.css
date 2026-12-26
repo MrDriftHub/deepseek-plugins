@@ -1,0 +1,40 @@
+.rag-eval .re-tasks th:first-child { width: 24%; }
+.rag-eval .re-tasks th:nth-child(2) { width: 18%; }
+.rag-eval .re-tasks th:nth-child(3) { width: 17%; }
+.rag-eval .re-tasks th:nth-child(4) { width: 9%; }
+.rag-eval .re-tasks th:nth-child(5) { width: 11%; }
+.rag-eval .re-scope-label { display: flex; align-items: baseline; gap: 8px; }
+.rag-eval .re-scope-label small:last-child { margin-left: auto; }
+.rag-eval .re-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 1220px) {
+  .rag-eval .re-tasks th:first-child { width: 21%; }
+  .rag-eval .re-tasks th:nth-child(2) { width: 16%; }
+}
+.rag-eval .re-launch .re-buttons small { margin-right: auto; }
+.rag-eval .re-launch .re-buttons .re-bones { display: block; width: 7em; margin: 3px 0; }
+.rag-eval .re-picks { min-width: 0; }
+.rag-eval .re-pick-tools, .rag-eval .re-pick-list label {
+  display: flex; align-items: center; gap: 8px;
+}
+.rag-eval .re-pick-tools .re-search { flex: 1; width: auto; min-width: 0; }
+.rag-eval .re-pick-tools [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.rag-eval .re-pick-list {
+  margin-top: 6px;
+  height: clamp(96px, 100vh - 440px, 192px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.rag-eval .re-pick-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.rag-eval .re-pick-list > small { display: block; text-align: center; padding-block: 6px; }
+.rag-eval .re-pick-list > small:only-child { display: grid; justify-items: center; align-content: center; gap: 6px; height: 100%; }
+.rag-eval .re-pick-list label { padding: 5px 6px; min-height: 32px; border-radius: 6px; cursor: pointer; }
+.rag-eval .re-pick-list label:hover { background: var(--soft); }
+.rag-eval .re-pick-list input { flex: none; width: 15px; height: 15px; accent-color: var(--accent); }
+.rag-eval .re-pick-list span { min-width: 0; overflow-wrap: anywhere; }
+.rag-eval .re-pick-list small { flex: none; margin-left: auto; }
+@media (max-width: 430px) {
+  .rag-eval .re-pair { grid-template-columns: minmax(0, 1fr); }
+  .rag-eval .re-launch .re-buttons { flex-wrap: wrap; }
+}

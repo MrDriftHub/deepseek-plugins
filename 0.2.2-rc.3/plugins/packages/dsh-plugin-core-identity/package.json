@@ -1,0 +1,48 @@
+{
+  "name": "dsh-plugin-core-identity",
+  "version": "0.2.2-rc.3-0.0.9",
+  "description": "Organization tree and membership",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "0.2.2-rc.3"
+  },
+  "exports": {
+    ".": "./src/server/index.js",
+    "./package.json": "./package.json",
+    "./version": "./version",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./persistence": {
+      "types": "./src/contracts/persistence.ts"
+    }
+  },
+  "files": [
+    "src/server",
+    "src/contracts",
+    "version",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "node --check src/server/index.js && node --check src/server/repositories/directory.js",
+    "check": "node --check src/server/index.js && node --check src/server/repositories/directory.js",
+    "test": "node --test tests/*.test.mjs",
+    "prepack": "npm run build",
+    "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

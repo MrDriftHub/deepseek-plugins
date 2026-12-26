@@ -141,6 +141,9 @@ export interface ModelsSettingsState {
  * @returns the derived reference name (e.g. `MINIMAX_CN_API_KEY`).
  */
 export function deriveKeyRef(provider: string): string {
+  // The Messages route owns DEEPSEEK_API_KEY. A double underscore cannot
+  // be produced by the normal route-name normalization below.
+  if (provider === 'deepseek') return 'DEEPSEEK__OPENAI_API_KEY'
   return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
 }
 

@@ -194,7 +194,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       setCommitted(true)
     }
     if (storesKey) {
-      const stored = await operations.storeCredential(keyRef, keyValue)
+      const stored = await operations.storeCredential(keyRef, keyValue, route)
       // The profile landed; saying the key did not is the only honest report,
       // and the retry above now goes straight back to this write.
       if (stored !== undefined) return stored

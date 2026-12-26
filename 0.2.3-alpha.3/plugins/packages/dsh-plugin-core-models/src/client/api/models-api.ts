@@ -11,6 +11,7 @@ const messages: Readonly<Record<string, string>> = {
   MODEL_CONFIGURATION_CHANGED: '模型配置已更新，请刷新模型列表后再试。',
   MODEL_NOT_LISTED: '该模型已不在列表中。',
   MODEL_CREDENTIAL_REENTER_REQUIRED: '服务地址已修改，请重新输入该供应商的 API 密钥。',
+  MODEL_ROUTE_KEY_CONFLICT: '两个 DeepSeek 供应商不能共用新密钥，请刷新页面后分别配置。',
   MODEL_KEY_REQUIRED: '请填写所选供应商的 API 密钥。',
   MODEL_KEY_INVALID: 'API 密钥格式不正确。',
   OLLAMA_CHAT_REQUIRED: '请选择支持对话的 Ollama 模型。',

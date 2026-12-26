@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { AttachmentError, AttachmentId, isAttachmentError, type FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
@@ -12,7 +11,8 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import { RemoteError, remoteErrorOf, type PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import { WorkspaceAttachments } from './workspace-attachments.js'
-import { withExecutionAttachmentPaths } from './execution-attachments.js'
+import { reportUploadFailure } from './upload-audit.js'
+import { setChatInputs, withExecutionAttachmentPaths } from './execution-attachments.js'
 import { ordinaryService } from '../session/ordinary-session.js'
 import { assertAccountId } from '../account/policy.js'
 
@@ -194,11 +194,12 @@ async function prepareFilePaths(ctx: Context, scope: AttachmentScope, files: Fil
   const workspace = ordinary ? agent?.ctx.get('workingDirectory')?.get(agent.session) : agent?.session.header.cwd
   if (!attachments || !agent || !workspace) return
   if (ordinary && !ordinaryService(ctx)?.accepts(scope.accountId, scope.sessionId, workspace)) throw denied()
-  const projection = await attachments.project(scope, files, workspace)
+  const projection = await attachments.project(scope, files)
   if (ctx.agents.get(SessionId(scope.sessionId)) !== agent) {
     await projection.dispose()
     throw denied()
   }
+  if (ordinary) setChatInputs(agent, projection.paths.values())
   return projection
 }
 
@@ -281,14 +282,15 @@ async function download(ctx: Context, ref: FileAttachmentRef, response: ServerRe
       'cache-control': 'private, no-store',
       'x-content-type-options': 'nosniff',
     })
-    await pipeline(Readable.from((async function* () {
+    // Pipe the iterator directly. Wrapping it in another Readable adds redundant HTTP close listeners.
+    await pipeline((async function* () {
       if (!first.done) yield first.value
       for (;;) {
         const chunk = await stream.next()
         if (chunk.done) return
         yield chunk.value
       }
-    })()), response, { signal })
+    })(), response, { signal })
   } finally { await stream.return?.() }
 }
 
@@ -317,6 +319,7 @@ export function apply(ctx: Context): void {
     const close = () => { if (!response.writableEnded) abort.abort() }
     response.once('close', close)
     const signal = AbortSignal.any([abort.signal, subject.signal])
+    let uploadScope: AttachmentScope | undefined
     try {
       const session = url.searchParams.get('sessionId')
       if (!session) return sendJson(request, response, 400, { ok: false, error: { code: 'gateway/bad-request' } })
@@ -324,10 +327,11 @@ export function apply(ctx: Context): void {
         return sendJson(request, response, 415, { ok: false, error: { code: 'gateway/bad-request' } })
       }
       const value = await scopes.withPeer(subject, session, signal, async () => {
-        const scopedSignal = scopes.current()!.signal
-        if (isDownload) return download(ctx, readRef(url.searchParams), response, scopedSignal)
+        const scope = scopes.current()!
+        if (isDownload) return download(ctx, readRef(url.searchParams), response, scope.signal)
 
         if (!canUpload()) throw denied()
+        uploadScope = scope
         const sessionId = SessionId(session)
         const service = ctx.get('fileUploads') as FileUploads | undefined
         if (service === undefined || ctx.agents.get(sessionId) === undefined) {
@@ -335,7 +339,7 @@ export function apply(ctx: Context): void {
         }
         const mediaType = url.searchParams.get('mediaType')
         const name = url.searchParams.get('name') ?? undefined
-        const upload = { sessionId, name, data: requestBytes(request, scopedSignal), signal: scopedSignal }
+        const upload = { sessionId, name, data: requestBytes(request, scope.signal), signal: scope.signal }
         return mediaType === null ? service.uploadStream(upload) : service.uploadImageStream({ ...upload, mediaType })
       })
       if (isUpload) sendJson(request, response, 200, { ok: true, value })
@@ -344,6 +348,7 @@ export function apply(ctx: Context): void {
       if (response.headersSent || signal.aborted) { response.destroy(); return }
       const failure = remoteErrorOf(error)
       if (failure?.code === 'remote-access/denied') return sendJson(request, response, 403, { ok: false, error: failure })
+      if (uploadScope) reportUploadFailure(ctx, request, uploadScope, error, failure)
       const attachment = ctx.get('attachments')?.isAttachmentError(error) ? error as AttachmentError : undefined
       const safeFailure = failure?.code === 'gateway/internal' ? undefined : failure
       const status = isUpload ? 200 : attachment?.code === 'ATTACHMENT_NOT_FOUND' ? 404 : attachment === undefined ? 503 : 400
@@ -358,6 +363,7 @@ export function apply(ctx: Context): void {
 
   ctx.on('tools/execute', (exec, next) => exec.agent === undefined ? next() : scopes.withSession(exec.agent.id, exec.signal, next))
   ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+    setChatInputs(agent, [])
     const decision = await next()
     await scopes.withSession(agent.id, signal, async () => {
       const scope = scopes.current()

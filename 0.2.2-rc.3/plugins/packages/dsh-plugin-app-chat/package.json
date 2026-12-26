@@ -1,0 +1,67 @@
+{
+  "name": "dsh-plugin-app-chat",
+  "version": "0.2.2-rc.3-0.2.26",
+  "description": "Start native account conversations without selecting a project.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "dsh": "0.2.2-rc.3"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./version": "./version",
+    "./persistence": {
+      "types": "./src/contracts/persistence.ts"
+    },
+    "./prompt": {
+      "types": "./src/contracts/prompt.ts"
+    }
+  },
+  "files": [
+    "README.md",
+    "ordinary-chat-policy.json",
+    "plugin-capabilities.json",
+    "lib/index.js",
+    "lib/client.js",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "version",
+    "src/contracts/persistence.ts",
+    "src/contracts/prompt.ts"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-input-trigger",
+        "@deepseek-ai/dsh-client-ui-commands",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-shortcuts",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "scripts": {
+    "check": "tsc -p tsconfig.json && node build.mjs --check",
+    "build": "node build.mjs",
+    "pack": "node build.mjs && npm pack --cache ../../.cache/npm --ignore-scripts --pack-destination ../../.cache/packages"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.3"
+  }
+}

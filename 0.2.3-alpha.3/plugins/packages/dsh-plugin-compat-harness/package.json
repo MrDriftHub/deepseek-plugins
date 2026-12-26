@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-compat-harness",
-  "version": "0.2.3-alpha.3-0.0.16",
+  "version": "0.2.3-alpha.3-0.0.19",
   "description": "Independently switchable patches for Harness Web.",
   "private": true,
   "type": "module",
@@ -30,7 +30,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "browser-compat.js", "src/browser-compat.js", "style-compat.js", "lib/style-compat.js", "lib/style-compat.css", "compat", "desktop-capabilities.js", "html-relative-images.js", "lib/client.js", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
+  "files": ["index.js", "browser-compat.js", "src/browser-compat.js", "style-compat.js", "lib/style-compat.js", "lib/style-compat.css", "compat", "desktop-capabilities.js", "html-relative-images.js", "lib/client.js", "lib/client.pdf.chrome92.js.gz", "lib/client.terminal.chrome92.js.gz", "version", "cordis.patch.yml", "locale", "icon.svg", "README.md", "LICENSE"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
@@ -45,14 +45,16 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build/client.mjs && node scripts/build-style-compat.mjs",
-    "check": "node ../../scripts/build/client.mjs --check && node scripts/build-style-compat.mjs --check",
+    "build": "node ../../scripts/build/client.mjs && node scripts/build-style-compat.mjs && node scripts/build-pdf-compat.mjs && node scripts/build-terminal-compat.mjs",
+    "check": "node ../../scripts/build/client.mjs --check && node scripts/build-style-compat.mjs --check && node scripts/build-pdf-compat.mjs --check && node scripts/build-terminal-compat.mjs --check",
     "test": "node --test tests/*.test.mjs",
     "prepack": "npm run build",
     "pack": "node ../../scripts/build/pnpm.mjs pack --pack-destination ../../.cache/packages"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-client-ui-sidebar-documentpreview": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-sidebar-terminal": "0.2.3-alpha.3",
+    "core-js": "3.51.0",
     "harness-workspace-path": "npm:@deepseek-ai/dsh-util-workspace-path@0.2.3-alpha.3"
   }
 }

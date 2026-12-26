@@ -44,7 +44,9 @@ export function classify(input) {
     (typeof input.error==='string' && /^[A-Z][A-Z_]{2,62}$/.test(input.error) ? input.error : undefined)
   const code=typeof value==='string' && /^[A-Za-z0-9_]{2,64}$/.test(value) ? value.toUpperCase() : ''
   const upstream=origin==='model' || origin==='database' && input.responseData?.submitted
-  const deniedRequest=input.outcome==='deny' || (!upstream && denied.test(code)) ||
+  // The session grant succeeded. A storage permission error is a failed write.
+  const uploadWrite=action==='session.attachment.upload' && input.details?.reason==='ATTACHMENT_WRITE_FAILED'
+  const deniedRequest=input.outcome==='deny' || (!upstream && !uploadWrite && denied.test(code)) ||
     (!upstream && (status===401 || status===403))
   const aborted=input.cancelled || canceled.test(code) || status===499 ||
     ['aborted','cancelled'].includes(input.details?.reason)

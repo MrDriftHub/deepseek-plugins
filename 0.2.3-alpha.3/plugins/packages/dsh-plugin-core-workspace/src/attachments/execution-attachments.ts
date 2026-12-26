@@ -1,4 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+
+// Grant only verified input paths to this live Agent. Daily scratch roots remain isolated.
+const chatInputs = new WeakMap<Agent, ReadonlySet<string>>()
+
+export function setChatInputs(agent: Agent, inputs: Iterable<string>): void {
+  chatInputs.set(agent, new Set(inputs))
+}
+
+export function chatInputsFor(agent: Agent) { return chatInputs.get(agent) }
 
 type PathScope = {
   readonly paths: ReadonlyMap<string, string>

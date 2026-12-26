@@ -58,15 +58,21 @@ Web 查看子智能体历史时，中央服务根据官方会话头的父子关�
 
 `attachment-scope` 在原生连接通过认证后核对当前账号与会话归属，保留官方流式文件和图片上传的会话凭据。图片读取复用 `session/attachment`。普通附件下载由 `GET /api/session/downloadFileBinary` 提供，参数为会话 ID 和持久附件引用的 `attachmentId`、`bytes`、`name`，下载前校验账号与会话。工作区文件预览属于独立的执行机文件访问。
 
-项目会话将文件和图片分别保存到工作区的 `.session/YYYY-MM-DD HH:mm:ss/<会话摘要>/files/` 和 `images/`。时间取会话创建时的北京时间，同秒创建的会话按会话 ID 的 SHA-256 分开。文件按内容摘要命名，原文件名保留在会话引用中。普通聊天的原件保存在账号主目录的 `.session/`，工具需要读取时在当天聊天目录内提供副本。
+项目会话将文件和图片分别保存到工作区的 `.session/YYYY-MM-DD HH:mm:ss/<会话摘要>/files/` 和 `images/`。时间取会话创建时的北京时间，同秒创建的会话按会话 ID 的 SHA-256 分开。文件按内容摘要命名，原文件名保留在会话引用中。
+
+普通聊天直接将附件保存为 `~/.tmp/<会话创建目录日期>/<会话 ID>/<内容 SHA-256>.<扩展名>`。目录来自已核验的会话头。工具和预览共用此文件，跨天只允许工具额外读取当前上下文中校验通过的附件，不复制到当天目录。
 
 工作区通过 `platform.accountFiles.withFiles` 读取和写入。Web 只在上传、图片处理或模型需要文件路径时使用临时目录，操作结束后清理。SSH 不可用时仍可读会话记录，附件无法访问。
 
-`account-workspace-files` 通过官方 `workspaceFiles` 协议，从本人会话读取当前账号 SSH 主目录内的文件，包括项目目录之外的技能文件。相对路径和工作区搜索仍以会话目录为起点。浏览器按请求取得短期 SSH 作用域，Debian 读取器以固定文件句柄校验路径和读取范围。工作区文件列表和搜索排除 `.session`，通过会话附件接口读写。工作区搜索使用执行机上的 `rg`，文件变更通知使用可取消的轮询。
+附件服务显式依赖 `sessionPersistence`，写入前核验会话头和归属。上传接口返回 HTTP 200 但业务失败时，通过 `monitoring.events` 上报一次 `session.attachment.upload`，可按请求 ID 查询会话、失败阶段及错误。文件内容和上传凭据不进入审计记录。
+
+`account-workspace-files` 通过官方 `workspaceFiles` 协议，从本人会话读取当前账号 SSH 主目录内的文件，包括项目目录之外的技能文件。相对路径和工作区搜索仍以会话目录为起点。浏览器按请求取得短期 SSH 作用域，Debian 读取器以固定文件句柄校验路径和读取范围。工作区文件列表和搜索排除 `.session`。预览历史工具链接时，按当前账号、会话目录、创建时间和会话 ID 摘要核验路径，仅解析对应附件，不开放目录浏览。工作区搜索使用执行机上的 `rg`，文件变更通知使用可取消的轮询。
 
 `account-office-preview` 保留原版右侧 Office 预览和 Typert 接口。中央服务复用原版 OfficeKit 及其渲染配置，将 PDF 返回给浏览器。文件读取按会话归属在该账号的 Debian 主目录内执行，沿用固定句柄读取。在排队、读取和转换后核对路径和文件版本，账号撤权时取消请求。转换沿用 OfficeKit 的大小、并发和超时设置。认证插件通过 `platform.officePreviewAvailability` 开放版本查询和自有会话的预览。
 
 原版 Profile 的 `workspace-controller` 和 `session-controller` 装配项同时提供浏览器模块。启用账号专用控制器时，使用 `isolate: { typert: true }` 隔离被替换的官方服务端入口，保留原版浏览器模块。新建会话、窗口刷新后的冷会话恢复和附件上传分别验收。
+
+`document_render` 继续返回页面图片。`document_convert` 和 `document_recalculate` 仅在当前工具调用内将原版 OfficeKit 的会话产物交付给对应 SSH 账号。返回路径位于该会话的可写工作目录下，使用随机文件名且不覆盖已有文件。需要长期保存时请另存。主会话释放或满 24 小时后，如连接仍有效，仅清理版本未变的临时文件。只读会话不写入转换结果。
 
 ## 账号停用、恢复与归档
 

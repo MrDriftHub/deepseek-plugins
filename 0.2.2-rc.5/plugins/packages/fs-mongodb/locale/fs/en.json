@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "MongoDB workspace files",
-    "description": "Expose the selected MongoDB file store to workspace file operations."
-  }
-}

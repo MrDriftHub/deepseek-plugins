@@ -4,6 +4,9 @@
 # DSH supplies these peers at runtime. Do not install a second runtime here.
 autoInstallPeers: false
 
+# Share one development tree in plugins/node_modules. Keep runtime dependencies in each manifest.
+nodeLinker: hoisted
+
 # The official Harness also denies these unnecessary lifecycle scripts.
 allowBuilds:
   '@google/genai': false
@@ -15,4 +18,7 @@ allowBuilds:
   # The plugin development workspace uses ssh2's JavaScript fallback.
   cpu-features: false
   ssh2: false
+  # This optional postinstall only prints a sponsorship message.
+  core-js: false
+  tesseract.js: false
 

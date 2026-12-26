@@ -1,0 +1,20 @@
+.cu-compact .cu-directory { gap: 12px }
+.cu-compact .cu-tree { flex-basis: 190px; padding-inline-end: 8px }
+.cu-compact .cu-nav [role=tablist] { gap: 14px }
+.cu-compact .cu-pager nav { gap: 5px }
+.cu-compact .cu-pager .cu-picker { width: 112px; margin-inline-end: 0 }
+.cu-compact .cu-directory .cu-page-number[data-current=false] { display: none }
+.cu-page.cu-narrow { padding-inline: 18px }
+.cu-narrow .cu-nav { flex-wrap: wrap; gap: 6px; padding-bottom: 8px; margin-bottom: 10px }
+.cu-narrow .cu-tools { margin-inline-start: auto }
+.cu-narrow .cu-nav [role=tablist] { max-width: 100%; overflow: auto }
+.cu-narrow .cu-nav [role=tab] { padding-bottom: 7px; margin-bottom: 0 }
+.cu-narrow .cu-directory { flex-direction: column }
+.cu-narrow .cu-tree { flex: 0 1 28%; min-height: 82px; border: 0; border-bottom: 1px solid var(--cu-line); padding: 0 }
+.cu-narrow .cu-page-number[data-current=false] { display: none }
+.cu-small .cu-search { width: 162px }
+.cu-small .cu-pager { gap: 4px }
+@media (max-width: 550px) {
+  .cu-matrix th, .cu-matrix td { font-size: 12px; padding: 6px; white-space: normal }
+  .cu-checklist { grid-template-columns: minmax(0,1fr) }
+}

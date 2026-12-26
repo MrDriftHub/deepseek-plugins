@@ -25,7 +25,7 @@ export class NativeConnection extends Service {
   private active = 0
   private readonly waiting = new Set<() => void>()
 
-  constructor(ctx: Context, readonly workspace: string) {
+  constructor(ctx: Context, readonly workspace: string, readonly accountHome?: string) {
     super(ctx, 'ssh')
     this.client.on('error', error => this.lifetime.abort(error))
     this.client.on('close', () => this.lifetime.abort(new Error('SSH session closed')))

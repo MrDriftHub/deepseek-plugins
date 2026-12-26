@@ -37,6 +37,8 @@ async function temporary<T>(task: (local: LocalAttachmentStore) => Promise<T>) {
 async function* bytes(data: Uint8Array) { yield data }
 
 export class WorkspaceAttachments extends AttachmentStore {
+  static inject = ['sessionPersistence']
+
   readonly accountScopedAttachments = 1
   readonly imageLimits: AttachmentStore['imageLimits']
   private readonly files: SessionFilesAccess
@@ -125,7 +127,7 @@ export class WorkspaceAttachments extends AttachmentStore {
   }
 
   /** The native LLM maps a real, verified host file to a path in the execution environment. */
-  async project(scope: AttachmentScope, refs: Iterable<FileAttachmentRef>, cwd: string) {
+  async project(scope: AttachmentScope, refs: Iterable<FileAttachmentRef>) {
     const paths = new Map<string, string>()
     const { local, close } = await scratch()
     const dispose = async () => {
@@ -141,9 +143,8 @@ export class WorkspaceAttachments extends AttachmentStore {
           await this.files.use(ref, scope.signal, false, async file => {
             const stored = await local.saveFileStream({ data: file.data(), name: ref.name, signal: scope.signal })
             if (stored.attachmentId !== ref.attachmentId || stored.bytes !== ref.bytes || stored.name !== ref.name) return
-            const path = await file.forTools(() => local.readFileStream(ref, scope.signal))
-            paths.set(local.fileHostPath(ref), path)
-          }, cwd)
+            paths.set(local.fileHostPath(ref), file.path)
+          })
         } catch {
           scope.signal.throwIfAborted()
           this.ctx.logger.debug('Attachment is unavailable for this request')

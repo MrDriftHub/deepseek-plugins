@@ -19,5 +19,6 @@ allowBuilds:
   cpu-features: false
   ssh2: false
   # This optional postinstall only prints a sponsorship message.
+  core-js: false
   tesseract.js: false
 

@@ -20,6 +20,8 @@ def locate():
     private(os.fstat(parent))
     directory = home
     parts = path[len(home)+1:].split('/')
+    # The chat plugin provisions the private directory before accepting an upload.
+    chat = parts[0] == '.tmp' and len(parts) == 4
     session = False
     for name in parts[:-1]:
         if name == '.session': session = True
@@ -28,7 +30,7 @@ def locate():
         parent = nxt
         directory += '/' + name
         pinned(parent, directory)
-        private(os.fstat(parent), 0o077 if session else 0o022)
+        private(os.fstat(parent), 0o077 if session or chat else 0o022)
     return parent, directory, checked_name(parts[-1])
 
 def verify(source):

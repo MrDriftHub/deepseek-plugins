@@ -1,0 +1,69 @@
+.cu-content, .cu-directory-table { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden }
+.cu-scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.cu-page .cu-scroll:focus-visible, .cu-selection .cu-scroll:focus-visible { outline-offset: -2px }
+.cu-page table, .cu-modal table {
+  width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed;
+  font-size: 13px; line-height: 1.5;
+}
+.cu-page table { min-width: 620px }
+.cu-page .cu-roles { min-width: 480px }
+.cu-page tr > :first-child,
+.cu-modal tr > :first-child {
+  border-top-left-radius: var(--dsw-radius-sm, 8px);
+  border-bottom-left-radius: var(--dsw-radius-sm, 8px);
+}
+.cu-page tr > :last-child,
+.cu-modal tr > :last-child {
+  border-top-right-radius: var(--dsw-radius-sm, 8px);
+  border-bottom-right-radius: var(--dsw-radius-sm, 8px);
+}
+.cu-page th, .cu-page td, .cu-modal th, .cu-modal td {
+  text-align: start; padding: 9px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+}
+/* Paint the translucent hover token over an opaque base so scrolling text never shows through. */
+.cu-page th, .cu-modal th {
+  position: sticky; top: 0; z-index: 1; font-weight: 550; color: var(--cu-sub);
+  background: var(--cu-surface); background-image: linear-gradient(var(--cu-hover), var(--cu-hover));
+}
+/* A single straight divider under the rounded cells. Reserve its pixel in the row height. */
+.cu-page tbody tr, .cu-modal tbody tr {
+  background: linear-gradient(var(--cu-line), var(--cu-line)) left bottom / 100% 1px no-repeat;
+}
+.cu-page td, .cu-modal td { border-bottom: 1px solid transparent }
+.cu-page tbody tr:hover > td, .cu-page tbody tr:focus-within > td,
+.cu-modal tbody tr:hover > td, .cu-modal tbody tr:focus-within > td {
+  background-color: var(--cu-hover); background-clip: padding-box;
+}
+.cu-page td:first-child { font-weight: 550 }
+.cu-page th:last-child, .cu-page td:last-child { text-align: end; width: 76px }
+.cu-page td:last-child > span { vertical-align: middle }
+.cu-members th:first-child { width: 20% }
+.cu-members th:nth-child(4) { width: 96px }
+.cu-state { display: inline-flex; gap: 8px; align-items: center; color: var(--cu-sub) }
+.cu-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-tertiary) }
+.cu-state[data-status=active]::before { background: var(--dsw-alias-state-success-primary) }
+.cu-state[data-status=pending]::before { background: var(--dsw-alias-state-warning-primary) }
+.cu-names { gap: 6px }
+.cu-names small { padding: 1px 6px; background: var(--cu-hover); color: var(--cu-sub); border-radius: 5px }
+.cu-names span, .cu-node-label span, .cu-picker-button span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; min-width: 0 }
+.cu-roles th:first-child { width: 38% }
+.cu-pager {
+  flex: none; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; min-height: 68px; padding-block: 8px;
+  color: var(--cu-sub); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.cu-pager nav, .cu-page-number { display: inline-flex; align-items: center; gap: 7px }
+.cu-pager nav { margin-inline-start: auto; flex-wrap: wrap }
+.cu-pager button, .cu-field .cu-picker-button {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 3px 9px;
+  background: var(--cu-layer); border: 1px solid var(--cu-line); border-radius: var(--cu-radius);
+  font: inherit; font-weight: 400; color: var(--cu-text); cursor: pointer;
+}
+.cu-pager .cu-picker { width: 125px; margin-inline-end: 4px }
+.cu-field .cu-picker { width: 100%; min-width: 0 }
+.cu-pager .cu-picker-button, .cu-field .cu-picker-button { justify-content: space-between; gap: 8px; width: 100%; padding: 4px 10px }
+.cu-picker-button svg { flex: none }
+.cu-pager button[aria-current=page], .cu-pager button[aria-current=page]:hover {
+  background: var(--dsw-alias-button-primary-fill, var(--cu-text));
+  color: var(--dsw-alias-label-primary-foreground, var(--cu-surface)); border-color: transparent;
+}
+.cu-pager button:disabled, .cu-picker-button:disabled { opacity: .55; cursor: default }

@@ -26,22 +26,53 @@ export function sessionCookie(request: ConnectionTrustRequest, cookieName: strin
 
 export const ingressKeyHeader = 'x-dsh-ingress-key'
 
-function authority(request: ConnectionTrustRequest, protocol: string): URL | undefined {
-  const host = header(request, 'host')
+function authority(host: string | undefined, protocol: string): URL | undefined {
   if (host === undefined || !/^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/i.test(host)) return undefined
   try { return new URL(`${protocol}//${host}`) }
   catch { return undefined }
 }
 
-/** Derive browser authority from a loopback URL or a proven HTTPS ingress. */
-export function nativeWebOrigin(request: ConnectionTrustRequest, proxySecret?: string): URL | undefined {
+// URL also accepts non-canonical numeric hosts (for example, 127.1). Do not
+// let an alternate spelling opt a different Host header into an HTTP site.
+function exactHttpOrigin(host: string | undefined): URL | undefined {
+  if (!host) return undefined
+  const url = authority(host, 'http:')
+  if (!url || url.port === '0') return undefined
+  const raw = host.toLowerCase()
+  return raw === url.host || (!url.port && raw === url.hostname + ':80') ? url : undefined
+}
+
+function validHttpHostname(hostname: string): boolean {
+  if (hostname.startsWith('[')) return true // URL has already validated the IPv6 literal.
+  return hostname.length <= 253 && hostname.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+}
+
+/** Parse the site's opt-in HTTP addresses once, before publishing userAuth. */
+export function allowedHttpOrigins(value?: string): ReadonlySet<string> {
+  const origins = new Set<string>()
+  if (!value?.trim()) return origins
+  for (const item of value.split(',')) {
+    const match = /^http:\/\/([^/]+)\/?$/i.exec(item.trim())
+    const url = exactHttpOrigin(match?.[1])
+    if (!url || !validHttpHostname(url.hostname)) {
+      throw new Error('DSH_WEB_ALLOWED_ORIGINS must contain comma-separated HTTP origins without paths or wildcards')
+    }
+    origins.add(url.origin)
+  }
+  return origins
+}
+
+/** Direct HTTP uses Host only. A configured HTTPS ingress cannot be downgraded. */
+export function nativeWebOrigin(request: ConnectionTrustRequest, proxySecret?: string, httpOrigins?: ReadonlySet<string>): URL | undefined {
+  const host = header(request, 'host')
   const key = header(request, ingressKeyHeader)
   if (proxySecret !== undefined && key !== undefined && Buffer.byteLength(key) === Buffer.byteLength(proxySecret)
     && timingSafeEqual(Buffer.from(key), Buffer.from(proxySecret))) {
-    return header(request, 'x-forwarded-proto') === 'https' ? authority(request, 'https:') : undefined
+    return header(request, 'x-forwarded-proto') === 'https' ? authority(host, 'https:') : undefined
   }
-  const origin = authority(request, 'http:')
-  return origin && ['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname) ? origin : undefined
+  const origin = exactHttpOrigin(host)
+  if (!origin || ['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname)) return origin
+  return proxySecret === undefined && httpOrigins?.has(origin.origin) ? origin : undefined
 }
 
 export function cookieNameForOrigin(origin: URL): string {
@@ -50,7 +81,7 @@ export function cookieNameForOrigin(origin: URL): string {
 
 /** Fence the deployment authority, cross-site requests and insecure transport. */
 export function assertOrigin(request: ConnectionTrustRequest & { method?: string | undefined }, origin: URL, mutation: boolean, allowEntryDocument = false): void {
-  if (authority(request, origin.protocol)?.host !== origin.host) throw new HttpError('FORBIDDEN', 403)
+  if (authority(header(request, 'host'), origin.protocol)?.host !== origin.host) throw new HttpError('FORBIDDEN', 403)
   const supplied = header(request, 'origin')
   if ((mutation && supplied !== origin.origin) || (supplied !== undefined && supplied !== origin.origin)) throw new HttpError('FORBIDDEN', 403)
   const site = header(request, 'sec-fetch-site')

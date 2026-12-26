@@ -2,14 +2,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
 
 type Action = 'session.archive' | 'session.unarchive' | 'session.delete'
-  | 'session.create' | 'session.reuse' | 'session.rename' | 'session.prompt'
+  | 'session.create' | 'session.reuse' | 'session.rename' | 'session.prompt' | 'session.attachment.upload'
   | 'schedule.restore' | 'schedule.run' | 'schedule.create' | 'schedule.edit' | 'schedule.delete'
 
 interface WorkspaceEvent {
   readonly action: Action
   readonly actorId?: string
   readonly targetId?: string
-  readonly source?: 'RPC' | 'Tool' | 'Server'
+  readonly source?: 'RPC' | 'Tool' | 'Server' | 'Web'
   readonly req?: IncomingMessage
   readonly outcome: 'success' | 'deny' | 'failure'
   readonly operation?: string
@@ -18,6 +18,8 @@ interface WorkspaceEvent {
   readonly attempt?: number
   readonly automaticRetry?: boolean
   readonly code?: string
+  readonly validation?: boolean
+  readonly error?: { readonly name: string; readonly message: string; readonly stack?: string; readonly code?: string }
   readonly status?: number
   readonly requestData?: { readonly message: string; readonly mode?: 'queue' | 'steer'; readonly attachmentCount?: number }
   readonly responseData?: { readonly accepted: true }

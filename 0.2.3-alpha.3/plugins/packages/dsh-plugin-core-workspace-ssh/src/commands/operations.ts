@@ -1,5 +1,5 @@
 import { workspaceSearchSpec } from './workspace-file-search.js'
-import { directories, python } from './file-commands.js'
+import { directories, python, releaseOffice } from './file-commands.js'
 
 const readFile = directories + `
 import errno
@@ -47,6 +47,7 @@ const makeChild = [
 
 /** Translate checked workspace operations into commands for this Linux account. */
 export const operations = Object.freeze({
+  releaseOffice: (home: string, file: string, version: string) => [...python, releaseOffice, file, home, version],
   read: (home: string, path: string, start: string, length: string) => [...python, readFile, home, path, start, length],
   createChild: (home: string, directory: string, name: string) =>
     ['/bin/sh', '-c', makeChild, 'dsh-account-directory', home, directory, name],

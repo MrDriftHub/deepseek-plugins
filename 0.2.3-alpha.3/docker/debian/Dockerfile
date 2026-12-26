@@ -49,7 +49,7 @@ sed -i -E 's/^#*font\.sans-serif:.*/font.sans-serif: WenQuanYi Zen Hei, DejaVu S
     /opt/python/lib/python*/site-packages/matplotlib/mpl-data/matplotlibrc
 PYTHON
 
-# 断网自检。空卷首次挂载 /etc 时需要恢复系统配置，保留容器运行时提供的网络文件。
+# 断网自检。系统账号数据库使用容器自身的 /etc。
 RUN --network=none <<'CHECK'
 set -eu
 grep -q '^VERSION_ID="13"$' /etc/os-release
@@ -61,42 +61,20 @@ python -B -c 'import numpy, scipy, pandas, matplotlib, PIL, openpyxl, xlsxwriter
 libreoffice --headless --version
 fc-list :lang=zh | grep -q .
 rm -rf /root/.config/libreoffice /root/.cache/matplotlib
-tar -C /etc --exclude=./hosts --exclude=./hostname --exclude=./resolv.conf -czf /opt/etc.tar.gz .
 CHECK
 
+COPY --chmod=0755 accounts.py /usr/local/sbin/dsh-accounts
+COPY --chmod=0755 import-accounts.py /usr/local/sbin/dsh-import-accounts
 COPY --chmod=0755 <<'SSHD' /usr/local/bin/start-sshd
 #!/bin/sh
 set -eu
-if [ ! -e /etc/passwd ] || [ -e /etc/.dsh-initializing ]; then
-    touch /etc/.dsh-initializing
-    tar -C /etc --numeric-owner --skip-old-files -xzf /opt/etc.tar.gz
-    test -s /etc/passwd && test -s /etc/group && test -s /etc/shadow || exit 1
-    rm /etc/.dsh-initializing
-fi
 test "$(id -u root)" = 0
 install -d -m 0700 /root /root/.ssh /root/default
 install -d -m 0755 /home /run/sshd /etc/dsh /etc/ssh/dsh-authorized-keys
 # 登录 Shell 会重设 sshd 传入的 PATH。已有配置保持不变。
 [ -f /etc/profile.d/workspace-python.sh ] || echo 'export PATH="/opt/python/bin:$PATH"' > /etc/profile.d/workspace-python.sh
-ssh-keygen -A
-# 可选的只读登录公钥挂载，按 Linux 用户名匹配，容器中无需保存登录私钥。
-if [ -f /run/ssh-login/root ]; then
-    ssh-keygen -lf /run/ssh-login/root >/dev/null
-    install -d -m 0700 /run/sshd/authorized
-    install -m 0600 /run/ssh-login/root /run/sshd/authorized/root
-fi
-if [ -f /run/ssh-login/member ]; then
-    ssh-keygen -lf /run/ssh-login/member >/dev/null
-    if [ -e /etc/dsh/member.pub ] || [ -L /etc/dsh/member.pub ]; then
-        [ ! -L /etc/dsh/member.pub ] && cmp -s /run/ssh-login/member /etc/dsh/member.pub || {
-            echo 'Member public key mismatch, refusing to replace existing authorization.' >&2
-            exit 1
-        }
-    else
-        install -m 0644 /run/ssh-login/member /etc/dsh/member.pub
-    fi
-fi
-exec /usr/sbin/sshd -D -e -f /dev/null -o HostKey=/etc/ssh/ssh_host_ed25519_key \
+/usr/local/sbin/dsh-accounts boot
+exec /usr/sbin/sshd -D -e -f /dev/null -o HostKey=/var/lib/dsh/ssh/ssh_host_ed25519_key \
     -o UsePAM=yes -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no \
     -o KbdInteractiveAuthentication=no -o DisableForwarding=yes \
     -o 'Subsystem=sftp internal-sftp' -o 'AuthorizedKeysFile=.ssh/authorized_keys /etc/ssh/dsh-authorized-keys/%u /run/sshd/authorized/%u' \

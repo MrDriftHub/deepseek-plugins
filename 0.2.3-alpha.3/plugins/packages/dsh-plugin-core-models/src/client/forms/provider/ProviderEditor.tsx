@@ -291,8 +291,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const providerApi = stringAt(draft, 'api')
   const editedEndpoint = stringAt(draft, 'baseURL')
   const protocolRequired = props.compactSetup && props.setupProtocolMixed && editedEndpoint !== undefined && providerApi === undefined
-  const addressRequired = props.compactSetup && props.setupProtocolMixed && providerApi !== undefined
-    && providerApi !== props.setupProtocol && editedEndpoint === undefined
+  const addressRequired = props.compactSetup && !ollama && editedEndpoint === undefined
+    && (editedBaseURL || (props.setupProtocolMixed && providerApi !== undefined && providerApi !== props.setupProtocol))
   const validationFailure = credentialFailure !== undefined ? t(credentialFailure)
     : ollama?.invalid ?? (protocolRequired ? t('customApiRequired') : addressRequired ? t('fetchNeedsBaseUrl') : modelValidationFailure)
   // What the form currently shows, which is what an interrogation must ask:
@@ -358,7 +358,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       setCommittedOriginal(next)
     }
     if (keyValue.length > 0) {
-      const stored = await operations.storeCredential(keyRef, keyValue)
+      const stored = await operations.storeCredential(keyRef, keyValue, props.provider)
       if (stored !== undefined) return stored
     }
     setKeyDraft('')
@@ -422,7 +422,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     // route. Without one, a catalog route authenticates the way the directory
     // reports, and a declared route sends no key at all.
     const namedRef = stringAt(fallback, 'apiKeyEnv')
-    const nativeAuth = namedRef === undefined ? props.nativeAuth : undefined
+    const nativeAuth = namedRef === undefined && props.provider !== 'deepseek' ? props.nativeAuth : undefined
     // Display method-neutral references without changing the adapter's lookup.
     const authRefs = namedRef === undefined
       ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]

@@ -1,0 +1,33 @@
+/* The hero.frame contract reserves negative z-index for decoration. */
+.fangxu-landscape {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 50%;
+  bottom: calc(50% + 108px);
+  transform: translateX(-50%);
+  width: min(90%, 650px, calc(210vh - 580px));
+  aspect-ratio: 4.4;
+  max-height: max(0px, calc(50% - 136px));
+  isolation: isolate;
+  background-color: var(--dsw-alias-bg-base);
+}
+.fangxu-landscape::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: url("/fangxu/peaks.png") center / 100% auto no-repeat;
+  mix-blend-mode: multiply;
+  -webkit-mask-image: radial-gradient(ellipse 53% 68%, #000 65%, transparent 98%);
+  mask-image: radial-gradient(ellipse 53% 68%, #000 65%, transparent 98%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fangxu-landscape::before { background-image: url("/fangxu/peaks-motion.webp"); }
+}
+body[data-ds-dark-theme] .fangxu-landscape::before {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
+}
+@media (max-height: 490px) {
+  .fangxu-landscape { display: none; }
+}

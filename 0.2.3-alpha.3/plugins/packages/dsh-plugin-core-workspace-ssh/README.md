@@ -17,6 +17,8 @@ Web 从 [部署配置](../../../docker/dsh/.env.example) 读取一台执行机�
 
 [连接配置](src/deployment.ts) 从镜像指定的 `DSH_CONFIG_DIR` 读取 `ssh-root` 和 `ssh-member` 两份不同的私钥。执行机将管理员公钥授权给 root，成员公钥保存为 `/etc/dsh/member.pub`，首次使用时写入 `/etc/ssh/dsh-authorized-keys/<Linux 用户名>`。详见 [部署步骤](../../../docker/README.md#配置执行环境)。
 
+使用配套 Debian 镜像时，将 `/home`、`/root` 和 `/var/lib/dsh` 分别挂载到可写持久卷。镜像里的 `dsh-accounts` 在账号锁内分配 UID、GID，记录主目录和授权状态，容器启动时按原分配恢复。用户目录通过归属和权限校验后才允许登录。归档删除会撤销授权，已分配的编号不再交给新用户。已部署站点先导入原执行机的身份数据，不能拿空状态卷直接接管已有成员目录。外部 SSH 主机沿用系统账号管理。
+
 `DSH_AUTH_DEPLOYMENT_ADMIN_ID` 与认证插件共用固定 UUID。未配置执行机时 Web 可启动，远端功能不可用。配置不完整、密钥重复、指纹不匹配或沙箱校验失败时拒绝执行。
 
 ## 服务边界
@@ -24,7 +26,7 @@ Web 从 [部署配置](../../../docker/dsh/.env.example) 读取一台执行机�
 | 服务 | 使用场景 |
 | --- | --- |
 | `platform.workspaceExecution` | 工作区控制器验证身份、准备目录、打开执行作用域。作用域按账号绑定，调用方负责释放。 |
-| `platform.accountFiles` | 聊天、技能和知识库通过 `withFiles` 在账号主目录内读写。回调内的 `sessionFiles` 按会话路径传输和校验附件。`ensurePrivateDirectory` 创建私有子目录。共享原件通过 `withSharedFiles` 限制在 `/home/.rag`，业务层先核验资源权限。 |
+| `platform.accountFiles` | 聊天、技能和知识库通过 `withFiles` 在账号主目录内读写。回调内的 `sessionFiles` 按会话路径传输和校验附件。普通聊天只接受 `~/.tmp/YYYY-MM-DD/session-<UUID>/<内容摘要>[.扩展名]`，逐层核验目录归属和私有权限。`ensurePrivateDirectory` 创建私有子目录。共享原件通过 `withSharedFiles` 限制在 `/home/.rag`，业务层先核验资源权限。 |
 | `platform.memberHomeArchive` | 配置归档目录后，由工作区生命周期服务凭删除记录触发归档和清理。 |
 
 账号由 `userAuth` 授权，是否允许首次准备目录由 `platform.sessionOwnership` 判断。文件回调结束或连接断开后，已签发的文件句柄失效。只需要文件操作的插件应使用文件服务。
@@ -44,6 +46,8 @@ Web 从 [部署配置](../../../docker/dsh/.env.example) 读取一台执行机�
 Workflow 和 PTC 的官方 Node 运行时在 Linux Web 容器内执行。每个进程使用独立临时目录，无法直接打开远端路径。工作区文件和命令通过已授权的工具及子智能体访问。Web 镜像需提供系统 Python 3、`python3-seccomp` 与 Landlock。
 
 远端需启用 SSH 和 SFTP，并提供系统 Python 3.11 或更高版本、`python3-seccomp`、Landlock 和 `setpriv`。SFTP 解析现有路径。文件预览、附件传输和原子写入通过 SSH 数据流完成，按目录描述符校验路径。远端无需 Node.js、DSH helper 或 PTC 启动文件。
+
+`workspace-write` 下，SSH 沙箱命令允许写入当前账号主目录里的 `.cache/` 和 `.config/libreoffice/`。由账号作用域提供主目录，按登录 UID 核对归属和权限，逐级固定目录句柄并拒绝符号链接。此授权不覆盖其他配置、其他用户的同名目录或只读模式。
 
 交互终端使用 SSH 伪终端，当前会话授权及工作目录检查由原生终端接口负责，实际启动仍由该会话的 SSH 连接完成。取消或断线后，操作按连接错误处理，其他账号和会话的连接各自独立。
 

@@ -38,7 +38,7 @@ export interface ModelsOperations {
    * @param value - the literal to store.
    * @returns the refusal message, or undefined once stored.
    */
-  storeCredential(ref: string, value: string): Promise<string | undefined>
+  storeCredential(ref: string, value: string, provider: string): Promise<string | undefined>
   /**
    * Remove one credential reference (idempotent).
    * @param ref - credential reference name.

@@ -1,0 +1,16 @@
+# Only for a disposable, isolated Web process. No edits to the real profile.
+- id: system-prompt
+  disabled: true
+- id: tools
+  disabled: true
+- id: skill
+  disabled: true
+- insert:
+    - id: index-skills
+      name: '/opt/dsh/collect/skills.mjs'
+    - id: index-prompt
+      name: '/opt/dsh/collect/prompt.mjs'
+    - id: index-tools
+      name: '/opt/dsh/collect/tools.mjs'
+    - id: index-writer
+      name: '/opt/dsh/collect/writer.mjs'

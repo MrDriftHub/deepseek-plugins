@@ -2,7 +2,8 @@
 import type { CredentialInfo, LlmConfigurableProvider, LlmDiscoveredModel, LlmProviderInfo, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ConfigurationFormContext, FormValues } from '../../contracts/configuration.js'
 import type { SettingsDescribeFace, SettingsMirrorSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { ModelsSettingsStore } from '../state/store.ts'
+import { DEEPSEEK_PROVIDER } from '../../contracts/identity.js'
+import { deriveKeyRef, ModelsSettingsStore } from '../state/store.ts'
 import type { ModelsOperations, SettingsWriteOutcome } from '../api/operations.ts'
 import type { SettingsSchemaOperations } from '../state/schema-operations.ts'
 import { SettingsSchemaService } from '../state/settings-schema.ts'
@@ -144,11 +145,24 @@ export function createModelDraftAdapter(context: ConfigurationFormContext): Mode
         return { kind: 'written', view }
       }) } catch (error) { return { kind: 'refused', message: failure(error) } }
     },
-    async storeCredential(ref, value) {
+    async storeCredential(ref, value, provider) {
       try { await change(async () => {
         if (!reference(ref) || !value || /[\r\n\0]/.test(value)) throw new Error('API Key格式不正确。')
-        const official = mirror.view?.namespaces.find(view => view.ns === 'llm-deepseek')
-        if (!draft.sections['llm-deepseek'] && official && schema.getPath(official.value, ['apiKeyEnv']) === ref) draft.sections['llm-deepseek'] = {}
+        // Only the selected provider can create a route. A credential name
+        // alone cannot distinguish the two DeepSeek protocols.
+        const providers = draft.sections['llm-pi-ai']?.providers
+        const openai = object(providers) ? providers.deepseek : undefined
+        if (provider === DEEPSEEK_PROVIDER) {
+          const official = draft.sections['llm-deepseek'] ??= {}
+          if (object(openai) && openai.apiKeyEnv === ref) {
+            ref = 'DEEPSEEK__MESSAGES_API_KEY'
+            official.apiKeyEnv = ref
+          }
+        } else if (provider === 'deepseek' && object(openai) && ref === 'DEEPSEEK_API_KEY') {
+          // Split an existing shared reference only when a new key is entered.
+          ref = deriveKeyRef(provider)
+          openai.apiKeyEnv = ref
+        }
         draft.secrets[ref] = value; draft.removedCredentials = draft.removedCredentials.filter(value => value !== ref); version++; held = undefined; await describe()
       }); return undefined }
       catch (error) { return failure(error) }
