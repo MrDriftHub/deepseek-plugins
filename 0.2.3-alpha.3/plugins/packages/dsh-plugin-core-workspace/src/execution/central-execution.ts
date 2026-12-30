@@ -9,12 +9,13 @@ import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
 import { AccountFileSystem, mountExecutionAdapters, providerForScope, type OrdinaryToolFiles } from './execution-adapter.js'
-import { openAccountScope, type ExecutionScope, type WorkspaceExecution } from './workspace-execution.js'
+import { executionFor, openAccountScope, type ExecutionScope, type PrivateDirectoryRequest, type WorkspaceExecution } from './workspace-execution.js'
 import type { SessionOwnership } from '../session/central-session-state.js'
 import { chatInputsFor } from '../attachments/execution-attachments.js'
+import { registerSessionReader } from '../attachments/session-files.js'
 import { withOfficeOutput } from '../files/office-output.js'
 import { ordinaryService } from '../session/ordinary-session.js'
-import { assertAccountId } from '../account/policy.js'
+import { assertAccountId, assertAccountUsername } from '../account/policy.js'
 import { EnvironmentError } from '../types.js'
 
 const executionProviders = ['fs', 'subprocess', 'sandbox', 'shell'] as const
@@ -24,8 +25,8 @@ export const agentPresetsKey = 'platform.agent-presets'
 
 /** Only account scopes obtained from the current provider can be bound to an Agent. */
 export async function openAgentScope(provider: Pick<WorkspaceExecution, 'openScope'> | undefined,
-  accountId: string, signal?: AbortSignal): Promise<ExecutionScope> {
-  const raw = await openAccountScope(provider, accountId, signal)
+  accountId: string, signal?: AbortSignal, request?: PrivateDirectoryRequest): Promise<ExecutionScope> {
+  const raw = await openAccountScope(provider, accountId, signal, request)
   const lifetime = { accountId, closed: false }
   const scope = Object.freeze({ ...raw, async dispose() {
     if (lifetime.closed) return
@@ -136,9 +137,45 @@ class UserExecution implements UserExecutionService {
     if (this.bindings.has(agent) || this.callers.has(caller) || agents === undefined || agents.get(agent.id) !== undefined) {
       throw new EnvironmentError('EXECUTION_AGENT_ALREADY_BOUND', 'Bind the execution scope once before publishing the Agent')
     }
-    agent.ctx.effect(() => () => {
-      this.bindings.delete(agent)
-      this.callers.delete(caller)
+    agent.ctx.effect(() => {
+      const lifetime = new AbortController()
+      const unregister = !binding.root && registerSessionReader(agent, grant => {
+        // Pin exactly this binding for the lifetime of one grant. Reconnects
+        // may serve new grants but may never resume a read from an old one.
+        const current = this.requireBinding(agent)
+        const { scope } = current
+        const session = agent.session
+        const { accountId, sessionId } = grant
+        const active = () => {
+          if (this.closed || lifetime.signal.aborted || grant.signal.aborted || current.root
+            || !this.isCurrent(current) || agent.id !== sessionId || agent.session !== session
+            || session.header.id !== sessionId || session.header.origin !== undefined
+            || agent.ctx.get('agents')?.get(agent.id) !== agent || scope.accountId !== accountId
+            || !scope.withSessionReads || this.current.getStore()?.files !== undefined) return false
+          try {
+            // The provider determines the unprivileged login, including for Web administrators.
+            const account = executionFor(agent.ctx)?.identity(accountId)
+            return account?.accountId === accountId && scope.home === '/home/' + account.username
+              && this.requireBinding(agent) === current
+          } catch { return false }
+        }
+        return {
+          active,
+          async use(signal, task) {
+            if (!active() || !scope.withSessionReads) throw new EnvironmentError('EXECUTION_SCOPE_UNAVAILABLE', 'Inactive session reader')
+            return scope.withSessionReads(AbortSignal.any([lifetime.signal, grant.signal, signal]), async access => {
+              if (!active() || access.home !== scope.home) throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Invalid session reader')
+              return task(access)
+            })
+          },
+        }
+      })
+      return () => {
+        this.bindings.delete(agent)
+        this.callers.delete(caller)
+        if (unregister) unregister()
+        lifetime.abort()
+      }
     }, 'user-execution: agent binding')
     this.bindings.set(agent, binding)
     this.callers.set(caller, agent)
@@ -259,6 +296,10 @@ class UserExecution implements UserExecutionService {
   private validateScope(accountId: string, scope: ExecutionScope): void {
     if (requireReadyScope(scope).accountId !== assertAccountId(accountId)) {
       throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Agent and SSH execution accounts do not match')
+    }
+    const username = assertAccountUsername(posix.basename(scope.home))
+    if (username === 'root' || scope.home !== '/home/' + username) {
+      throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'An Agent requires a non-root account home')
     }
     const mode = this.adapterMode?.()
     if (mode !== undefined && (

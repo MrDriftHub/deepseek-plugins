@@ -26,14 +26,16 @@ export function policy(ctx, policies, prompt) {
     accepts,
     async prepare(accountId, id, signal) {
       await policies.refresh()
-      const home = await homes.ensureAccountHome(accountId, signal)
-      if (homeOf(accountId) !== home) unavailable()
-      return prepareDirectory(ctx, accountId, id, home, today(), signal)
+      signal.throwIfAborted()
+      // The controller binds the home first. Opening this Agent's own SSH
+      // scope creates and verifies its private directory before binding.
+      return pathFor(homeOf(accountId), id, today())
     },
     async restore(accountId, id, cwd, signal) {
       if (!accepts(accountId, id, cwd)) unavailable()
       await policies.refresh()
-      await prepareDirectory(ctx, accountId, id, homeOf(accountId), posix.basename(posix.dirname(cwd)), signal)
+      signal.throwIfAborted()
+      if (!accepts(accountId, id, cwd)) unavailable()
     },
     bind(agentCtx, agent, accountId) {
       const id = agent.session.header.id
@@ -63,10 +65,14 @@ export function policy(ctx, policies, prompt) {
     },
     async beforeInput(agent, accountId, signal) {
       const binding = mounted.get(agent)
-      if (ctx.get('userAuth')?.authorizeUser(accountId, 'system.self.access')?.user.id !== accountId || !binding || binding.accountId !== accountId) unavailable()
+      const check = () => {
+        signal.throwIfAborted()
+        if (ctx.get('userAuth')?.authorizeUser(accountId, 'system.self.access')?.user.id !== accountId
+          || !binding || binding.accountId !== accountId || mounted.get(agent) !== binding) unavailable()
+      }
+      check()
       const nextPolicy = await policies.refresh()
-      signal.throwIfAborted()
-      if (mounted.get(agent) !== binding) unavailable()
+      check()
       binding.rules.update(nextPolicy, prompt.current())
       const id = agent.session.header.id
       const directory = agent.ctx.get('workingDirectory')
@@ -77,6 +83,7 @@ export function policy(ctx, policies, prompt) {
       if (current === pathFor(home, id, day)) return
       if (agent.status === 'running') unavailable()
       const next = await prepareDirectory(ctx, accountId, id, home, day, signal)
+      check()
       if (await directory.set(agent, next, signal) !== next) unavailable()
     },
   })

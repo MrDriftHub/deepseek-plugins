@@ -36,8 +36,8 @@ export async function readSshDeployment(env: NodeJS.ProcessEnv): Promise<SshDepl
   if (!hostKeySha256 || !validHostKeyFingerprint(hostKeySha256)) invalid('Invalid DSH_SSH_HOST_KEY_SHA256')
   const directory = env.DSH_CONFIG_DIR
   if (!directory || !isAbsolute(directory)) invalid('Set DSH_CONFIG_DIR to the deployment configuration directory')
-  const administratorKey = join(directory, 'ssh-root')
-  const memberKey = join(directory, 'ssh-member')
+  const administratorKey = join(directory, 'ssh', 'ssh-root')
+  const memberKey = join(directory, 'ssh', 'ssh-member')
   const { utils } = (await import('ssh2')).default
   async function publicKey(path: string, name: string): Promise<Buffer> {
     const bytes = await readFile(path).catch(() => invalid('Cannot read ' + name))

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-core-workspace-ssh",
-  "version": "0.2.3-alpha.3-0.1.11",
+  "version": "0.2.3-alpha.3-0.1.20",
   "description": "Per-account Linux execution, sandbox and file access over SSH and SFTP",
   "private": true,
   "type": "module",

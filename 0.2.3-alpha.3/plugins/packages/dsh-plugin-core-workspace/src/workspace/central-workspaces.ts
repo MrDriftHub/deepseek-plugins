@@ -71,12 +71,14 @@ export interface WorkspaceOwnership {
   accountAtWorkspace(path: string): string | undefined
   /** Durable account home; retained after workspace removal and account deletion for lifecycle owners. */
   accountHome(accountId: string): string | undefined
+  /** Reserve the identity locally. The caller must still verify the home on its own SSH scope. */
+  planAccountHome(accountId: string, signal?: AbortSignal): Promise<{ home: string; prepareDefault: boolean }>
   /** Bind and verify the authenticated execution identity without publishing a Workspace. */
   ensureAccountHome(accountId: string, signal?: AbortSignal): Promise<string>
 }
 
 function homeFor(account: ExecutionAccount): string {
-  return account.kind === 'deployment-administrator' ? '/root' : '/home/' + assertAccountUsername(account.username)
+  return '/home/' + assertAccountUsername(account.username)
 }
 
 function isWithin(home: string, path: string): boolean {
@@ -122,7 +124,7 @@ function parseAccount(accountId: string, input: unknown): AccountWorkspaces {
   if (kind !== 'member' && kind !== 'deployment-administrator') badStore()
   let username: string
   try { username = assertAccountUsername(raw.username as string) } catch { badStore() }
-  if (kind === 'member' && username === 'root') badStore()
+  if (username === 'root') badStore()
   const home = homeFor({ accountId, kind, username })
   if (!Array.isArray(raw.items)) badStore()
   const ids = new Set<string>()
@@ -167,9 +169,12 @@ export class CentralWorkspaces {
       const { tables } = await unit.loadAll()
       const accounts = new Map<string, AccountWorkspaces>()
       const workspaceIds = new Set<Id>()
+      const usernames = new Set<string>()
       for (const [account, record] of Object.entries(tables[table] ?? {})) {
         const accountId = assertAccountId(account)
         const state = parseAccount(accountId, record)
+        if (usernames.has(state.username)) badStore()
+        usernames.add(state.username)
         for (const { workspaceId } of state.items) {
           if (workspaceIds.has(workspaceId)) badStore()
           workspaceIds.add(workspaceId)
@@ -223,10 +228,19 @@ export class CentralWorkspaces {
           const account = this.accounts.get(accountId)
           return account === undefined ? undefined : homeFor({ accountId, ...account })
         },
+        planAccountHome: async (accountId: string, signal?: AbortSignal) => {
+          if (!state.accountScopedWrites) throw new EnvironmentError('WORKSPACE_ACCESS_REVOKED', 'Account home preparation is unavailable')
+          const identity = await this.bindIdentity(accountId, signal)
+          const prepareDefault = await this.needsDefault(accountId)
+          signal?.throwIfAborted()
+          if (!state.accountScopedWrites || state.accountHome(accountId) !== homeFor(identity)) {
+            throw new EnvironmentError('WORKSPACE_ACCESS_REVOKED', 'Account home preparation is unavailable')
+          }
+          return { home: homeFor(identity), prepareDefault }
+        },
         ensureAccountHome: async (accountId: string, signal?: AbortSignal) => {
           if (!state.accountScopedWrites) throw new EnvironmentError('WORKSPACE_ACCESS_REVOKED', 'Account home preparation is unavailable')
-          const existing = this.accounts.get(assertAccountId(accountId))
-          const prepareDefault = !existing?.defaultWorkspaceId && !existing?.items.length && !await this.options.hasSessionHistory(accountId)
+          const prepareDefault = await this.needsDefault(accountId)
           return this.withAccess(accountId, { signal, prepareDefault }, async ({ account }) => {
             signal?.throwIfAborted()
             if (!active) throw new EnvironmentError('WORKSPACE_ACCESS_REVOKED', 'Account home preparation is unavailable')
@@ -414,19 +428,28 @@ export class CentralWorkspaces {
     return this.closing
   }
 
+  private async needsDefault(accountId: string): Promise<boolean> {
+    const existing = this.accounts.get(assertAccountId(accountId))
+    return !existing?.defaultWorkspaceId && !existing?.items.length && !await this.options.hasSessionHistory(accountId)
+  }
+
+  private bindIdentity(accountId: string, signal?: AbortSignal): Promise<ExecutionAccount> {
+    return this.mutate(async () => {
+      signal?.throwIfAborted()
+      const identity = this.options.identity(assertAccountId(accountId))
+      if (identity.accountId !== accountId) throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Workspace identity belongs to another account')
+      const state = this.stateFor(identity)
+      if (!this.accounts.has(accountId)) await this.persist(accountId, state)
+      return identity
+    })
+  }
+
   private async withAccess<T>(
     accountId: string,
     options: { readonly prepareDefault?: boolean; readonly signal?: AbortSignal },
     use: (access: CentralWorkspaceAccess) => Promise<T>,
   ): Promise<T> {
-    this.ensureReadable()
-    await this.mutate(async () => {
-      options.signal?.throwIfAborted()
-      const identity = this.options.identity(assertAccountId(accountId))
-      if (identity.accountId !== accountId) throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Workspace identity belongs to another account')
-      const state = this.stateFor(identity)
-      if (!this.accounts.has(accountId)) await this.persist(accountId, state)
-    })
+    await this.bindIdentity(accountId, options.signal)
     const access = await this.options.execution(assertAccountId(accountId), options)
     try {
       if (access.account.accountId !== accountId) {
@@ -442,7 +465,10 @@ export class CentralWorkspaces {
   private stateFor(account: ExecutionAccount): AccountWorkspaces {
     const state = this.accounts.get(account.accountId)
     const username = assertAccountUsername(account.username)
-    if (state !== undefined && (state.kind !== account.kind || state.username !== username)) {
+    const mismatch = state !== undefined
+      ? state.kind !== account.kind || state.username !== username
+      : [...this.accounts.values()].some(other => other.username === username)
+    if (username === 'root' || mismatch) {
       throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Workspace storage belongs to another execution identity')
     }
     return state ?? { kind: account.kind, username, items: [] }

@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
 
 type Action = 'session.archive' | 'session.unarchive' | 'session.delete'
-  | 'session.create' | 'session.reuse' | 'session.rename' | 'session.prompt' | 'session.attachment.upload'
+  | 'session.create' | 'session.reuse' | 'session.rename' | 'session.prompt' | 'session.attachment.upload' | 'session.attachment.prepare' | 'session.attachment.ssh' | 'session.model.firstChunk'
   | 'schedule.restore' | 'schedule.run' | 'schedule.create' | 'schedule.edit' | 'schedule.delete'
 
 interface WorkspaceEvent {
@@ -24,6 +24,8 @@ interface WorkspaceEvent {
   readonly requestData?: { readonly message: string; readonly mode?: 'queue' | 'steer'; readonly attachmentCount?: number }
   readonly responseData?: { readonly accepted: true }
   readonly details?: {
+    readonly durationMs?: number
+    readonly count?: number
     readonly mode?: 'ordinary' | 'workspace'
     readonly workspaceId?: string
     readonly sessionId?: string

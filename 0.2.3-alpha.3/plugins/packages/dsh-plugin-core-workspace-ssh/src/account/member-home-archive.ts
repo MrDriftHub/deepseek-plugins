@@ -1,3 +1,4 @@
+import { fileOperation } from '../commands/operations.js'
 import { posix } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { openPrivilegedSshExecutionScope, type SshExecutionProviders, type SshExecutionScope } from '../scope.js'
@@ -188,7 +189,7 @@ export function createMemberHomeArchive(
       signal.throwIfAborted()
       permit()
       const process = providerForScope(scope, 'subprocess').spawn({
-        argv: ['/bin/sh', '-c', script, 'dsh-home-archive', archiveDirectory, ...args],
+        argv: fileOperation(['/bin/sh', '-c', script, 'dsh-home-archive', archiveDirectory, ...args], undefined),
         cwd: '/', signal, graceMs: 1000,
         stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } },
       })

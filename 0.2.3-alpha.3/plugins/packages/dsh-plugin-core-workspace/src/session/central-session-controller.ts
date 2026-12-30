@@ -23,7 +23,7 @@ import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
 import z from '@deepseek-ai/schemastery'
 import { AccountExecutions, accountExecutionDrainKey, type AccountExecutionDrain } from '../account/account-executions.js'
 import { openAgentScope } from '../execution/central-execution.js'
-import type { ExecutionScope } from '../execution/workspace-execution.js'
+import type { ExecutionScope, PrivateDirectoryRequest } from '../execution/workspace-execution.js'
 import { centralSessionDirectoryKey, type CentralSessionDirectory } from './central-session-state.js'
 import { workspaceExecutionKey, executionFor } from '../execution/workspace-execution.js'
 import { workspaceOwnershipChanged, workspaceOwnershipKey, type WorkspaceOwnership } from '../workspace/central-workspaces.js'
@@ -363,7 +363,18 @@ class AccountSessionController extends SessionController {
       }
       signal.throwIfAborted()
       if (!authorized()) deny('session-create-expired')
-      const cwd = ordinary ? await ordinary.prepare(accountId, sessionId, signal) : workspace!.path
+      let cwd: string
+      let preparation: PrivateDirectoryRequest | undefined
+      if (ordinary) {
+        const { home, prepareDefault } = await ownership.planAccountHome(accountId, signal)
+        if (!authorized() || this.ordinary !== ordinary || home !== ownership.accountHome(accountId)) {
+          deny('session-create-expired')
+        }
+        cwd = await ordinary.prepare(accountId, sessionId, signal)
+        preparation = { privateDirectory: cwd, prepareDefault }
+      } else {
+        cwd = workspace!.path
+      }
       const requireCurrent = () => {
         signal.throwIfAborted()
         this.stopping.signal.throwIfAborted()
@@ -388,7 +399,7 @@ class AccountSessionController extends SessionController {
           meta: { cwd, ...(preset === undefined ? {} : { agentPreset: preset }) },
           agentOptions: this.agentOptions(),
         })
-      })
+      }, preparation)
       if (ordinary) requireCurrent()
       this.ownExecution(accountId, created)
       await this.owner.sessions.flush(created.agent.session)
@@ -795,6 +806,9 @@ class AccountSessionController extends SessionController {
       if (this.owner.agents.get(target.sessionId) !== agent || this.agentScopes.get(agent) !== binding) {
         deny('session-agent-scope-unverified', action)
       }
+      if (target.workspaceId === undefined && (!this.ordinary || this.ordinaryBindings.get(agent) !== this.ordinary)) {
+        deny('ordinary-session-unavailable', action)
+      }
       if (!this.available(accountId, target)) {
         deny('workspace-directory-unavailable', action)
       }
@@ -809,7 +823,8 @@ class AccountSessionController extends SessionController {
       await ordinary.restore(accountId, target.sessionId, target.cwd, this.lifetime.signal)
       check()
     }
-    const scope = await this.openVerifiedScope(accountId, target.cwd, this.lifetime.signal, action)
+    const scope = await this.openVerifiedScope(accountId, target.cwd, this.lifetime.signal, action,
+      target.workspaceId === undefined ? { privateDirectory: target.cwd } : undefined)
     let installed = false
     try {
       // The old transport is already fenced, and stays fenced if this retry loses authorization.
@@ -908,7 +923,7 @@ class AccountSessionController extends SessionController {
         await resumed.dispose().catch(() => {})
         throw error
       }
-    })
+    }, ordinary ? { privateDirectory: cwd } : undefined)
   }
 
   private async readShutdownQueue(sessionId: SessionId, capture: NonNullable<ReturnType<CentralSessionDirectory['shutdownQueue']>>, signal: AbortSignal) {
@@ -926,9 +941,9 @@ class AccountSessionController extends SessionController {
 
   private async withExecution<T>(
     accountId: string, cwd: string, signal: AbortSignal, action: SessionAction,
-    operation: (bind: SetupExecution) => Promise<T>,
+    operation: (bind: SetupExecution) => Promise<T>, request?: PrivateDirectoryRequest,
   ): Promise<T> {
-    const scope = await this.openVerifiedScope(accountId, cwd, signal, action)
+    const scope = await this.openVerifiedScope(accountId, cwd, signal, action, request)
     let unowned = true
     try {
       return await operation((agentCtx, agent) => {
@@ -978,9 +993,11 @@ class AccountSessionController extends SessionController {
     await subagents?.drainDescendants(roots)
   }
 
-  private async openVerifiedScope(accountId: string, cwd: string, signal: AbortSignal, action: SessionAction): Promise<ExecutionScope> {
+  private async openVerifiedScope(accountId: string, cwd: string, signal: AbortSignal, action: SessionAction,
+    request?: PrivateDirectoryRequest): Promise<ExecutionScope> {
     const execution = executionFor(this.owner)
-    const scope = await openAgentScope(execution, accountId, signal)
+    const opening = request ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : signal
+    const scope = await openAgentScope(execution, accountId, opening, request)
     try {
       const relative = posix.relative(scope.home, cwd)
       if (!cwd.startsWith('/') || posix.normalize(cwd) !== cwd || /[\\\0\r\n]/.test(cwd)
@@ -989,9 +1006,15 @@ class AccountSessionController extends SessionController {
       }
       const fs = scope.context.get('fs')
       if (fs === undefined) throw new EnvironmentError('EXECUTION_PROVIDER_UNAVAILABLE', 'The account filesystem is unavailable')
-      const directory = await fs.resolve(cwd, { signal })
-      if (fs.processPath(directory) !== cwd || (await fs.stat(directory, signal))?.type !== 'directory') {
-        deny('workspace-directory-unavailable', action)
+      if (request) {
+        if (scope.verifiedDirectory !== cwd || scope.home !== this.workspaceOwnership.accountHome(accountId)) {
+          deny('workspace-directory-unavailable', action)
+        }
+      } else {
+        const directory = await fs.resolve(cwd, { signal })
+        if (fs.processPath(directory) !== cwd || (await fs.stat(directory, signal))?.type !== 'directory') {
+          deny('workspace-directory-unavailable', action)
+        }
       }
       signal.throwIfAborted()
       scope.connectionSignal?.throwIfAborted()

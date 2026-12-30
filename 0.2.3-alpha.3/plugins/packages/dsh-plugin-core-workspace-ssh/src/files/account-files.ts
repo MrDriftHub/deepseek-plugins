@@ -3,6 +3,7 @@ import { FsError, type FileSystem, type FsTarget } from '@deepseek-ai/dsh-fs'
 import { directories, python } from '../commands/file-commands.js'
 import { createSessionFiles } from './session-files.js'
 import { assertAccountUsername } from '../account/policy.js'
+import { fileOperation } from '../commands/operations.js'
 import { providerForScope, type SshExecutionScope } from '../scope.js'
 import type { WorkspaceExecution } from '../workspace-execution.js'
 
@@ -93,7 +94,7 @@ function filesFor(fs: FileSystem, root: string, signal: AbortSignal): Files {
 }
 
 // Existing directories must already be private. Never take over an unsafe tree.
-const preparePrivate = directories + `
+export const preparePrivate = directories + `
 home, relative = sys.argv[1:]
 fd = open_directory(home)
 path = home
@@ -140,27 +141,49 @@ os.fchmod(file, 0o644)
 async function run(scope: SshExecutionScope, signal: AbortSignal, command: string, ...args: string[]) {
   signal.throwIfAborted()
   const result = await providerForScope(scope, 'subprocess').spawn({
-    argv: [...python, command, ...args], cwd: '/', signal, graceMs: 1000,
+    argv: fileOperation([...python, command, ...args], scope.home), cwd: '/', signal, graceMs: 1000,
     stdio: { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } },
   }).done
   signal.throwIfAborted()
   if (result.exitCode !== 0) deny()
 }
 
-export function createAccountFiles(execution: Pick<WorkspaceExecution, 'openScope'>, deploymentAdministratorId: string) {
+export interface SessionReadAccess {
+  readonly home: string
+  readonly signal: AbortSignal
+  readonly sessionFiles: Pick<AccountAccess['sessionFiles'], 'read' | 'verifyMany'>
+}
+
+/** Borrow only the two read operations. Disposal of the grant never closes the Agent's connection. */
+export async function withSessionReads<T>(scope: SshExecutionScope, login: string, signal: AbortSignal,
+  work: (access: SessionReadAccess) => Promise<T>): Promise<T> {
+  const lifetime = new AbortController()
+  const active = AbortSignal.any([lifetime.signal, signal, ...scope.connectionSignal ? [scope.connectionSignal] : []])
+  try {
+    active.throwIfAborted()
+    if (!scope.home.startsWith('/home/') || login === 'root') deny()
+    const { read, verifyMany } = createSessionFiles(scope, active, confined, login)
+    const result = await work(Object.freeze({ home: scope.home, signal: active, sessionFiles: Object.freeze({ read, verifyMany }) }))
+    active.throwIfAborted()
+    return result
+  } finally { lifetime.abort() }
+}
+
+export function createAccountFiles(execution: Pick<WorkspaceExecution, 'openScope'>, deploymentAdministratorId: string,
+  openShared: () => Promise<SshExecutionScope>) {
   async function use<T>(id: string, signal: AbortSignal | undefined,
-    work: (scope: SshExecutionScope, active: AbortSignal) => Promise<T>) {
+    work: (scope: SshExecutionScope, active: AbortSignal) => Promise<T>, shared = false) {
     signal?.throwIfAborted()
     const lifetime = new AbortController()
-    const scope = await execution.openScope(id, signal)
+    const scope = shared ? await openShared() : await execution.openScope(id, signal)
     try {
       const active = AbortSignal.any([lifetime.signal, ...signal ? [signal] : [],
         ...scope.connectionSignal ? [scope.connectionSignal] : []])
       active.throwIfAborted()
       if (scope.accountId !== id) deny()
       const { home, workspace } = scope
-      if (id === deploymentAdministratorId) {
-        if (home !== '/root') deny()
+      if (shared) {
+        if (id !== deploymentAdministratorId || home !== '/root') deny()
       } else {
         const name = assertAccountUsername(posix.basename(home))
         if (home !== '/home/' + name || name === 'root') deny()
@@ -198,7 +221,7 @@ export function createAccountFiles(execution: Pick<WorkspaceExecution, 'openScop
           if (path === sharedRoot) deny()
           await run(scope, active, publishShared, sharedRoot, confined(sharedRoot, path))
         },
-      }))
+      }), true)
     },
   })
 }

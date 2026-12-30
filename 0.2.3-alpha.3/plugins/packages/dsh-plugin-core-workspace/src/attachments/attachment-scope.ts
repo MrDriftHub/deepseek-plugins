@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import { AttachmentError, AttachmentId, isAttachmentError, type FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { AttachmentError, AttachmentId, type ImageAttachmentRef, type FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
@@ -10,7 +10,9 @@ import type { RequestMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import { RemoteError, remoteErrorOf, type PeerScope } from '@deepseek-ai/dsh-typert-protocol'
-import { WorkspaceAttachments } from './workspace-attachments.js'
+import { recordWorkspace } from '../account/audit.js'
+import { imageKey, WorkspaceAttachments } from './workspace-attachments.js'
+import { bindSessionReader, sessionReaderActive } from './session-files.js'
 import { reportUploadFailure } from './upload-audit.js'
 import { setChatInputs, withExecutionAttachmentPaths } from './execution-attachments.js'
 import { ordinaryService } from '../session/ordinary-session.js'
@@ -78,7 +80,7 @@ class AttachmentScopes implements AttachmentScopeService {
   current(): AttachmentScope | undefined {
     const active = this.local.getStore()
     if (active === undefined || active.scope.signal.aborted) return
-    if (!active.authorize()) { active.stop(); return }
+    if (!active.authorize() || !sessionReaderActive(active.scope)) { active.stop(); return }
     return active.scope
   }
 
@@ -109,6 +111,7 @@ class AttachmentScopes implements AttachmentScopeService {
     let reader: AsyncIterator<T> | undefined
     try {
       projection = await this.local.run(grant, () => prepare(grant.scope))
+      let started: number | undefined = performance.now()
       reader = inScope(() => next()[Symbol.asyncIterator]())
       for (;;) {
         grant.scope.signal.throwIfAborted()
@@ -116,6 +119,12 @@ class AttachmentScopes implements AttachmentScopeService {
         const item = await inScope(() => reader!.next())
         if (item.done) return
         if (this.local.run(grant, () => this.current()) === undefined) throw denied()
+        if (started !== undefined) {
+          recordWorkspace(this.ctx, { action: 'session.model.firstChunk', actorId: grant.scope.accountId,
+            targetId: id, source: 'Tool', outcome: 'success',
+            details: { operation: 'afterAttachmentPreparation', durationMs: Math.round(performance.now() - started) } })
+          started = undefined
+        }
         yield item.value
       }
     } finally {
@@ -194,7 +203,7 @@ async function prepareFilePaths(ctx: Context, scope: AttachmentScope, files: Fil
   const workspace = ordinary ? agent?.ctx.get('workingDirectory')?.get(agent.session) : agent?.session.header.cwd
   if (!attachments || !agent || !workspace) return
   if (ordinary && !ordinaryService(ctx)?.accepts(scope.accountId, scope.sessionId, workspace)) throw denied()
-  const projection = await attachments.project(scope, files)
+  const projection = await attachments.project(scope, files, agent)
   if (ctx.agents.get(SessionId(scope.sessionId)) !== agent) {
     await projection.dispose()
     throw denied()
@@ -203,39 +212,44 @@ async function prepareFilePaths(ctx: Context, scope: AttachmentScope, files: Fil
   return projection
 }
 
-async function offloadLostImages(ctx: Context, agent: Agent, signal: AbortSignal): Promise<void> {
+async function offloadLostImages(ctx: Context, agent: Agent, turn: number, grant: AttachmentScope): Promise<void> {
+  const { signal } = grant
   const attachments = scopedAttachments(ctx)
   if (attachments === undefined) return
   const session = agent.session
-  const targets: { seq: (typeof session.surface.nodes)[number]; imageIndexes: number[] }[] = []
-  const checked = new Map<string, boolean>()
+  const refs = new Map<string, ImageAttachmentRef>()
+  const positions: { seq: (typeof session.surface.nodes)[number]; images: { key: string; index: number }[] }[] = []
   for (const seq of session.surface.nodes) {
     const event = session.eventAt(seq)
     if (event?.type !== 'user/message' && event?.type !== 'tool/result') continue
     const message = session.deriveEventMessage(event)
     if (message === null) continue
-    const imageIndexes: number[] = []
+    const images: { key: string; index: number }[] = []
     let index = 0
     for (const block of message.content) {
       if (block.type !== 'image') continue
       const occurrence = index++
       if (block.offloaded) continue
-      const key = JSON.stringify(block.attachment)
-      let lost = checked.get(key)
-      if (lost === undefined) {
-        try { await attachments.readImage(block.attachment, signal); lost = false }
-        catch (error) {
-          signal.throwIfAborted()
-          lost = isAttachmentError(error)
-            && (error.code === 'ATTACHMENT_NOT_FOUND' || error.code === 'ATTACHMENT_CORRUPT')
-        }
-        checked.set(key, lost)
-      }
-      if (lost) imageIndexes.push(occurrence)
+      const key = imageKey(block.attachment)
+      refs.set(key, block.attachment)
+      images.push({ key, index: occurrence })
     }
-    if (imageIndexes.length) targets.push({ seq, imageIndexes })
+    if (images.length) positions.push({ seq, images })
   }
+  // The first prompt is admitted after pre-step. Bind its turn even without prior images.
+  // A transport error is not evidence of deletion. Never offload on that basis.
+  const lost = await (async () => {
+    if (refs.size) bindSessionReader(grant, agent)
+    return attachments.prepareImages(agent, [...refs.values()], turn)
+  })().catch(() => {
+    signal.throwIfAborted()
+    return undefined
+  })
   signal.throwIfAborted()
+  if (!lost?.size) return
+  const targets = positions.map(({ seq, images }) => ({
+    seq, imageIndexes: images.filter(image => lost.has(image.key)).map(image => image.index),
+  })).filter(target => target.imageIndexes.length)
   if (targets.length) session.append('image/offload', { targets })
 }
 
@@ -362,12 +376,12 @@ export function apply(ctx: Context): void {
   }, { prepend: true })
 
   ctx.on('tools/execute', (exec, next) => exec.agent === undefined ? next() : scopes.withSession(exec.agent.id, exec.signal, next))
-  ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, turn, signal }, next) => {
     setChatInputs(agent, [])
     const decision = await next()
     await scopes.withSession(agent.id, signal, async () => {
       const scope = scopes.current()
-      if (scope !== undefined) await offloadLostImages(ctx, agent, scope.signal)
+      if (scope !== undefined) await offloadLostImages(ctx, agent, turn, scope)
     })
     return decision
   })
@@ -376,6 +390,19 @@ export function apply(ctx: Context): void {
     if (!usesAttachments) return next()
     if (options.sessionId === undefined) throw denied()
     const files = fileRefs(options.messages)
-    return scopes.modelStream(options.sessionId, options.signal, scope => prepareFilePaths(ctx, scope, files), next)
+    const images = new Map<string, ImageAttachmentRef>()
+    for (const message of options.messages) for (const part of message.content) {
+      if (part.type === 'image' && !part.offloaded) images.set(imageKey(part.attachment), part.attachment)
+    }
+    return scopes.modelStream(options.sessionId, options.signal, async scope => {
+      const agent = ctx.agents.get(SessionId(scope.sessionId))
+      if (images.size || files.length) {
+        const attachments = scopedAttachments(ctx)
+        if (!agent || !attachments) throw denied()
+        bindSessionReader(scope, agent)
+        if (images.size) await attachments.prepareImages(agent, [...images.values()])
+      }
+      return prepareFilePaths(ctx, scope, files)
+    }, next)
   }, { prepend: true })
 }

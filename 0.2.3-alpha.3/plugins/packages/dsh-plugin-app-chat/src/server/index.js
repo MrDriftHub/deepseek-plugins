@@ -13,7 +13,7 @@ export async function apply(ctx) {
   const owners = ctx.get('platform.sessionOwnership')
   const homes = ctx.get('platform.workspaceOwnership')
   if (typeof owners?.isOrdinarySession !== 'function' || typeof owners.sessionIds !== 'function'
-    || typeof homes?.ensureAccountHome !== 'function' || typeof homes.accountHome !== 'function'
+    || typeof homes?.planAccountHome !== 'function' || typeof homes.accountHome !== 'function'
     || typeof ctx.get('platform.accountFiles')?.ensurePrivateDirectory !== 'function') return
   const storage = ctx.get('persistence.chat')
   if (storage?.version !== 1) throw Error('Chat storage unavailable')

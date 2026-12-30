@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import { approvalFeed, approvalFeedEndpoint, type ApprovalSnapshot, type ApprovalView } from '../approvals/approval-feed.js'
 import { registerSessionRecovery } from './session-recovery.js'
+import { registerPreviewDownload } from './PreviewDownload.js'
 import { Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 type Decision = 'allowed-once' | 'rejected'
@@ -50,6 +51,7 @@ export const inject = ['connection', 'locale', 'slots', 'uiSession', 'remote', '
 
 export async function apply(ctx: Context): Promise<void> {
   registerSessionRecovery(ctx)
+  ctx.inject(['remote.workspaceFiles', 'fileActions', 'contextMenus', 'remote.session'], registerPreviewDownload)
   await ctx.remote.$mount(approvalFeed)
   ctx.inject(['remote.accountApprovals'], mountApprovals)
 }

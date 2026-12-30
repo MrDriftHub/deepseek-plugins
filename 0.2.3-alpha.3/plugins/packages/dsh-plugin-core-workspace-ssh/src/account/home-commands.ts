@@ -9,11 +9,14 @@ export const checkHome = [
   '[ "$(printf "%s\\n" "$entry" | /usr/bin/cut -d: -f6)" = "$2" ] || exit 20',
   '[ ! -L "$2" ] && [ -d "$2" ] && [ "$(/usr/bin/realpath -e -- "$2")" = "$2" ] || exit 20',
   '[ "$(/usr/bin/stat -c "%u:%a" -- "$2")" = "$uid:700" ] || exit 20',
-  '[ "$4" = prepare-default ] || exit 0',
+  'if [ "$4" = prepare-default ]; then',
   '[ ! -L "$3" ] || exit 21',
   'if [ ! -d "$3" ]; then (umask 077; /usr/bin/mkdir -- "$3") || [ -d "$3" ] || exit 21; fi',
   '[ ! -L "$3" ] && [ -d "$3" ] && [ "$(/usr/bin/realpath -e -- "$3")" = "$3" ] || exit 21',
   '[ "$(/usr/bin/stat -c "%u" -- "$3")" = "$uid" ] || exit 21',
+  'fi',
+  // Optional fixed private-directory program and its relative path, never a shell expression.
+  'if [ "$#" = 6 ]; then exec /usr/bin/python3 -I -B -c "$5" "$2" "$6"; fi',
 ].join('\n')
 
 export const provisionMember = [

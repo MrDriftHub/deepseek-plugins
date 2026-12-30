@@ -6,7 +6,18 @@ import { SubprocessRuntime, SubprocessExecutableNotFoundError, type SubprocessHa
 import { collector } from './output.js'
 import { CommandFailure, connection } from './connection.js'
 import { terminalObserver } from './terminal.js'
-import { withEnvironment } from './sandbox.js'
+import { confinedCommand, isSandboxCommand, withEnvironment } from './sandbox.js'
+import { isFileOperation } from '../commands/operations.js'
+
+// Only platform-issued operations can run outside the member command launcher.
+// Root provisioning has its own private scope with no workload accountHome.
+function processCommand(spec: SubprocessSpawnSpec, home?: string) {
+  const { argv, cwd } = spec
+  if (isSandboxCommand(argv)) return withEnvironment(argv, spec.env)
+  if (isFileOperation(argv, home, cwd)) return argv
+  // Full-access Bash and raw subprocesses still have only the member's identity.
+  return withEnvironment(confinedCommand(argv, { mode: 'workspace-write', workspaceRoot: cwd }, home), spec.env)
+}
 
 function completion(channel: ClientChannel, signal: AbortSignal, grace: number) {
   const stop = () => {
@@ -32,9 +43,24 @@ export class NativeProcesses extends SubprocessRuntime {
 
   async resolveExecutable(command: string, env?: Record<string, string>, signal?: AbortSignal) {
     try {
-      const result = await this.ssh.capture(withEnvironment(['/bin/sh', '-c',
-        'p=$(command -v -- "$1") && [ -x "$p" ] && realpath -e -- "$p"', 'lookup', command], env), signal)
-      return result.toString().trimEnd()
+      // Resolving a binary is metadata lookup only. Pass PATH as data; never
+      // execute the candidate or load anything from the caller's environment.
+      const lookup = [
+        'import os, shutil, sys',
+        'name, raw, home = sys.argv[1:]',
+        'paths = (raw if raw else os.environ.get("PATH", "")).split(":")',
+        'search = ":".join(p for p in paths if p.startswith("/"))',
+        'if not name or ("/" in name and not name.startswith("/")): sys.exit(1)',
+        'found = shutil.which(name, path=search)',
+        'if not found: sys.exit(1)',
+        'path = os.path.realpath(found)',
+        'if not path.startswith(("/usr/", "/opt/", home+"/")) or not os.path.isfile(path): sys.exit(1)',
+        'sys.stdout.buffer.write(os.fsencode(path))',
+      ].join('\n')
+      const path = env?.PATH === '' ? ':' : env?.PATH ?? ''
+      const result = await this.ssh.capture(['/usr/bin/python3', '-I', '-B', '-c', lookup,
+        command, path, this.ssh.accountHome ?? '/root'], signal)
+      return result.toString()
     } catch (error) {
       if (error instanceof CommandFailure) throw new SubprocessExecutableNotFoundError(command, { cause: error })
       throw error
@@ -62,14 +88,11 @@ export class NativeProcesses extends SubprocessRuntime {
       // The SSH channel owns timeout's process group, even on a lost transport.
       // ssh2 stops forwarding signal requests after channel EOF. Give the
       // command its own EOF while keeping the SSH request channel alive.
-      const command = withEnvironment(spec.argv, spec.env)
+      const command = processCommand(spec, ssh.accountHome)
       const input = typeof stdio.stdin === 'object' ? Buffer.from(stdio.stdin.data) : undefined
-      const child = stdin ? command : input?.length
-        ? ['/bin/sh', '-c', 'n=$1; shift; /usr/bin/head -c "$n" | "$@"', 'stdin', String(input.length), ...command]
-        : ['/bin/sh', '-c', 'exec "$@" </dev/null', 'stdin', ...command]
-      const argv = ['/usr/bin/setpriv', '--nnp', '--pdeathsig', 'TERM', '--', '/usr/bin/timeout',
-        '-k', Math.max(0.1, spec.graceMs / 1000) + 's', '0', ...child]
-      const channel = await ssh.open(argv, spec.cwd, signal)
+      const channel = await ssh.open(command, spec.cwd, signal, undefined, {
+        graceMs: spec.graceMs, inputBytes: stdin ? undefined : input?.length ?? 0,
+      })
       const exit = completion(channel, signal, spec.graceMs)
       for (const name of ['stdout', 'stderr'] as const) {
         const stream = name === 'stdout' ? channel : channel.stderr
@@ -112,9 +135,11 @@ export class NativeProcesses extends SubprocessRuntime {
     const ssh = this.ssh
     const stop = new AbortController()
     const signal = AbortSignal.any([stop.signal, ssh.connectionSignal, ...spec.signal ? [spec.signal] : []])
-    // The terminal controller prepares the agent's session fence or the
-    // authenticated user's shell. Never wrap it again with the Web cwd.
-    const argv = withEnvironment(spec.argv, spec.env)
+    // Raw interactive and persistent shells have no reliable user/model flag.
+    // Apply the same account boundary even to a full-access launch.
+    const command = isSandboxCommand(spec.argv) ? spec.argv : confinedCommand(spec.argv,
+      { mode: 'workspace-write', workspaceRoot: spec.cwd }, ssh.accountHome)
+    const argv = withEnvironment(command, spec.env)
     const channel = await ssh.open(argv, spec.cwd, signal, { cols: spec.cols, rows: spec.rows, term: spec.terminalType })
     const output = new PassThrough()
     const done = completion(channel, signal, spec.graceMs)

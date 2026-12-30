@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-core-workspace",
-  "version": "0.2.3-alpha.3-0.1.13",
+  "version": "0.2.3-alpha.3-0.1.18",
   "description": "Account workspace registration, sessions, approvals, attachments and scheduling",
   "private": true,
   "type": "module",
@@ -113,6 +113,9 @@
     "@deepseek-ai/dsh-util-ripgrep": "0.2.3-alpha.3"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-context-menu": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-file-actions": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-sidebar-documentpreview": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-session-title": "0.2.3-alpha.3"
   },
   "dsh": {

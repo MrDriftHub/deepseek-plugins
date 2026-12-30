@@ -1,5 +1,6 @@
 import { posix } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { AttachmentError, isAttachmentError, type FileAttachmentRef, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { centralSessionDirectoryKey, type CentralSessionDirectory } from '../session/central-session-state.js'
@@ -9,7 +10,9 @@ import type { AttachmentScope, AttachmentScopeService } from './attachment-scope
 import { attachmentDirectory } from './attachment-path.js'
 import { captureUploadFailure } from './upload-audit.js'
 
+interface FileEntry { readonly path: string; readonly digest: string; readonly bytes: number }
 interface SessionFiles {
+  verifyMany(entries: readonly FileEntry[], signal: AbortSignal): Promise<('ok' | 'missing' | 'corrupt')[]>
   read(path: string, digest: string, bytes: number, signal?: AbortSignal): AsyncIterable<Uint8Array>
   write(path: string, data: AsyncIterable<Uint8Array>, digest: string, bytes: number, signal?: AbortSignal): Promise<void>
 }
@@ -20,11 +23,54 @@ interface AccountAccess {
   readonly signal: AbortSignal
 }
 
+export interface SessionReadAccess {
+  readonly home: string
+  readonly signal: AbortSignal
+  readonly sessionFiles: Pick<SessionFiles, 'read' | 'verifyMany'>
+}
+
+interface SessionReader {
+  active(): boolean
+  use<T>(signal: AbortSignal, task: (access: SessionReadAccess) => Promise<T>): Promise<T>
+}
+
+// Private to the workspace plugin. Neither the SSH scope nor a path-based
+// read API is exposed on the public attachment or user-execution services.
+type Acquire = (grant: AttachmentScope) => SessionReader
+const agents = new WeakMap<Agent, Acquire>()
+const readers = new WeakMap<AttachmentScope, SessionReader>()
+
+export function registerSessionReader(agent: Agent, acquire: Acquire) {
+  if (agents.has(agent)) unavailable()
+  agents.set(agent, acquire)
+  return () => { agents.delete(agent) }
+}
+
+export function bindSessionReader(grant: AttachmentScope, agent: Agent) {
+  const reader = agents.get(agent)?.(grant)
+  if (!reader?.active() || readers.has(grant)) unavailable()
+  readers.set(grant, reader)
+}
+
+export function sessionReaderActive(grant: AttachmentScope): boolean {
+  const reader = readers.get(grant)
+  return !reader || reader.active()
+}
+
 interface AccountFiles {
   withFiles<T>(accountId: string, signal: AbortSignal, task: (access: AccountAccess) => Promise<T>): Promise<T>
 }
 
 type Ref = FileAttachmentRef | ImageAttachmentRef
+interface Access {
+  readonly path: string
+  data(): AsyncIterable<Uint8Array>
+  write(source: AsyncIterable<Uint8Array>): Promise<void>
+}
+interface Batch {
+  file(ref: Ref): Access
+  verify(refs: readonly Ref[]): ReturnType<SessionFiles['verifyMany']>
+}
 function unavailable(): never {
   throw new AttachmentError('The attachment session is unavailable.', 'ATTACHMENT_READ_FAILED')
 }
@@ -51,20 +97,20 @@ export class SessionFilesAccess {
     return scope
   }
 
-  /** Locate even a closed session by its immutable header. Never take cwd, time or identity from an upload. */
-  async use<T>(ref: Ref, signal: AbortSignal | undefined, writing: boolean, operation: (file: {
-    data: () => AsyncIterable<Uint8Array>
-    write: (source: AsyncIterable<Uint8Array>) => Promise<void>
-    readonly path: string
-  }) => Promise<T>): Promise<T> {
+  use<T>(ref: Ref, signal: AbortSignal | undefined, writing: boolean, operation: (file: Access) => Promise<T>) {
+    return this.batch(signal, writing, batch => operation(batch.file(ref)))
+  }
+
+  /** The transport lives only for this callback, under a single immutable session header. */
+  async batch<T>(signal: AbortSignal | undefined, writing: boolean, operation: (batch: Batch) => Promise<T>): Promise<T> {
     const scope = this.current()
     const { accountId, sessionId } = scope
     const bound = signal ? AbortSignal.any([signal, scope.signal]) : scope.signal
-    const { digest, leaf } = fileKey(ref)
     const directory = this.ctx.get(centralSessionDirectoryKey) as CentralSessionDirectory | undefined
     const owner = directory?.record(accountId, sessionId)
+    const reader = readers.get(scope)
     const service = this.ctx.get('platform.accountFiles') as AccountFiles | undefined
-    if (!owner || !service || isAttachmentInputPath(owner.cwd)) unavailable()
+    if (!owner || !service || (reader && writing) || isAttachmentInputPath(owner.cwd)) unavailable()
     let stage = 'sessionPersistence.stat'
     try {
       bound.throwIfAborted()
@@ -74,22 +120,41 @@ export class SessionFilesAccess {
       const ordinary = owner.kind === 'ordinary'
       if (ordinary && !ordinaryService(this.ctx)?.accepts(accountId, sessionId, owner.cwd)) unavailable()
       // The header pins a private chat directory even after the daily working directory rotates.
-      const path = ordinary ? posix.join(owner.cwd, posix.basename(leaf))
-        : posix.join(attachmentDirectory(owner.cwd, sessionId, header.createdAt), leaf)
+      const root = ordinary ? owner.cwd : attachmentDirectory(owner.cwd, sessionId, header.createdAt)
+      const check = () => {
+        bound.throwIfAborted()
+        const current = directory?.record(accountId, sessionId)
+        if (this.current() !== scope || !current || current.cwd !== header.cwd || current.kind !== owner.kind
+          || (ordinary && !ordinaryService(this.ctx)?.accepts(accountId, sessionId, current.cwd))) unavailable()
+      }
+      const entry = (ref: Ref) => {
+        check()
+        const { digest, leaf } = fileKey(ref)
+        return { path: posix.join(root, ordinary ? posix.basename(leaf) : leaf), digest, bytes: ref.bytes }
+      }
       stage = 'platform.accountFiles.withFiles'
-      const result = await service.withFiles(accountId, bound, async ({ home, sessionFiles, signal }) => {
+      const run = async ({ home, sessionFiles, signal }: AccountAccess | SessionReadAccess) => {
         if (!posix.isAbsolute(owner.cwd) || posix.normalize(owner.cwd) !== owner.cwd || !isPathInside(home, owner.cwd)
-          || !sessionFiles || this.current() !== scope) unavailable()
+          || !sessionFiles) unavailable()
+        check()
         return operation({
-          path,
-          data: () => sessionFiles.read(path, digest, ref.bytes, signal),
-          write: source => {
-            stage = 'sessionFiles.write'
-            return sessionFiles.write(path, source, digest, ref.bytes, signal)
+          verify: refs => sessionFiles.verifyMany(refs.map(entry), signal),
+          file(ref) {
+            const { path, digest, bytes } = entry(ref)
+            return {
+              path,
+              data: () => sessionFiles.read(path, digest, bytes, signal),
+              write: source => {
+                if (!writing || !('write' in sessionFiles)) unavailable()
+                stage = 'sessionFiles.write'
+                return sessionFiles.write(path, source, digest, bytes, signal)
+              },
+            }
           },
         })
-      })
-      if (this.current() !== scope) unavailable()
+      }
+      const result = reader ? await reader.use(bound, run) : await service.withFiles(accountId, bound, run)
+      check()
       return result
     } catch (error) {
       bound.throwIfAborted()

@@ -3,6 +3,7 @@ import { operations } from './commands/operations.js'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import { assertAccountId, assertAccountUsername, usernameFor } from './account/policy.js'
 import { EnvironmentError } from './types.js'
+import type { SessionReadAccess } from './files/account-files.js'
 
 export interface ExecutionAccount {
   readonly accountId: string
@@ -27,7 +28,10 @@ export interface SshExecutionScope {
   readonly context: Context
   readonly home: string
   readonly workspace: string
+  /** Set only for an ordinary session after a successful pinned private directory walk. */
+  readonly verifiedDirectory?: string
   readonly connectionSignal?: AbortSignal
+  withSessionReads?<T>(signal: AbortSignal, work: (access: SessionReadAccess) => Promise<T>): Promise<T>
   dispose(): Promise<void>
 }
 
@@ -39,28 +43,27 @@ export async function openSshExecutionScope(
 ): Promise<SshExecutionScope> {
   const accountId = assertAccountId(account.accountId)
   const username = assertAccountUsername(account.username)
-  const administrator = account.kind === 'deployment-administrator'
-  if (!administrator && username === 'root') throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'The root home belongs only to the deployment identity')
+  if (username === 'root') throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Root is not a workspace identity')
   return openExecutionScope(owner, accountId, providers, {
-    username: administrator ? 'root' : usernameFor(accountId), home: administrator ? '/root' : '/home/' + username, workload: true,
+    username: usernameFor(accountId), home: '/home/' + username, workload: true,
   })
 }
 
 /** Same-package maintenance path. This scope can never be bound to a workload Agent. */
 export async function openPrivilegedSshExecutionScope(
-  owner: Context, account: ExecutionAccount, providers: SshExecutionProviders,
+  owner: Context, account: ExecutionAccount, providers: SshExecutionProviders, purpose: 'maintenance' | 'shared-files' = 'maintenance',
 ): Promise<SshExecutionScope> {
   if (account.kind !== 'deployment-administrator') {
     throw new EnvironmentError('EXECUTION_ACCOUNT_MISMATCH', 'Only the deployment provisioner may open a privileged SSH scope')
   }
   return openExecutionScope(owner, assertAccountId(account.accountId), providers, {
-    username: 'root', home: '/root', workload: false,
+    username: 'root', home: '/root', workload: false, sharedFiles: purpose === 'shared-files',
   })
 }
 
 async function openExecutionScope(
   owner: Context, accountId: string, providers: SshExecutionProviders,
-  identity: { readonly username: string; readonly home: string; readonly workload: boolean },
+  identity: { readonly username: string; readonly home: string; readonly workload: boolean; readonly sharedFiles?: boolean },
 ): Promise<SshExecutionScope> {
   const { home } = identity
   const workspace = identity.workload ? home + '/default' : home
@@ -85,7 +88,7 @@ async function openExecutionScope(
   const fiber = scope.plugin(async active => {
     for (const key of serviceKeys) {
       const mounted = key === 'ssh'
-        ? active.plugin(providers.ssh, { username: identity.username, workspace, ...(identity.workload ? { accountHome: home } : {}) })
+        ? active.plugin(providers.ssh, { username: identity.username, workspace, ...(identity.workload || identity.sharedFiles ? { accountHome: home } : {}) })
         : active.plugin(providers[key])
       await mounted.await()
       if (active.get(key) === undefined) {

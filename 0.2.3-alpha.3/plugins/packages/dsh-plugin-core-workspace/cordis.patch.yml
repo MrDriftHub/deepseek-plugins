@@ -26,6 +26,9 @@
   disabled: !!js "process.env.DSH_SESSION_DELETION_ENABLED?.trim() === 'true'"
 - id: preset-cordis
   disabled: true
+# Web development paths and URLs do not describe the account's SSH workspace.
+- id: harness-dev-context
+  disabled: true
 # Enterprise browsers use the platform plugin manager. The Creator client
 # modules would otherwise query a process-wide development registry at startup.
 - id: cordis-client-runner

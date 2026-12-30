@@ -3,7 +3,8 @@ import { pipeline } from 'node:stream/promises'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { python } from '../commands/file-commands.js'
-import { sessionCommand } from '../commands/session-command.js'
+import { sessionCommand, verificationBatchLimit, verificationInputLimit, verificationOutputLimit } from '../commands/session-command.js'
+import { fileOperation } from '../commands/operations.js'
 import { providerForScope, type SshExecutionScope } from '../scope.js'
 import { EnvironmentError } from '../types.js'
 
@@ -12,6 +13,8 @@ const hash = /^[a-f0-9]{64}$/u
 const leaf = /^([a-f0-9]{64})(?:\.[a-z0-9]{1,12})?$/u
 const chatId = /^session-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u
 const chunkSize = 128 * 1024
+interface SessionEntry { path: string; digest: string; bytes: number }
+type Integrity = 'ok' | 'missing' | 'corrupt'
 
 function denied(): never {
   throw new FsError('Invalid or inaccessible session file', 'FS_PERMISSION_DENIED')
@@ -23,14 +26,20 @@ function failed() {
   return new EnvironmentError('SESSION_FILE_TRANSFER', 'Could not transfer the session file over SSH')
 }
 
+export function assertChatDirectory(home: string, path: string): void {
+  if (typeof path !== 'string' || !path.startsWith(home + '/.tmp/')) denied()
+  const parts = path.slice(home.length + 1).split('/')
+  if (parts.length !== 3 || !chatId.test(parts[2]) || !/^\d{4}-\d{2}-\d{2}$/u.test(parts[1])) denied()
+  const day = new Date(parts[1] + 'T00:00:00.000Z')
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== parts[1]) denied()
+}
+
 function validate(home: string, path: string, digest: string, bytes: number) {
   const parts = path.slice(home.length + 1).split('/')
   if (!path.startsWith(home + '/') || typeof digest !== 'string' || !hash.test(digest)
     || leaf.exec(parts.at(-1)!)?.[1] !== digest || !Number.isSafeInteger(bytes) || bytes < 0) denied()
   if (parts[0] === '.tmp' && (parts.length === 4 || chatId.test(parts[2]))) {
-    if (parts.length !== 4 || !chatId.test(parts[2]) || !/^\d{4}-\d{2}-\d{2}$/u.test(parts[1])) denied()
-    const day = new Date(parts[1] + 'T00:00:00.000Z')
-    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== parts[1]) denied()
+    assertChatDirectory(home, path.slice(0, path.lastIndexOf('/')))
     return
   }
   const [marker, time, session, kind] = parts.slice(-5)
@@ -59,9 +68,12 @@ async function* payload(data: AsyncIterable<Uint8Array>, bytes: number, signal: 
 }
 
 export function createSessionFiles(scope: SshExecutionScope, active: AbortSignal,
-  confined: (root: string, path: string) => string) {
+  confined: (root: string, path: string) => string, login?: string) {
   function start(op: 'read' | 'write' | 'verify', path: string, digest: string, bytes: number, requested?: AbortSignal) {
     validate(scope.home, confined(scope.home, path), digest, bytes)
+    return launch(op, [path, digest, String(bytes)], requested)
+  }
+  function launch(op: 'read' | 'write' | 'verify' | 'verifyMany', args: string[], requested?: AbortSignal, input?: string) {
     const caller = requested ? AbortSignal.any([active, requested]) : active
     const signal = AbortSignal.any([caller, AbortSignal.timeout(120_000)])
     function check() {
@@ -73,11 +85,11 @@ export function createSessionFiles(scope: SshExecutionScope, active: AbortSignal
     let child: SubprocessHandle
     try {
       child = providerForScope(scope, 'subprocess').spawn({
-        argv: [...python, sessionCommand, op, scope.home, path, digest, String(bytes)],
+        argv: fileOperation([...python, sessionCommand, ...login ? ['borrow', login] : [], op, scope.home, ...args], scope.home),
         cwd: '/', signal, graceMs: 1_000,
         stdio: {
-          stdin: op === 'write' ? 'pipe' : 'ignore',
-          stdout: op === 'read' ? 'pipe' : { maxBytes: 1024 },
+          stdin: op === 'write' ? 'pipe' : input === undefined ? 'ignore' : { data: input },
+          stdout: op === 'read' ? 'pipe' : { maxBytes: op === 'verifyMany' ? verificationOutputLimit : 1024 },
           stderr: { maxBytes: 1024 },
         },
       })
@@ -97,6 +109,37 @@ export function createSessionFiles(scope: SshExecutionScope, active: AbortSignal
   return Object.freeze({
     async verify(path: string, digest: string, bytes: number, signal?: AbortSignal) {
       await start('verify', path, digest, bytes, signal).finish()
+    },
+    async verifyMany(entries: readonly SessionEntry[], signal?: AbortSignal): Promise<Integrity[]> {
+      if (!Array.isArray(entries)) denied()
+      const count = entries.length
+      if (!Number.isSafeInteger(count) || count < 0 || count > verificationBatchLimit) denied()
+      if (!count) {
+        active.throwIfAborted()
+        signal?.throwIfAborted()
+        return []
+      }
+      // Snapshot only validated primitives. Never serialize a caller's object or toJSON hook.
+      const rows: [string, string, number][] = []
+      for (let i = 0; i < count; i++) {
+        const entry = entries[i]
+        if (!entry) denied()
+        const { path, digest, bytes } = entry
+        if (typeof path !== 'string' || path.length >= 4096 || Buffer.byteLength(path) >= 4096 || /\p{Cs}/u.test(path)) denied()
+        validate(scope.home, confined(scope.home, path), digest, bytes)
+        rows.push([path, digest, bytes])
+      }
+      const input = JSON.stringify(rows)
+      if (Buffer.byteLength(input) > verificationInputLimit) denied()
+      const request = launch('verifyMany', [], signal, input)
+      await request.finish()
+      const output = request.child.collected.stdout?.readFrom(0)
+      if (!output || output.lossy || Buffer.byteLength(output.text) > verificationOutputLimit) throw failed()
+      let results: unknown
+      try { results = JSON.parse(output.text) } catch { throw failed() }
+      if (!Array.isArray(results) || results.length !== rows.length ||
+        !results.every(value => value === 'ok' || value === 'missing' || value === 'corrupt')) throw failed()
+      return results
     },
     async write(path: string, data: AsyncIterable<Uint8Array>, digest: string, bytes: number, signal?: AbortSignal) {
       const request = start('write', path, digest, bytes, signal)

@@ -42,7 +42,7 @@ Web 查看子智能体历史时，中央服务根据官方会话头的父子关�
 
 `central-session-state` 在所选中央数据库保存账号、工作区与会话的归属，发布 `platform.sessionOwnership`。`central-workspace-controller` 通过 SSH 作用域校验目录并发布 `platform.workspaceOwnership`。`central-session-controller` 消费这些状态，为已验证账号在自己的工作区创建会话，历史记录由启用的中央 `sessionPersistence` 保存。
 
-启用可选服务 `platform.ordinaryChat` 时，登录用户可通过原生 `session/create` 发起普通会话。请求省略工作区、目录和会话 ID，平台生成会话 ID 并通过 `platform.workspaceOwnership.ensureAccountHome` 校验或初始化账号主目录。会话记录归属该账号，标记为 `kind: ordinary`，不登记工作区。`platform.sessionOwnership.isOrdinarySession(accountId, sessionId)` 可核对归属。普通会话的文件访问和预览限制在该账号的会话目录，禁止开启终端和派生执行。服务停用后保留历史，拒绝恢复普通会话的写入和执行。
+启用可选服务 `platform.ordinaryChat` 时，登录用户可通过原生 `session/create` 发起普通会话。请求省略工作区、目录和会话 ID，平台生成会话 ID 并通过 `platform.workspaceOwnership.planAccountHome` 确定账号主目录。绑定会话前，使用同一条 SSH 连接校验账号身份、主目录和会话私有目录。会话记录归属该账号，标记为 `kind: ordinary`，不登记工作区。`platform.sessionOwnership.isOrdinarySession(accountId, sessionId)` 可核对归属。普通会话的文件访问和预览限制在该账号的会话目录，禁止开启终端和派生执行。服务停用后保留历史，拒绝恢复普通会话的写入和执行。
 
 工作区重命名、移除、排序和会话顺序写入当前账号的中央工作区记录。记录保留稳定登录名，`platform.workspaceOwnership.accountHome(accountId)` 向受信生命周期消费者提供已绑定目录，账号删除后仍可核对归档目标。登录名与持久绑定不符时拒绝执行。会话固定和归档沿用官方工作区服务保存的状态及其活动检查，收据和订阅只返回当前账号的数据。移除工作区登记会保留 Linux 目录、账号绑定、首次创建标记和会话记录。原账号可以继续打开历史会话，重新登记同一目录后可在工作区中找回这些会话。
 
@@ -58,15 +58,21 @@ Web 查看子智能体历史时，中央服务根据官方会话头的父子关�
 
 `attachment-scope` 在原生连接通过认证后核对当前账号与会话归属，保留官方流式文件和图片上传的会话凭据。图片读取复用 `session/attachment`。普通附件下载由 `GET /api/session/downloadFileBinary` 提供，参数为会话 ID 和持久附件引用的 `attachmentId`、`bytes`、`name`，下载前校验账号与会话。工作区文件预览属于独立的执行机文件访问。
 
+模型准备历史图片时，每批只在同一账号和同一会话的授权回调内共享 SSH 连接，最多并行读取 4 张。单轮最多保留 128 张、合计 32 MiB 的原图，另有 32 MiB 供同轮同规格的图片转换结果及普通附件内容共用。超过限制的部分照常读取。普通附件每次单独建立临时映射并在使用后清理。进入模型请求前重新核验会话归属、远端权限和文件摘要。轮次结束、会话销毁或换账号后不复用，下载和工具调用不读取模型缓存。
+
+超级管理员保留平台管理权限。工作区、终端和模型工具均按账号独立的普通 Linux 身份运行，不能使用系统 root。会话图片只在同一账号、同一会话和有效授权期间使用绑定的 SSH 连接，重新访问时校验远端文件内容。
+
 项目会话将文件和图片分别保存到工作区的 `.session/YYYY-MM-DD HH:mm:ss/<会话摘要>/files/` 和 `images/`。时间取会话创建时的北京时间，同秒创建的会话按会话 ID 的 SHA-256 分开。文件按内容摘要命名，原文件名保留在会话引用中。
 
 普通聊天直接将附件保存为 `~/.tmp/<会话创建目录日期>/<会话 ID>/<内容 SHA-256>.<扩展名>`。目录来自已核验的会话头。工具和预览共用此文件，跨天只允许工具额外读取当前上下文中校验通过的附件，不复制到当天目录。
 
 工作区通过 `platform.accountFiles.withFiles` 读取和写入。Web 只在上传、图片处理或模型需要文件路径时使用临时目录，操作结束后清理。SSH 不可用时仍可读会话记录，附件无法访问。
 
-附件服务显式依赖 `sessionPersistence`，写入前核验会话头和归属。上传接口返回 HTTP 200 但业务失败时，通过 `monitoring.events` 上报一次 `session.attachment.upload`，可按请求 ID 查询会话、失败阶段及错误。文件内容和上传凭据不进入审计记录。
+附件服务显式依赖 `sessionPersistence`，写入前核验会话头和归属。上传接口返回 HTTP 200 但业务失败时，通过 `monitoring.events` 上报一次 `session.attachment.upload`，可按请求 ID 查询会话、失败阶段及错误。文件内容和上传凭据不进入审计记录。带附件请求的监控事件中，`session.attachment.ssh` 计至账号文件作用域就绪，`session.attachment.prepare` 记录整批图片准备时间（包含前一项），`session.model.firstChunk` 从附件准备后开始计时至适配器首个流事件，包含本地编码和上游等待。
 
 `account-workspace-files` 通过官方 `workspaceFiles` 协议，从本人会话读取当前账号 SSH 主目录内的文件，包括项目目录之外的技能文件。相对路径和工作区搜索仍以会话目录为起点。浏览器按请求取得短期 SSH 作用域，Debian 读取器以固定文件句柄校验路径和读取范围。工作区文件列表和搜索排除 `.session`。预览历史工具链接时，按当前账号、会话目录、创建时间和会话 ID 摘要核验路径，仅解析对应附件，不开放目录浏览。工作区搜索使用执行机上的 `rg`，文件变更通知使用可取消的轮询。
+
+右侧文件预览的刷新与文件夹按钮之间可以直接下载原件。[下载按钮](src/client/PreviewDownload.tsx) 通过 `sidebar.right.tab.document.actions` 注册，使用当前会话的 `workspaceFiles.readBytes` 读取完整文件，再交给 `fileActions.save` 下载。下载 Word 和 PowerPoint 时保留源文件格式。整文件读取沿用 `maxFileBytes` 限制，默认 32 MiB。超限或读取失败时提示原因，不保存部分内容。
 
 `account-office-preview` 保留原版右侧 Office 预览和 Typert 接口。中央服务复用原版 OfficeKit 及其渲染配置，将 PDF 返回给浏览器。文件读取按会话归属在该账号的 Debian 主目录内执行，沿用固定句柄读取。在排队、读取和转换后核对路径和文件版本，账号撤权时取消请求。转换沿用 OfficeKit 的大小、并发和超时设置。认证插件通过 `platform.officePreviewAvailability` 开放版本查询和自有会话的预览。
 
